@@ -39,11 +39,21 @@
 		respond `{"m.homeserver":{"base_url":"https://{$SERVER_NAME}"}}`
 	}
 
-	handle / {
-		respond "a11chats"
+	@internal path /_matrix/* /_synapse/* /_a11/*
+	handle @internal {
+		respond 404
 	}
 
+	# Web-App
 	handle {
-		respond 404
+		root * /srv
+		header {
+			X-Content-Type-Options nosniff
+			X-Frame-Options DENY
+			Referrer-Policy no-referrer
+			Cache-Control no-cache
+		}
+		try_files {path} /index.html
+		file_server
 	}
 }

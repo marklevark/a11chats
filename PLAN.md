@@ -47,21 +47,33 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
 
 | Schicht | Schützt vor | Umsetzung |
 |---|---|---|
-| Tresor (LUKS2) | Diebstahl von Gerät oder Festplatte | alle Laufzeitdaten liegen in einer verschlüsselten Datei, die nach jedem Neustart per Passwort geöffnet wird |
+| Verschlüsselter Speicher (LUKS2) | Diebstahl oder Weitergabe der Festplatte | wird bei der Installation automatisch angelegt, der Schlüssel liegt im Sicherheitschip (TPM 2.0) und öffnet den Speicher nach jedem Neustart selbst |
 | Ende-zu-Bridge | Mitlesen durch Tunnel-Anbieter, Klartext in der Datenbank | Nachrichten und Medien sind zwischen App und Bridge verschlüsselt |
 | Backup (restic) | Zugriff auf die Backup-Platte | eigenes Passwort |
 
 **Grenzen:**
-- Bei geöffnetem Tresor kann jemand mit Administratorrechten auf dem Server an die Schlüssel der Bridges kommen.
+- Wer Administratorrechte auf dem laufenden Server hat, kommt an die Daten.
+- Wird das ganze Gerät gestohlen, startet es und öffnet den Speicher selbst. Dann schützt nur noch das Linux-Passwort des Servers.
+- Ohne Sicherheitschip liegt der Schlüssel auf der Systemplatte. Das Setup warnt in diesem Fall.
+- Zugangsdaten beim Verbinden von Instagram, LinkedIn und Google laufen durch den Tunnel und sind dort technisch sichtbar.
 - Metadaten wie Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen sind in Matrix nicht Ende-zu-Ende verschlüsselt. Ein Tunnel-Anbieter, bei dem TLS endet, kann sie technisch sehen.
-- Nach einem Neustart bleibt a11chats aus, bis der Tresor geöffnet wird.
-- Der Auslagerungsspeicher des Servers liegt außerhalb des Tresors und sollte ebenfalls verschlüsselt werden.
+- Der Auslagerungsspeicher des Servers liegt außerhalb des verschlüsselten Speichers und sollte ebenfalls verschlüsselt werden.
 
 ### 2.2 Anmeldung in der App
 
 Nur Serveradresse, Benutzername und Passwort. Die App leitet aus dem Passwort zwei getrennte Schlüssel ab: einen für die Anmeldung und einen für die Nachrichten-Schlüssel. Das eigentliche Passwort verlässt das Gerät nicht.
 
-Netzwerke werden einmalig verbunden. WhatsApp geht am Handy selbst per Zahlencode, für QR-Codes hilft die Web-Version am PC.
+### 2.3 Netzwerke in der App verbinden
+
+Alles läuft über den Bildschirm „Netzwerke“ in Android- und Web-App, nie über die Kommandozeile. Die App spricht dafür die Login-Schnittstelle der Bridges an (`/_a11/connect/<netzwerk>/`), geschützt durch das eigene Login.
+
+| Netzwerk | Android-App | Web-App |
+|---|---|---|
+| WhatsApp | Nummer eingeben, Code in WhatsApp bestätigen | QR-Code scannen |
+| Signal | QR-Code auf einem zweiten Bildschirm nötig | QR-Code scannen |
+| Google Messages | Google-Anmeldung in der App | nicht möglich, bitte Android-App |
+| Instagram | Benutzername und Passwort | Benutzername und Passwort |
+| LinkedIn | E-Mail und Passwort | E-Mail und Passwort |
 
 ## 3. Umsetzung der Funktionen
 
@@ -77,7 +89,7 @@ Netzwerke werden einmalig verbunden. WhatsApp geht am Handy selbst per Zahlencod
 | B6 | Ungelesen-Markierung über Matrix |
 | B7 | Push-Regeln: 8 Stunden, 1 Woche, immer |
 | B8 | „Person“ fasst mehrere Chats zusammen: gemeinsamer Verlauf, Netzwerk beim Senden wählbar. Vorschläge anhand gleicher Telefonnummer, Bestätigung immer durch dich |
-| B9 | Eigener Suchindex im a11-Dienst (im Tresor), da der Matrix-Server nur Verschlüsseltes sieht; Filter nach Person, Netzwerk, Zeitraum |
+| B9 | Eigener Suchindex im a11-Dienst (im verschlüsselten Speicher), da der Matrix-Server nur Verschlüsseltes sieht; Filter nach Person, Netzwerk, Zeitraum |
 
 ### Nachrichten (C1–C11)
 
@@ -155,9 +167,9 @@ Barrierefreiheit: ausreichender Kontrast auch bei eigenen Farben, große Tippfl�
 - Servername und Zugriffsweg festgelegt (erledigt)
 
 ### Phase 1 – Server und Bridges
-- Docker Compose mit Synapse, PostgreSQL, WhatsApp-Bridge und Proxy (gebaut und mit Testdaten geprüft)
-- Verschlüsselter Tresor (Skript gebaut, vollständiger Test auf dem Server offen)
-- Bridges einzeln anbinden: WhatsApp (Anmeldung offen), Signal, Google Messages, dann LinkedIn und Instagram
+- Docker Compose mit Synapse, PostgreSQL, allen fünf Bridges und Proxy (gebaut und mit Testdaten geprüft)
+- Ein Installationsbefehl mit automatischer Verschlüsselung (gebaut, vollständiger Test mit Administratorrechten offen)
+- Verbinden aus der App heraus (Schnittstelle geprüft, echte Konten offen)
 - Übergangsweise FluffyChat als fertige App (E1)
 - Funktionstabelle aus Abschnitt 3 real durchtesten
 - Backup einrichten und eine Wiederherstellung testen (E6)
@@ -199,10 +211,10 @@ B8 kommt bewusst spät: Es ist die aufwendigste Funktion und braucht einen stabi
 | Festplatte fällt aus | Backup auf einer zweiten Festplatte |
 | Ganzes Gerät fällt aus oder wird gestohlen | durch ein Backup im selben Gerät nicht abgedeckt; zusätzliche Kopie außerhalb empfohlen |
 | Android beendet die Verbindung im Hintergrund | App fragt beim ersten Start einmal nach der Ausnahme von der Akku-Optimierung |
-| Tresor-Passwort geht verloren | Daten sind dann verloren; Passwort außerhalb des Servers aufbewahren |
+| Mainboard oder Sicherheitschip defekt | Notfall-Code öffnet den Speicher; bei der Installation außerhalb des Servers aufheben |
 | Anmeldung ist aus dem Internet erreichbar | Registrierung aus, Verwaltungs-API gesperrt, Anmeldeversuche begrenzt, langes Passwort |
 | Zugangsdaten gelangen in Git oder Chat | `.env` nur auf dem Server, von Git ausgeschlossen |
 
 ## 7. Anpassbar für eigene Installationen
 
-Alles steht in `.env`: Adresse, Benutzername, Datenordner, Größe und Ort des Tresors, Backup-Ordner, lokaler Port und das Netzwerk eines vorhandenen Tunnels. Die Vorgaben funktionieren ohne zweite Festplatte und ohne bestimmten Anbieter.
+Alles steht in `.env`: Adresse, Benutzername, Datenordner, Größe und Ort des verschlüsselten Speichers, Backup-Ordner, lokaler Port und das Netzwerk eines vorhandenen Tunnels. Die Vorgaben funktionieren ohne zweite Festplatte und ohne bestimmten Anbieter.

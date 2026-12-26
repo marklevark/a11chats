@@ -2,7 +2,7 @@
 
 Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn in einer App für Android und Web.
 
-> **Status:** früher Entwicklungsstand. Der Server mit WhatsApp-Bridge startet; eigene App, weitere Netzwerke und Backups fehlen noch. Der Plan steht in [PLAN.md](PLAN.md).
+> **Status:** früher Entwicklungsstand. Der Server mit allen fünf Bridges startet. Die App ist im Aufbau, Backups fehlen noch. Der Plan steht in [PLAN.md](PLAN.md).
 
 ## Aufbau
 
@@ -13,17 +13,16 @@ Ein Matrix-Server (Synapse) und die mautrix-Bridges laufen in Docker auf eigener
 Voraussetzungen: Linux, Docker mit Compose, `cryptsetup`, `python3`, `openssl` und eine HTTPS-Adresse über einen Tunnel oder Reverse Proxy.
 
 ```sh
-cp .env.example .env         # anpassen, vor allem SERVER_NAME und OWNER
-scripts/vault.sh create      # verschlüsselten Tresor anlegen
-scripts/setup.sh             # Konfiguration erzeugen und starten
-scripts/create-user.sh       # Konto anlegen
+./install.sh
 ```
 
-Nach einem Neustart des Servers: `scripts/vault.sh open`
+Das Skript fragt nach Adresse, Benutzername und Passwort, richtet die Verschlüsselung ein und startet alles. Danach startet a11chats auch nach Neustarts von selbst. Den angezeigten Notfall-Code gut aufheben.
+
+WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden.
 
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft.
 
-**Verschlüsselung:** Laufzeitdaten liegen in einem LUKS2-Tresor, Nachrichten sind zusätzlich zwischen App und Bridge verschlüsselt. Was das nicht abdeckt, steht in [PLAN.md](PLAN.md) unter 2.1.
+**Verschlüsselung:** Alle Daten liegen in einem verschlüsselten Speicher (LUKS2), Nachrichten sind zusätzlich zwischen App und Bridge verschlüsselt. Was das nicht abdeckt, steht in [PLAN.md](PLAN.md) unter 2.1.
 
 ## Mitentwickeln
 

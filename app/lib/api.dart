@@ -1,0 +1,169 @@
+import 'dart:convert';
+
+import 'package:http/http.dart' as http;
+
+/// Fehler mit einer Meldung, die direkt angezeigt werden kann.
+class ApiException implements Exception {
+  ApiException(this.message, [this.status]);
+  final String message;
+  final int? status;
+  @override
+  String toString() => message;
+}
+
+/// Macht aus einer Eingabe wie "chat.example.org" eine vollständige Adresse.
+/// Unverschlüsseltes HTTP ist nur für den eigenen Rechner erlaubt.
+Uri parseServer(String input) {
+  var text = input.trim();
+  if (text.isEmpty) throw ApiException('Bitte die Serveradresse eingeben.');
+  if (!text.contains('://')) text = 'https://$text';
+  final uri = Uri.tryParse(text);
+  if (uri == null || uri.host.isEmpty || !uri.host.contains(RegExp(r'^[a-zA-Z0-9.-]+$'))) {
+    throw ApiException('Diese Serveradresse ist ungültig.');
+  }
+  final local = uri.host == 'localhost' || uri.host == '127.0.0.1';
+  if (uri.scheme != 'https' && !(uri.scheme == 'http' && local)) {
+    throw ApiException('Die Serveradresse muss mit https:// beginnen.');
+  }
+  return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null);
+}
+
+class Session {
+  const Session(this.server, this.userId, this.token);
+  final Uri server;
+  final String userId;
+  final String token;
+
+  String encode() => jsonEncode({'server': '$server', 'user': userId, 'token': token});
+  static Session decode(String s) {
+    final j = jsonDecode(s) as Map<String, dynamic>;
+    return Session(Uri.parse(j['server'] as String), j['user'] as String, j['token'] as String);
+  }
+}
+
+class LoginField {
+  LoginField(Map<String, dynamic> j)
+      : id = j['id'] as String,
+        type = j['type'] as String? ?? '',
+        name = j['name'] as String? ?? j['id'] as String,
+        description = j['description'] as String? ?? '',
+        options = [...?(j['options'] as List?)?.cast<String>()];
+  final String id, type, name, description;
+  final List<String> options;
+  bool get secret => type == 'password' || type == 'token';
+}
+
+/// Ein Schritt beim Verbinden eines Netzwerks, wie ihn die Bridge vorgibt.
+class LoginStep {
+  LoginStep(Map<String, dynamic> j)
+      : loginId = j['login_id'] as String? ?? '',
+        stepId = j['step_id'] as String? ?? '',
+        type = j['type'] as String? ?? '',
+        instructions = j['instructions'] as String? ?? '',
+        _params = (j[j['type']] as Map?)?.cast<String, dynamic>() ?? const {};
+  final String loginId, stepId, type, instructions;
+  final Map<String, dynamic> _params;
+
+  bool get isComplete => type == 'complete';
+  String get displayType => _params['type'] as String? ?? '';
+  String get displayData => _params['data'] as String? ?? '';
+  List<LoginField> get fields =>
+      [for (final f in (_params['fields'] as List? ?? const [])) LoginField((f as Map).cast())];
+}
+
+class Account {
+  Account(Map<String, dynamic> j)
+      : id = j['id'] as String,
+        name = j['name'] as String? ?? '',
+        state = (j['state'] as Map?)?['state_event'] as String? ?? '';
+  final String id, name, state;
+  bool get ok => state == 'CONNECTED' || state == 'BACKFILLING' || state == 'CONNECTING';
+}
+
+class Api {
+  Api(this.session, [http.Client? client]) : _http = client ?? http.Client();
+  final Session session;
+  final http.Client _http;
+
+  static Future<Session> login(Uri server, String user, String password, [http.Client? client]) async {
+    final j = await _send(client ?? http.Client(), 'POST', server.replace(path: '/_matrix/client/v3/login'), body: {
+      'type': 'm.login.password',
+      'identifier': {'type': 'm.id.user', 'user': user.trim().toLowerCase()},
+      'password': password,
+      'initial_device_display_name': 'a11chats',
+    });
+    return Session(server, j['user_id'] as String, j['access_token'] as String);
+  }
+
+  Future<void> logout() => _send(_http, 'POST', session.server.replace(path: '/_matrix/client/v3/logout'),
+      token: session.token, body: const {});
+
+  Future<List<Account>> accounts(String network) async {
+    final j = await _bridge('GET', network, ['whoami']);
+    return [for (final l in (j['logins'] as List? ?? const [])) Account((l as Map).cast())];
+  }
+
+  Future<Set<String>> flows(String network) async {
+    final j = await _bridge('GET', network, ['login', 'flows']);
+    return {for (final f in (j['flows'] as List? ?? const [])) (f as Map)['id'] as String};
+  }
+
+  Future<LoginStep> start(String network, String flow) async =>
+      LoginStep(await _bridge('POST', network, ['login', 'start', flow], const {}));
+
+  /// Schickt Eingaben ab oder wartet, bis der angezeigte Code bestätigt ist.
+  Future<LoginStep> submit(String network, LoginStep step, [Map<String, String> values = const {}]) async =>
+      LoginStep(await _bridge('POST', network, ['login', 'step', step.loginId, step.stepId, step.type], values,
+          const Duration(minutes: 5)));
+
+  Future<void> cancel(String network, LoginStep step) =>
+      _bridge('POST', network, ['login', 'cancel', step.loginId], const {});
+
+  Future<void> disconnect(String network, Account account) =>
+      _bridge('POST', network, ['logout', account.id], const {});
+
+  Future<Map<String, dynamic>> _bridge(String method, String network, List<String> path,
+          [Map<String, dynamic>? body, Duration timeout = const Duration(seconds: 30)]) =>
+      _send(
+          _http,
+          method,
+          session.server.replace(
+              pathSegments: ['_a11', 'connect', network, 'v3', ...path], queryParameters: {'user_id': session.userId}),
+          token: session.token,
+          body: body,
+          timeout: timeout);
+
+  static Future<Map<String, dynamic>> _send(http.Client client, String method, Uri uri,
+      {String? token, Map<String, dynamic>? body, Duration timeout = const Duration(seconds: 30)}) async {
+    final request = http.Request(method, uri);
+    if (token != null) request.headers['Authorization'] = 'Bearer $token';
+    if (body != null) {
+      request.headers['Content-Type'] = 'application/json';
+      request.body = jsonEncode(body);
+    }
+    final http.Response response;
+    try {
+      response = await http.Response.fromStream(await client.send(request).timeout(timeout));
+    } catch (_) {
+      throw ApiException('Der Server ist nicht erreichbar. Bitte Adresse und Internetverbindung prüfen.');
+    }
+    Map<String, dynamic> json = const {};
+    try {
+      final decoded = jsonDecode(utf8.decode(response.bodyBytes));
+      if (decoded is Map<String, dynamic>) json = decoded;
+    } catch (_) {
+      if (response.statusCode < 300 && response.body.isNotEmpty) {
+        throw ApiException('Unter dieser Adresse läuft kein a11chats-Server.');
+      }
+    }
+    if (response.statusCode < 300) return json;
+    throw ApiException(
+        switch (json['errcode']) {
+          'M_FORBIDDEN' => 'Benutzername oder Passwort ist falsch.',
+          'M_LIMIT_EXCEEDED' => 'Zu viele Versuche. Bitte kurz warten.',
+          'M_UNKNOWN_TOKEN' || 'M_MISSING_TOKEN' => 'Die Anmeldung ist abgelaufen. Bitte neu anmelden.',
+          _ => json['error'] as String? ?? 'Der Server meldet einen Fehler (${response.statusCode}).',
+        },
+        response.statusCode);
+  }
+}

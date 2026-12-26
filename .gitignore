@@ -23,3 +23,6 @@ build/
 
 # Verschlüsselter Speicher
 *.img
+
+# Gebaute Web-App
+/web/
