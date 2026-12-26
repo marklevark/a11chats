@@ -1,0 +1,22 @@
+# Geheimnisse und persönliche Daten
+.env
+.env.*
+!.env.example
+LOCAL.md
+.private-patterns
+/data/
+/backup/
+*.pem
+*.key
+*.jks
+*.keystore
+key.properties
+registration.yaml
+
+# Werkzeuge
+.claude/
+.idea/
+.vscode/
+node_modules/
+build/
+.dart_tool/
