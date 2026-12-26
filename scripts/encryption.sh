@@ -51,23 +51,29 @@ T
 
 # Schlüssel für automatische Neustarts hinterlegen und Systemdienst anlegen
 autostart() {
-  local code=${1:-} file data here attach_bin unlock_opts
-  if [ -z "$code" ]; then read -rp "Notfall-Code: " code; fi
+  local code=${1:-} file data here attach_bin unlock_opts old_key=
+  if sudo test -f "$keyfile"; then
+    old_key=1   # frühere Schlüsseldatei: damit freischalten und danach ersetzen
+  elif [ -z "$code" ]; then
+    read -rp "Notfall-Code: " code
+  fi
   file=$(realpath "$VAULT_FILE"); data=$(realpath "$DATA_DIR"); here=$(pwd)
   attach_bin=$(command -v systemd-cryptsetup || echo /usr/lib/systemd/systemd-cryptsetup)
   [ -x "$attach_bin" ] || die "systemd-cryptsetup fehlt (Paket systemd-cryptsetup)"
 
   # Fehlende Unterstützung für den Sicherheitschip nachinstallieren (Debian/Ubuntu)
-  if [ -e /dev/tpmrm0 ] && systemd-cryptenroll --tpm2-device=list 2>&1 | grep -q 'not installed' &&
-     command -v apt-get >/dev/null; then
+  local chip
+  chip=$(systemd-cryptenroll --tpm2-device=list 2>&1 || true)
+  if [ -e /dev/tpmrm0 ] && [[ "$chip" == *"not installed"* ]] && command -v apt-get >/dev/null; then
     sudo apt-get install -y -q libtss2-rc0t64 || sudo apt-get install -y -q libtss2-rc0 || true
   fi
 
   # Schlüssel für den automatischen Start: Sicherheitschip, sonst Schlüsseldatei
-  if [ -e /dev/tpmrm0 ] && printf '%s' "$code" | sudo systemd-cryptenroll \
-      --unlock-key-file=/dev/stdin --tpm2-device=auto --tpm2-pcrs=7 "$file"; then
+  if [ -e /dev/tpmrm0 ] && enroll_chip && chip_opens; then
     unlock_opts="- luks,tpm2-device=auto,headless=true"
     echo "Der Schlüssel liegt im Sicherheitschip dieses Geräts."
+  elif [ -n "$old_key" ]; then
+    die "Der Sicherheitschip ließ sich nicht einrichten. Es bleibt alles, wie es war."
   else
     sudo sh -c "umask 077; openssl rand -out $keyfile 64"
     printf '%s' "$code" | sudo cryptsetup luksAddKey --key-file - "$file" "$keyfile"
@@ -98,6 +104,25 @@ U
   sudo systemctl daemon-reload
   sudo systemctl enable --quiet a11chats.service
 
+  # Erst jetzt, nach erfolgreichem Test des Chips, die alte Schlüsseldatei entwerten
+  if [ -n "$old_key" ]; then
+    sudo cryptsetup luksRemoveKey "$file" "$keyfile"
+    sudo rm /etc/a11chats.key
+    echo "Die alte Schlüsseldatei ist ungültig gemacht und gelöscht."
+  fi
+}
+
+# Nutzen die Variablen von autostart
+enroll_chip() {
+  if [ -n "$old_key" ]; then
+    sudo systemd-cryptenroll --unlock-key-file="$keyfile" --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 "$file"
+  else
+    printf '%s' "$code" | sudo systemd-cryptenroll --unlock-key-file=/dev/stdin \
+      --wipe-slot=tpm2 --tpm2-device=auto --tpm2-pcrs=7 "$file"
+  fi
+}
+chip_opens() {
+  sudo cryptsetup open --test-passphrase --token-only --token-type systemd-tpm2 "$file"
 }
 
 case "${1:-}" in
