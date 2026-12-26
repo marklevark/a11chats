@@ -1,14 +1,17 @@
 import 'dart:async';
 
-import 'package:matrix/matrix.dart';
+import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/account.dart';
+import '../core/device.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'chat_page.dart';
+import 'new_chat_page.dart';
+import 'search_view.dart';
 
 /// Auswahl und Reihenfolge der Chatliste, getrennt von der Anzeige.
 List<Room> filterRooms(Iterable<Room> rooms, {required String filter, String query = ''}) {
@@ -34,6 +37,24 @@ List<Room> filterRooms(Iterable<Room> rooms, {required String filter, String que
   return list;
 }
 
+/// Fasst Chats derselben Person zu einer Zeile zusammen, der aktuellste steht vorn.
+List<List<Room>> groupPeople(List<Room> shown, Iterable<Room> all, List<String> Function(String id) personOf) {
+  final byId = {for (final r in all) r.id.toString(): r};
+  final seen = <String>{};
+  final out = <List<Room>>[];
+  for (final r in shown) {
+    if (seen.contains(r.id)) continue;
+    final group = [
+      for (final id in personOf(r.id))
+        if (byId[id] case final x? when x.membership == Membership.join) x,
+    ]..sort((a, b) => b.latestEventReceivedTime.compareTo(a.latestEventReceivedTime));
+    if (group.isEmpty) group.add(r);
+    seen.addAll([for (final g in group) g.id]);
+    out.add(group);
+  }
+  return out;
+}
+
 class ChatsPage extends StatefulWidget {
   const ChatsPage({super.key, required this.account, required this.theme, required this.onOpenNetworks});
   final AccountService account;
@@ -48,6 +69,9 @@ class _ChatsPageState extends State<ChatsPage> {
   late final StreamSubscription<SyncUpdate> _sync;
   String _filter = 'all';
   String? _selected;
+  Event? _focus;
+  bool _wide = false;
+  late final StreamSubscription<String> _opened;
 
   Client get _client => widget.account.client;
 
@@ -55,22 +79,58 @@ class _ChatsPageState extends State<ChatsPage> {
   void initState() {
     super.initState();
     _sync = _client.onSync.stream.listen((_) => mounted ? setState(() {}) : null);
+    widget.account.store.addListener(_changed);
+    _opened = Device.instance.opened.listen(_openId);
+    Device.instance.initialRoom().then((id) => id == null ? null : _openId(id)).ignore();
   }
+
+  void _changed() => mounted ? setState(() {}) : null;
+
+  void _openId(String id) {
+    final room = _client.getRoomById(RoomId(id));
+    if (room == null || !mounted) return;
+    Navigator.of(context).popUntil((r) => r.isFirst);
+    _open(_person(room));
+  }
+
+  List<Room> _person(Room r) => groupPeople([r], _client.rooms, widget.account.store.personOf).first;
 
   @override
   void dispose() {
+    widget.account.store.removeListener(_changed);
+    _opened.cancel();
     _sync.cancel();
     _search.dispose();
     super.dispose();
   }
 
-  void _open(Room room, bool wide) {
-    if (wide) {
-      setState(() => _selected = room.id);
+  void _open(List<Room> rooms, {Event? focus}) {
+    FocusScope.of(context).unfocus();
+    if (_wide) {
+      setState(() => (_selected = rooms.first.id, _focus = focus));
     } else {
-      Navigator.of(context)
-          .push(MaterialPageRoute<void>(builder: (_) => ChatPage(room: room, theme: widget.theme)));
+      Navigator.of(context).push(MaterialPageRoute<void>(
+          builder: (_) => ChatPage(rooms: rooms, account: widget.account, theme: widget.theme, focus: focus)));
     }
+  }
+
+  Future<void> _newChat() async {
+    final id = await Navigator.of(context)
+        .push<String>(MaterialPageRoute(builder: (_) => NewChatPage(account: widget.account)));
+    if (id == null || !mounted) return;
+    // Der Chat erscheint mit der nächsten Synchronisierung.
+    for (var i = 0; i < 40 && _client.getRoomById(RoomId(id)) == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    _openId(id);
+  }
+
+  Future<void> _merge(Room r) async {
+    final same = await widget.account.contacts.samePerson(r);
+    if (!mounted) return;
+    final other = await showDialog<Room>(
+        context: context, builder: (_) => _PickRoom(client: _client, self: r, suggested: same));
+    if (other != null) await widget.account.store.mergePeople(r.id, other.id);
   }
 
   Future<void> _do(Future<void> Function() action) async {
@@ -88,6 +148,7 @@ class _ChatsPageState extends State<ChatsPage> {
   Future<void> _menu(Room r) => showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
+        isScrollControlled: true,
         builder: (c) {
           Widget item(IconData i, String t, Future<void> Function() f) => ListTile(
               leading: Icon(i),
@@ -108,6 +169,9 @@ class _ChatsPageState extends State<ChatsPage> {
             item(r.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
                 r.archived ? 'Aus dem Archiv holen' : 'Archivieren', () => r.setLowPriority(!r.archived)),
             item(Icons.sell_outlined, 'Labels bearbeiten', () => _editLabels(r)),
+            if (r.isDirectChat) item(Icons.merge, 'Mit anderem Chat zusammenfassen', () => _merge(r)),
+            if (widget.account.store.personOf(r.id).length > 1)
+              item(Icons.call_split, 'Zusammenfassung auflösen', () => widget.account.store.splitPerson(r.id)),
           ]));
         },
       );
@@ -158,7 +222,7 @@ class _ChatsPageState extends State<ChatsPage> {
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
-        final wide = box.maxWidth >= 840;
+        final wide = _wide = box.maxWidth >= 760;
         final list = _list(wide);
         if (!wide) return list;
         final room = _selected == null ? null : _client.getRoomById(RoomId(_selected!));
@@ -168,7 +232,13 @@ class _ChatsPageState extends State<ChatsPage> {
           Expanded(
               child: room == null
                   ? const Center(child: Text('Wähle links einen Chat aus.'))
-                  : ChatPage(key: ValueKey(room.id), room: room, theme: widget.theme, embedded: true)),
+                  : ChatPage(
+                      key: ValueKey('${room.id}${_focus?.eventId}'),
+                      rooms: _person(room),
+                      account: widget.account,
+                      theme: widget.theme,
+                      focus: _focus,
+                      embedded: true)),
         ]);
       });
 
@@ -176,7 +246,9 @@ class _ChatsPageState extends State<ChatsPage> {
     final t = Theme.of(context);
     final all = _client.rooms;
     final active = filterRooms(all, filter: 'all');
-    final shown = filterRooms(all, filter: _filter, query: _search.text);
+    final shown = groupPeople(
+        filterRooms(all, filter: _filter, query: _search.text), all, widget.account.store.personOf);
+    final searching = _search.text.trim().length > 1;
     final archived = filterRooms(all, filter: 'archive').length;
     final nets = {for (final r in active) ?r.network}.toList();
     final labels = {for (final r in active) ...r.labels}.toList()..sort();
@@ -191,6 +263,8 @@ class _ChatsPageState extends State<ChatsPage> {
     return Scaffold(
       appBar: AppBar(
           title: Text('a11chats', style: TextStyle(fontWeight: FontWeight.w700, color: t.colorScheme.primary))),
+      floatingActionButton: FloatingActionButton(
+          heroTag: null, tooltip: 'Neuer Chat', onPressed: _newChat, child: const Icon(Icons.add_comment_outlined)),
       body: Column(children: [
         Padding(
             padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
@@ -198,7 +272,7 @@ class _ChatsPageState extends State<ChatsPage> {
                 controller: _search,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                    hintText: 'Chats suchen',
+                    hintText: 'Chats und Nachrichten suchen',
                     isDense: true,
                     filled: true,
                     prefixIcon: const Icon(Icons.search),
@@ -206,7 +280,8 @@ class _ChatsPageState extends State<ChatsPage> {
                         ? null
                         : IconButton(
                             tooltip: 'Suche leeren', icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none)))),
+                    fillColor: t.colorScheme.surfaceContainerHigh,
+                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
         SizedBox(
             height: 48,
             child: ListView.separated(
@@ -224,9 +299,18 @@ class _ChatsPageState extends State<ChatsPage> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text(widget.account.cryptoProblem!, style: TextStyle(color: t.colorScheme.error))),
         Expanded(
-            child: shown.isEmpty
+            child: searching
+                ? SearchView(
+                    key: ValueKey(_search.text.trim()),
+                    client: _client,
+                    query: _search.text.trim(),
+                    chats: [for (final p in shown) _tile(p, wide)],
+                    rooms: [for (final r in all) if (r.membership == Membership.join && !r.isSpace && !r.isBridgeControl) r],
+                    onOpen: (e) => _open(_person(e.room), focus: e))
+                : shown.isEmpty
                 ? _empty(active.isEmpty)
-                : ListView.builder(itemCount: shown.length, itemBuilder: (_, i) => _tile(shown[i], wide))),
+                : ListView.builder(
+                    padding: const EdgeInsets.only(bottom: 88), itemCount: shown.length, itemBuilder: (_, i) => _tile(shown[i], wide))),
       ]),
     );
   }
@@ -245,12 +329,14 @@ class _ChatsPageState extends State<ChatsPage> {
                   ],
                 ])));
 
-  Widget _tile(Room r, bool wide) {
+  Widget _tile(List<Room> person, bool wide) {
+    final r = person.first;
     final t = Theme.of(context);
     final s = t.colorScheme;
     final last = r.lastEvent;
-    final unread = r.isUnread;
-    final typing = r.typingUsers.isNotEmpty;
+    final unread = person.any((x) => x.isUnread);
+    final count = person.fold(0, (n, x) => n + x.notificationCount);
+    final typing = person.any((x) => x.othersTyping);
     final own = last != null && last.senderId == _client.userID;
     final text = typing
         ? 'schreibt …'
@@ -265,10 +351,16 @@ class _ChatsPageState extends State<ChatsPage> {
         await _do(() => d == DismissDirection.startToEnd ? _toggleRead(r) : r.setLowPriority(!r.archived));
         return false;
       },
-      child: ListTile(
-        selected: wide && _selected == r.id,
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
-        leading: A11Avatar(client: _client, name: r.title, uri: r.avatar, network: r.network),
+      child: GestureDetector(
+        onSecondaryTap: () => _menu(r),
+        child: ListTile(
+        selected: wide && person.any((x) => x.id == _selected),
+        selectedTileColor: s.surfaceContainerHigh,
+        selectedColor: s.onSurface,
+        visualDensity: VisualDensity.standard,
+        minTileHeight: widget.theme.dense ? 56 : 72,
+        contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: widget.theme.dense ? 0 : 4),
+        leading: A11Avatar(client: _client, name: r.title, uri: r.avatar, network: r.network, size: widget.theme.dense ? 42 : 52),
         title: Text(r.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -286,15 +378,61 @@ class _ChatsPageState extends State<ChatsPage> {
               Badge(
                   backgroundColor: s.primary,
                   textColor: s.onPrimary,
-                  label: r.notificationCount > 0 ? Text('${r.notificationCount}') : null),
+                  label: count > 0 ? Text('$count') : null),
           ]),
         ]),
-        onTap: () => _open(r, wide),
+        onTap: () => _open(person),
         onLongPress: () => _menu(r),
+        ),
       ),
     );
   }
 
   Widget _swipe(Alignment a, IconData i, Color c) =>
       Container(color: c, alignment: a, padding: const EdgeInsets.symmetric(horizontal: 24), child: Icon(i));
+}
+
+/// Auswahl eines zweiten Chats derselben Person.
+class _PickRoom extends StatefulWidget {
+  const _PickRoom({required this.client, required this.self, required this.suggested});
+  final Client client;
+  final Room self;
+  final List<Room> suggested;
+  @override
+  State<_PickRoom> createState() => _PickRoomState();
+}
+
+class _PickRoomState extends State<_PickRoom> {
+  String _query = '';
+  @override
+  Widget build(BuildContext context) {
+    final rooms = [
+      ...widget.suggested,
+      for (final r in filterRooms(widget.client.rooms, filter: 'all', query: _query))
+        if (r.isDirectChat && !widget.suggested.contains(r)) r,
+    ].where((r) => r.id != widget.self.id && r.title.toLowerCase().contains(_query.toLowerCase())).toList();
+    return AlertDialog(
+      title: Text('Mit ${widget.self.title} zusammenfassen'),
+      content: SizedBox(
+          width: 400,
+          height: 420,
+          child: Column(children: [
+            TextField(
+                onChanged: (v) => setState(() => _query = v),
+                decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Chat suchen')),
+            const SizedBox(height: 8),
+            Expanded(
+                child: ListView(children: [
+              for (final r in rooms)
+                ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: A11Avatar(client: widget.client, name: r.title, uri: r.avatar, network: r.network, size: 40),
+                    title: Text(r.title),
+                    subtitle: Text(widget.suggested.contains(r) ? 'Gleiche Telefonnummer' : r.network?.name ?? ''),
+                    onTap: () => Navigator.pop(context, r)),
+            ])),
+          ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen'))],
+    );
+  }
 }

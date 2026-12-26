@@ -1,0 +1,165 @@
+import 'dart:async';
+
+import 'package:flutter/widgets.dart';
+import 'package:matrix/matrix.dart' hide Contact, Device;
+
+import '../chats/media.dart';
+import 'account.dart';
+import 'ai.dart';
+import 'device.dart';
+import 'format.dart';
+import 'networks.dart';
+
+/// Läuft, solange jemand angemeldet ist: Benachrichtigungen, Regeln und
+/// automatische Umwandlung von Sprachnachrichten.
+class Background {
+  Background(this.account) {
+    _subs = [
+      account.client.onNotification.stream.listen(_notify),
+      account.client.onTimelineEvent.stream.listen(_incoming),
+      account.client.onSync.stream.listen(_clear),
+      account.client.onSync.stream.listen((_) => _previews()),
+    ];
+    _previews();
+    Device.instance
+      ..onReply = (room, text) async {
+        final r = account.client.getRoomById(RoomId(room));
+        await r?.sendTextEvent(text, parseCommands: false);
+        if (r != null) await _markRead(r);
+      }
+      ..onRead = (room) async {
+        final r = account.client.getRoomById(RoomId(room));
+        if (r != null) await _markRead(r);
+      };
+  }
+  final AccountService account;
+  late final List<StreamSubscription<Object?>> _subs;
+  final _shown = <String>{};
+
+  /// Gerade sichtbare Chats, sie brauchen keine Benachrichtigung.
+  static final visible = <String>{};
+
+  static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
+        null || AppLifecycleState.resumed => true,
+        _ => false,
+      };
+
+  /// Beim ersten Verbinden kommen alte Nachrichten an, die niemand mehr melden will.
+  static bool isFresh(Event e, [DateTime? now]) =>
+      (now ?? DateTime.now()).difference(e.originServerTs) < const Duration(minutes: 10);
+
+  Future<void> _notify(Event e) async {
+    final r = e.room;
+    if (r.isBridgeControl || r.archived || !isFresh(e)) return;
+    if (e.relationshipType == RelationshipTypes.edit || preview(e).isEmpty) return;
+    if (_inFront && visible.contains(r.id)) return;
+    _shown.add(r.id);
+    await Device.instance.notify(
+        room: r.id,
+        title: r.title,
+        sender: e.senderFromMemoryOrFallback.calcDisplayname(),
+        text: e.type == EventTypes.Encrypted ? 'Neue Nachricht' : preview(e),
+        at: e.originServerTs,
+        group: r.isGroup);
+  }
+
+  void _clear(SyncUpdate _) {
+    for (final id in [..._shown]) {
+      if ((account.client.getRoomById(RoomId(id))?.notificationCount ?? 0) > 0) continue;
+      _shown.remove(id);
+      Device.instance.cancelNotification(id).ignore();
+    }
+  }
+
+  final _tried = <String, DateTime>{};
+  final _named = <String>{};
+  bool _decrypting = false;
+
+  /// Namen und Vorschau der Chatliste. Die Vorschau ist nach einem Neustart oder auf einem neuen
+  /// Gerät noch verschlüsselt. Holt den Schlüssel nach, höchstens einmal pro Minute.
+  /// Nach dem Einrichten der Schlüssel sofort noch einmal lesen.
+  void retryPreviews() {
+    _tried.clear();
+    _previews();
+  }
+
+  Future<void> _previews() async {
+    if (_decrypting) return;
+    _decrypting = true;
+    try {
+      for (final r in [...account.client.rooms]) {
+        if (r.name.isEmpty && _named.add(r.id)) {
+          await r.loadHeroUsers();
+          account.store.touch();
+        }
+      }
+      for (final r in [...account.client.rooms]) {
+        final last = r.lastEvent;
+        if (last == null || last.type != EventTypes.Encrypted) continue;
+        final before = _tried[last.eventId];
+        if (before != null && DateTime.now().difference(before) < const Duration(minutes: 1)) continue;
+        _tried[last.eventId] = DateTime.now();
+        final open = await account.client.encryption?.decryptRoomEvent(last, waitForKeyBackupAndRetry: true);
+        if (open == null || open.type == EventTypes.Encrypted || r.lastEvent?.eventId != open.eventId) continue;
+        // Der Schlüssel ist jetzt da, damit liest und speichert das SDK sie neu.
+        await r.refreshLastEvent();
+        account.store.touch();
+      }
+    } catch (e) {
+      Logs().w('Vorschau konnte nicht entschlüsselt werden', e);
+    } finally {
+      _decrypting = false;
+    }
+  }
+
+  Future<void> _markRead(Room r) async {
+    final last = r.lastEvent;
+    if (last != null) await r.setReadMarker(EventId(last.eventId), mRead: last.eventId);
+  }
+
+  Future<void> _incoming(Event e) async {
+    final r = e.room;
+    if (e.type != EventTypes.Message || e.senderId == account.client.userID || r.isBridgeControl || !isFresh(e)) return;
+    if (e.relationshipType == RelationshipTypes.edit) return;
+    try {
+      for (final rule in account.store.rules) {
+        if (!rule.matches(e.body, r.network?.id)) continue;
+        switch (rule.action) {
+          case 'archive':
+            if (!r.archived) await r.setLowPriority(true);
+          case 'mute':
+            if (!r.muted) await r.setPushRuleState(PushRuleState.dontNotify);
+          default:
+            if (rule.label.isNotEmpty && !r.labels.contains(rule.label)) await r.addTag('$labelPrefix${rule.label}');
+        }
+      }
+      if (e.messageType == MessageTypes.Audio && account.store.autoTranscribe.contains(r.id)) {
+        await transcribe(account, e);
+      }
+    } catch (x) {
+      Logs().w('Automatik fehlgeschlagen', x);
+    }
+  }
+
+  void dispose() {
+    for (final s in _subs) {
+      s.cancel();
+    }
+  }
+}
+
+final _running = <String, Future<String>>{};
+
+/// Wandelt eine Sprachnachricht einmal um und merkt sich den Text.
+Future<String> transcribe(AccountService account, Event e) => _running.putIfAbsent(e.eventId, () async {
+      try {
+        final known = (await account.store.transcripts(e.room))[e.eventId];
+        if (known != null) return known;
+        final f = await loadAttachment(e);
+        final text = await Ai(account.store.groqKey).transcribe(f.bytes, f.mimeType);
+        await account.store.saveTranscript(e.room, e.eventId, text);
+        return text;
+      } finally {
+        _running.remove(e.eventId)?.ignore();
+      }
+    });

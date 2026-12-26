@@ -1,0 +1,103 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
+import 'package:url_launcher/url_launcher.dart';
+
+import 'web_notify_stub.dart' if (dart.library.js_interop) 'web_notify.dart' as web;
+
+/// Verbindung zu allem, was nur das Gerät kann. Im Browser fehlen Telefonbuch
+/// und Hintergrunddienst, dort sind die Aufrufe wirkungslos.
+class Device {
+  Device._() {
+    if (!android) return;
+    _channel.setMethodCallHandler((c) async {
+      final a = (c.arguments as Map?)?.cast<String, dynamic>() ?? const {};
+      switch (c.method) {
+        case 'open':
+          _opened.add(a['room'] as String);
+        case 'reply':
+          await onReply?.call(a['room'] as String, a['text'] as String);
+        case 'read':
+          await onRead?.call(a['room'] as String);
+      }
+      return null;
+    });
+  }
+  static final Device instance = Device._();
+  static const _channel = MethodChannel('a11chats/device');
+  static bool get android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  final _opened = StreamController<String>.broadcast();
+
+  /// Chats, die über eine Benachrichtigung oder das Telefonbuch geöffnet werden.
+  Stream<String> get opened => _opened.stream;
+  Future<void> Function(String room, String text)? onReply;
+  Future<void> Function(String room)? onRead;
+
+  Future<T?> _call<T>(String method, [Map<String, Object?>? args]) async {
+    if (!android) return null;
+    try {
+      return await _channel.invokeMethod<T>(method, args);
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
+  /// Chat, mit dem die App gestartet wurde.
+  Future<String?> initialRoom() => _call('initialRoom');
+
+  Future<bool> askNotifications() async =>
+      kIsWeb ? web.askPermission() : await _call<bool>('askNotifications') ?? false;
+
+  Future<void> startBackground() => _call('startBackground');
+  Future<void> stopBackground() => _call('stopBackground');
+  Future<bool> batteryExempt() async => await _call<bool>('batteryExempt') ?? true;
+  Future<void> askBatteryExempt() => _call('askBatteryExempt');
+
+  Future<void> notify(
+      {required String room,
+      required String title,
+      required String sender,
+      required String text,
+      required DateTime at,
+      required bool group}) async {
+    if (kIsWeb) return web.show(room, title, group ? '$sender: $text' : text, () => _opened.add(room));
+    await _call<void>('notify', {
+      'room': room,
+      'title': title,
+      'sender': sender,
+      'text': text,
+      'time': at.millisecondsSinceEpoch,
+      'group': group,
+    });
+  }
+
+  Future<void> cancelNotification(String room) => _call('cancel', {'room': room});
+
+  Future<bool> askContacts() async => await _call<bool>('askContacts') ?? false;
+  Future<int> syncContacts(List<Map<String, Object?>> contacts) async =>
+      await _call<int>('syncContacts', {'contacts': contacts}) ?? 0;
+  Future<void> removeContacts() => _call('removeContacts');
+
+  /// Öffnet die Anmeldeseite des Netzwerks und liefert die nötigen Werte.
+  Future<Map<String, String>?> webLogin(Map<String, dynamic> params) async =>
+      (await _call<Map<Object?, Object?>>('webLogin', params))?.cast<String, String>();
+
+  /// Startet den Anruf in der Original-App, sonst öffnet sich dort der Chat.
+  Future<bool> call(String network, {String? phone, String? username, bool video = false}) async {
+    if (phone != null && (network == 'whatsapp' || network == 'signal')) {
+      if (await _call<bool>('call', {'network': network, 'phone': phone, 'video': video}) ?? false) return true;
+    }
+    final digits = phone?.replaceAll(RegExp(r'[^0-9]'), '');
+    final url = switch (network) {
+      'whatsapp' when digits != null => 'https://wa.me/$digits',
+      'signal' when digits != null => 'https://signal.me/#p/+$digits',
+      'gmessages' when digits != null => 'tel:+$digits',
+      'instagram' => username == null ? 'https://www.instagram.com/direct/inbox/' : 'https://ig.me/m/$username',
+      'linkedin' => username == null ? 'https://www.linkedin.com/messaging/' : 'https://www.linkedin.com/in/$username',
+      _ => null,
+    };
+    return url != null && await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+  }
+}

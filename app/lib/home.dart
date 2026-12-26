@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'api.dart';
 import 'chats/chats_page.dart';
 import 'core/account.dart';
 import 'networks_page.dart';
@@ -17,7 +16,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   int _tab = 0;
-  late final _api = Api(widget.account.session);
+  late final _api = widget.account.api;
 
   @override
   Widget build(BuildContext context) {
@@ -29,10 +28,10 @@ class _HomeState extends State<Home> {
     final pages = IndexedStack(index: _tab, children: [
       ChatsPage(account: widget.account, theme: widget.theme, onOpenNetworks: () => setState(() => _tab = 1)),
       NetworksPage(api: _api, onLogout: widget.account.logout),
-      SettingsPage(userId: _api.session.userId, theme: widget.theme, onLogout: widget.account.logout),
+      SettingsPage(account: widget.account, theme: widget.theme),
     ]);
     return LayoutBuilder(builder: (context, box) {
-      if (box.maxWidth >= 840) {
+      if (box.maxWidth >= 760) {
         return Scaffold(
             body: Row(children: [
           NavigationRail(

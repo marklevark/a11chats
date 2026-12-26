@@ -17,7 +17,7 @@ Future<Uint8List?> _load(Client client, Uri mxc) => _cache.putIfAbsent('$mxc', (
       }
     });
 
-/// Profilbild als weiches Quadrat, mit kleinem Netzwerk-Zeichen.
+/// Rundes Profilbild mit kleinem Netzwerk-Zeichen.
 class A11Avatar extends StatelessWidget {
   const A11Avatar({super.key, required this.client, required this.name, this.uri, this.network, this.size = 50});
   final Client client;
@@ -42,8 +42,7 @@ class A11Avatar extends StatelessWidget {
         height: size,
         child: Stack(clipBehavior: Clip.none, children: [
           Positioned.fill(
-              child: ClipRRect(
-                  borderRadius: BorderRadius.circular(size * 0.32),
+              child: ClipOval(
                   child: uri == null
                       ? fallback
                       : FutureBuilder(

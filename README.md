@@ -2,17 +2,29 @@
 
 Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn in einer App für Android und Web.
 
-> **Status:** früher Entwicklungsstand. Der Server mit allen fünf Bridges startet. Die App ist im Aufbau, Backups fehlen noch. Der Plan steht in [PLAN.md](PLAN.md).
+> **Status:** Vorabversion. Alle Funktionen sind gebaut und mit Testkonten geprüft, Erfahrung mit echten Konten über längere Zeit fehlt noch. Der Plan steht in [PLAN.md](PLAN.md).
+
+## Funktionen
+
+- Ein Posteingang für alle Netzwerke, mit Filtern, Labels, Archiv, Anpinnen und Stummschalten
+- Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
+- Suche in allen Nachrichten, geplante Nachrichten, Chats derselben Person zusammenfassen
+- Benachrichtigungen ohne Google oder andere Push-Dienste
+- Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
+- Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
+- Farben, Sprechblasen und Hintergründe anpassbar
 
 ## Aufbau
 
-Ein Matrix-Server (Synapse) und die mautrix-Bridges laufen in Docker auf eigener Hardware. Dazu kommen eine eigene App und ein kleiner Dienst für zeitversetztes Senden und Transkription.
+Ein Matrix-Server (Synapse) und die mautrix-Bridges laufen in Docker auf eigener Hardware. Die App spricht nur mit diesem Server. Suche, KI und geplante Nachrichten laufen in der App selbst, auf dem Server gibt es keinen Dienst, der mitliest.
 
 ## Server einrichten
 
 Voraussetzungen: Linux, Docker mit Compose, `cryptsetup`, `python3`, `openssl` und eine HTTPS-Adresse über einen Tunnel oder Reverse Proxy.
 
 ```sh
+# 1. Web-App bauen (Anleitung in app/README.md) und nach web/ kopieren
+# 2. Server einrichten
 ./install.sh
 ```
 
@@ -23,6 +35,23 @@ WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden.
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft.
 
 **Verschlüsselung:** Alle Daten liegen in einem verschlüsselten Speicher (LUKS2), Nachrichten sind zusätzlich zwischen App und Bridge verschlüsselt. Was das nicht abdeckt, steht in [PLAN.md](PLAN.md) unter 2.1.
+
+## Backup
+
+`install.sh` richtet eine verschlüsselte Sicherung ein, die jede Nacht nach `BACKUP_DIR` läuft. Am besten liegt der Ordner auf einer anderen Festplatte, einstellbar in `.env`. Geöffnet wird sie mit dem Notfall-Code.
+
+```sh
+scripts/backup.sh status    # vorhandene Sicherungen
+scripts/backup.sh restore   # neueste Sicherung zurückholen
+```
+
+Nach einem Totalausfall: auf dem neuen Gerät `install.sh` mit derselben Adresse und demselben Benutzernamen ausführen, `BACKUP_DIR` in `.env` auf die alte Sicherung setzen und `scripts/backup.sh restore` starten. Gefragt wird nach dem alten Notfall-Code, er gilt auch weiterhin für die Sicherung.
+
+## Aktualisieren
+
+```sh
+git pull && scripts/setup.sh
+```
 
 ## Mitentwickeln
 

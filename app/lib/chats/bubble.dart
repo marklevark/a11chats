@@ -1,4 +1,4 @@
-import 'package:matrix/matrix.dart';
+import 'package:matrix/matrix.dart' hide Visibility;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
@@ -18,6 +18,8 @@ class MessageBubble extends StatelessWidget {
       required this.theme,
       required this.first,
       required this.showName,
+      this.network,
+      this.transcript,
       required this.onReply,
       required this.onActions,
       required this.onReact});
@@ -28,7 +30,12 @@ class MessageBubble extends StatelessWidget {
   /// Erste Nachricht einer Folge derselben Person.
   final bool first;
   final bool showName;
-  final VoidCallback onReply, onActions;
+
+  /// Netzwerk, wenn mehrere Chats zusammen angezeigt werden.
+  final String? network;
+  final String? transcript;
+  final VoidCallback? onReply;
+  final VoidCallback onActions;
   final void Function(String) onReact;
 
   bool get _own => event.senderId == event.room.client.userID;
@@ -46,8 +53,9 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final s = t.colorScheme;
-    final bg = _own ? s.primaryContainer : s.surface;
-    final fg = _own ? s.onPrimaryContainer : s.onSurface;
+    final dark = s.brightness == Brightness.dark;
+    final bg = _own ? theme.ownBubble(s) : (dark ? s.surfaceContainerHighest : s.surface);
+    final fg = s.onSurface;
     final display = event.getDisplayEvent(timeline);
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit);
     final reactions = <String, ({int count, bool mine})>{};
@@ -58,17 +66,25 @@ class MessageBubble extends StatelessWidget {
       reactions[k] =
           (count: (old?.count ?? 0) + 1, mine: (old?.mine ?? false) || r.senderId == event.room.client.userID);
     }
-    const big = Radius.circular(16), small = Radius.circular(4);
-    final meta = t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.75));
+    final big = Radius.circular(theme.radius);
+    const small = Radius.circular(3);
+    final meta = t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.7));
+    final sticker = event.messageType == MessageTypes.Sticker && !event.redacted;
+    final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+      if (network != null) Text(network!, style: meta),
+      if (edited) Text('bearbeitet', style: meta),
+      Text(clock(event.originServerTs), style: meta),
+      if (_own) _status(s, fg),
+    ]);
 
     return Dismissible(
       key: ValueKey('s${event.eventId}'),
-      direction: DismissDirection.startToEnd,
+      direction: onReply == null ? DismissDirection.none : DismissDirection.startToEnd,
       dismissThresholds: const {DismissDirection.startToEnd: 0.2},
       background: Container(
           alignment: Alignment.centerLeft, padding: const EdgeInsets.only(left: 20), child: const Icon(Icons.reply)),
       confirmDismiss: (_) async {
-        onReply();
+        onReply?.call();
         return false;
       },
       child: Align(
@@ -81,27 +97,38 @@ class MessageBubble extends StatelessWidget {
               onSecondaryTap: onActions,
               child: Container(
                 constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.8).clamp(0, 520)),
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
+                padding: sticker ? EdgeInsets.zero : const EdgeInsets.fromLTRB(10, 6, 10, 5),
                 decoration: BoxDecoration(
-                    color: bg,
+                    color: sticker ? Colors.transparent : bg,
                     borderRadius: BorderRadius.only(
-                        topLeft: big, topRight: big, bottomLeft: _own ? big : small, bottomRight: _own ? small : big)),
+                        topLeft: !_own && first ? small : big,
+                        topRight: _own && first ? small : big,
+                        bottomLeft: big,
+                        bottomRight: big),
+                    boxShadow: sticker || dark
+                        ? null
+                        : [BoxShadow(color: Colors.black.withValues(alpha: 0.08), offset: const Offset(0, 1), blurRadius: 1)]),
                 child: IntrinsicWidth(
                   child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (showName && first && !_own)
                       Padding(
                           padding: const EdgeInsets.only(bottom: 2),
                           child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
-                              style: t.textTheme.labelLarge?.copyWith(color: s.primary))),
+                              style: t.textTheme.labelLarge?.copyWith(color: _nameColor(dark)))),
                     if (event.inReplyToEventId() != null) _Quote(event: event, timeline: timeline, color: fg),
-                    _content(display, t, fg),
-                    Align(
-                        alignment: Alignment.centerRight,
-                        child: Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-                          if (edited) Text('bearbeitet', style: meta),
-                          Text(clock(event.originServerTs), style: meta),
-                          if (_own) _status(s, fg),
-                        ])),
+                    if (_isText(display))
+                      Stack(children: [
+                        _text(display, t, fg, info),
+                        Positioned(right: 0, bottom: 0, child: info),
+                      ])
+                    else ...[
+                      _content(display, t, fg),
+                      if (transcript != null)
+                        ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 280),
+                            child: Text(transcript!, style: t.textTheme.bodyMedium?.copyWith(color: fg))),
+                      Align(alignment: Alignment.centerRight, child: info),
+                    ],
                   ]),
                 ),
               ),
@@ -127,11 +154,16 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  /// Feste Farbe je Person, damit Gruppen übersichtlich bleiben.
+  Color _nameColor(bool dark) => HSLColor.fromAHSL(
+          1, (event.senderId.hashCode.abs() % 12) * 30.0, 0.55, dark ? 0.7 : 0.34)
+      .toColor();
+
   Widget _status(ColorScheme s, Color fg) {
     final (icon, label, color) = switch (event.status) {
       EventStatus.error => (Icons.error_outline, 'nicht gesendet', s.error),
       EventStatus.sending => (Icons.schedule, 'wird gesendet', fg),
-      _ when _read => (Icons.done_all, 'gelesen', s.primary),
+      _ when _read => (Icons.done_all, 'gelesen', s.brightness == Brightness.dark ? const Color(0xFF6CBDF0) : const Color(0xFF1C7FC0)),
       _ => (Icons.done, 'gesendet', fg),
     };
     return Icon(icon, size: 15, color: color, semanticLabel: label);
@@ -145,7 +177,18 @@ class MessageBubble extends StatelessWidget {
       return Text('Diese Nachricht kann noch nicht entschlüsselt werden.', style: soft);
     }
     if (e.hasAttachment) return MediaContent(event: e, color: fg);
-    if (e.type.contains('poll.start')) return PollContent(event: event, timeline: timeline, color: fg);
+    return PollContent(event: event, timeline: timeline, color: fg);
+  }
+
+  bool _isText(Event e) =>
+      !event.redacted &&
+      e.type == EventTypes.Message &&
+      e.messageType != MessageTypes.BadEncrypted &&
+      !e.hasAttachment;
+
+  /// Am Ende bleibt Platz für die Uhrzeit, die unten rechts darüberliegt.
+  Widget _text(Event e, ThemeData t, Color fg, Widget info) {
+    final style = t.textTheme.bodyLarge?.copyWith(color: fg);
     final text = e.messageType == MessageTypes.Location ? 'Standort: ${e.body}' : e.plaintextBody;
     final spans = <InlineSpan>[];
     var pos = 0;
@@ -160,7 +203,12 @@ class MessageBubble extends StatelessWidget {
               child: Text(url, style: style?.copyWith(decoration: TextDecoration.underline)))));
       pos = m.end;
     }
-    spans.add(TextSpan(text: text.substring(pos)));
+    spans
+      ..add(TextSpan(text: text.substring(pos)))
+      ..add(WidgetSpan(
+          child: ExcludeSemantics(
+              child: Visibility.maintain(
+                  visible: false, child: Padding(padding: const EdgeInsets.only(left: 10), child: info)))));
     return Text.rich(TextSpan(children: spans), style: style);
   }
 }

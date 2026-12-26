@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
 import 'api.dart';
+import 'core/device.dart';
 import 'networks_page.dart';
 
 /// Führt durch die Schritte, die die Bridge für ein Netzwerk vorgibt.
@@ -75,6 +76,12 @@ class _ConnectPageState extends State<ConnectPage> {
       // Codes werden angezeigt, während die Bridge auf die Bestätigung wartet.
       if (next.type == 'display_and_wait') {
         unawaited(_run(() => widget.api.submit(widget.network.id, next)));
+      } else if (next.type == 'cookies' && Device.android) {
+        unawaited(_run(() async {
+          final values = await Device.instance.webLogin(next.params);
+          if (values == null) throw ApiException('Die Anmeldung wurde abgebrochen.');
+          return widget.api.submit(widget.network.id, next, values);
+        }));
       }
     } on ApiException catch (e) {
       if (!mounted) return;
@@ -179,6 +186,11 @@ class _ConnectPageState extends State<ConnectPage> {
           _display(s, t),
           const SizedBox(height: 24),
           Text('Warte auf Bestätigung …', textAlign: TextAlign.center, style: t.textTheme.bodyMedium),
+        ],
+      'cookies' when Device.android => const [Center(child: CircularProgressIndicator())],
+      'cookies' => [
+          Text('${widget.network.name} lässt sich nur in der Android-App verbinden. Danach erscheinen die Chats auch hier.',
+              style: t.textTheme.bodyLarge)
         ],
       _ => [Text('Diese Anmeldung wird in dieser Version noch nicht unterstützt.', style: t.textTheme.bodyLarge)],
     };

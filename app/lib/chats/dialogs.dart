@@ -1,0 +1,92 @@
+import 'package:material_ui/material_ui.dart';
+
+/// Fragt Tag und Uhrzeit ab. Termine in der Vergangenheit werden abgelehnt.
+Future<DateTime?> pickMoment(BuildContext context) async {
+  final now = DateTime.now();
+  final day = await showDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: now,
+      lastDate: now.add(const Duration(days: 360)),
+      helpText: 'Wann soll die Nachricht hinausgehen?');
+  if (day == null || !context.mounted) return null;
+  final time = await showTimePicker(
+      context: context, initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))), helpText: 'Uhrzeit');
+  if (time == null || !context.mounted) return null;
+  final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
+  if (at.isAfter(DateTime.now())) return at;
+  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dieser Zeitpunkt ist schon vorbei.')));
+  return null;
+}
+
+class PollDialog extends StatefulWidget {
+  const PollDialog({super.key});
+  @override
+  State<PollDialog> createState() => _PollDialogState();
+}
+
+class _PollDialogState extends State<PollDialog> {
+  final _question = TextEditingController();
+  final _answers = [TextEditingController(), TextEditingController()];
+  bool _multiple = false;
+
+  @override
+  void dispose() {
+    _question.dispose();
+    for (final a in _answers) {
+      a.dispose();
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final answers = {for (final a in _answers) if (a.text.trim().isNotEmpty) a.text.trim()}.toList();
+    final ok = _question.text.trim().isNotEmpty && answers.length > 1;
+    return AlertDialog(
+      title: const Text('Umfrage erstellen'),
+      scrollable: true,
+      content: SizedBox(
+          width: 400,
+          child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
+            TextField(
+                controller: _question,
+                autofocus: true,
+                onChanged: (_) => setState(() {}),
+                decoration: const InputDecoration(labelText: 'Frage')),
+            for (final (i, a) in _answers.indexed)
+              TextField(
+                  controller: a,
+                  onChanged: (_) => setState(() {
+                        if (i == _answers.length - 1 && a.text.isNotEmpty && _answers.length < 12) {
+                          _answers.add(TextEditingController());
+                        }
+                      }),
+                  decoration: InputDecoration(labelText: 'Antwort ${i + 1}')),
+            SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: const Text('Mehrere Antworten erlauben'),
+                value: _multiple,
+                onChanged: (v) => setState(() => _multiple = v)),
+          ])),
+      actions: [
+        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+        TextButton(
+            onPressed: ok
+                ? () => Navigator.pop(context, (question: _question.text.trim(), answers: answers, multiple: _multiple))
+                : null,
+            child: const Text('Senden')),
+      ],
+    );
+  }
+}
+
+/// Zeigt einen von der KI erzeugten Text.
+Future<void> showText(BuildContext context, String title, String text) => showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+          title: Text(title),
+          scrollable: true,
+          content: SelectableText(text),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Schließen'))],
+        ));

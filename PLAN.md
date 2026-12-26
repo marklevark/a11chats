@@ -4,7 +4,7 @@ Stand: 26.12.2026
 
 ## 1. Ziel
 
-Ein selbst gehosteter Posteingang für WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn. Der Server läuft in Docker auf dem N150, dazu kommt eine eigene App für Android und Web. Ein Nutzer pro Installation. Der Code wird als Open Source veröffentlicht.
+Ein selbst gehosteter Posteingang für WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn. Der Server läuft in Docker auf einem kleinen Heimserver, dazu kommt eine eigene App für Android und Web. Ein Nutzer pro Installation. Der Code wird als Open Source veröffentlicht.
 
 **Nicht enthalten:** andere Netzwerke, Erinnerungen (D2), Inkognito (D3), eigene App-Icons zum Umschalten (D5), Anrufe innerhalb der App.
 
@@ -16,20 +16,18 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
     +--------+----- mautrix-Bridges ---+----------+
                          |
                   Synapse (Matrix) ---- PostgreSQL
-                    |          |
-                    |      a11-Dienst ---- Groq API
-                    |          |
-                    +-- App ---+
-                 Android / Web
+                         |
+                        App ---- Groq API (nur auf Wunsch)
+                  Android / Web
 ```
 
 | Baustein | Wahl | Grund |
 |---|---|---|
-| Matrix-Server | Synapse + PostgreSQL | ausgereift, bringt eine Volltextsuche mit |
+| Matrix-Server | Synapse + PostgreSQL | ausgereift, kann verschlüsselte Nachrichten bis zu einem Termin zurückhalten |
 | Bridges | mautrix: whatsapp, signal, gmessages, meta, linkedin | alle aktiv gepflegt, gemeinsame API für Login, Kontakte und neue Chats |
 | Push | eigene Verbindung der App zum Server | keine Zusatz-App, kein Firebase |
 | App | Flutter + Matrix Dart SDK | eine Codebasis für Android und Web |
-| a11-Dienst | kleiner eigener Server-Dienst | Zeitplanung, Transkription, KI, Automationen |
+| Suche, KI, Regeln, geplante Nachrichten | in der App | auf dem Server liest kein Dienst mit |
 | Zugriff | HTTPS über Tunnel oder Reverse Proxy | auf dem Handy ist nichts einzurichten |
 | Backup | restic, Zielordner über `BACKUP_DIR` frei wählbar | verschlüsselt und inkrementell |
 
@@ -89,7 +87,7 @@ Alles läuft über den Bildschirm „Netzwerke“ in Android- und Web-App, nie �
 | B6 | Ungelesen-Markierung über Matrix |
 | B7 | Push-Regeln: 8 Stunden, 1 Woche, immer |
 | B8 | „Person“ fasst mehrere Chats zusammen: gemeinsamer Verlauf, Netzwerk beim Senden wählbar. Vorschläge anhand gleicher Telefonnummer, Bestätigung immer durch dich |
-| B9 | Eigener Suchindex im a11-Dienst (im verschlüsselten Speicher), da der Matrix-Server nur Verschlüsseltes sieht; Filter nach Person, Netzwerk, Zeitraum |
+| B9 | Die App sucht selbst: erst im Gerätespeicher, dann im Verlauf auf dem Server. Der Server sieht nur Verschlüsseltes |
 
 ### Nachrichten (C1–C11)
 
@@ -105,7 +103,7 @@ Alles läuft über den Bildschirm „Netzwerke“ in Android- und Web-App, nie �
 
 Die App blendet aus, was ein Netzwerk nicht kann. „Testen“ heißt: Die Bridge-Dokumentation ist dazu nicht eindeutig, wir prüfen es in Phase 1.
 
-- **C5 GIFs:** Der Anbieter für die GIF-Suche ist noch offen.
+- **C5 Sticker und GIFs:** eigene Sammlung, verschlüsselt auf allen Geräten gleich. GIF-Suche über Giphy, nur mit eigenem Schlüssel.
 - **C9 Neue Chats:** Suche im Telefonbuch und über die Kontakt-API der Bridges. Bei LinkedIn eventuell nur aus bestehenden Chats.
 - **C10 Verlauf:** Wie viel ankommt, bestimmt das jeweilige Netzwerk. Signal am knappsten einplanen.
 
@@ -121,14 +119,14 @@ Eingehende Anrufe klingeln weiter in der Original-App. Die Apps bleiben also ins
 
 ### Zeitversetzt senden (D1)
 
-Der a11-Dienst ist als eigenes, verifiziertes Gerät angemeldet. Er speichert geplante Nachrichten und sendet sie, auch wenn das Handy aus ist. Geplantes lässt sich ansehen, ändern und löschen. Schlägt das Senden fehl, kommt eine Benachrichtigung.
+Die App verschlüsselt die Nachricht sofort, der Matrix-Server hält sie bis zum Termin zurück und verschickt sie dann, auch wenn das Handy aus ist. Lesen kann er sie nicht. Geplantes lässt sich ansehen, ändern, sofort senden und löschen. Bis zu 100 Nachrichten, höchstens ein Jahr im Voraus.
 
 ### Transkription (D4)
 
 - Groq mit `whisper-large-v3-turbo`, laut Groq 0,04 $ pro Stunde Audio, bis 25 MB je Datei im kostenlosen Tarif
-- Knopf an der Sprachnachricht, Automatik pro Chat zuschaltbar
+- langes Drücken auf die Sprachnachricht, Automatik pro Chat zuschaltbar
 - Transkripte werden gespeichert und sind durchsuchbar
-- **Datenschutz:** Das Audio verlässt dein Netz. Vor dem Start in den Groq-Einstellungen „Zero Data Retention“ prüfen. Der Dienst wird so gebaut, dass später ein lokales Whisper-Modell einsetzbar ist.
+- **Datenschutz:** Das Audio verlässt dein Netz. Vor dem Start in den Groq-Einstellungen „Zero Data Retention“ prüfen. Das Audio geht direkt von der App an Groq, ohne Namen und ohne Dateinamen.
 
 ### KI und Automationen (E7)
 
@@ -140,7 +138,7 @@ Der a11-Dienst ist als eigenes, verifiziertes Gerät angemeldet. Er speichert ge
 
 - Eigenes Konto „a11chats“ in den Android-Kontakten. Deine vorhandenen Kontakte werden nie verändert, und alles lässt sich mit einem Schritt entfernen.
 - Android führt Einträge mit gleicher Nummer selbst zusammen
-- Übertragen werden Name, Nummer, Bild und Netzwerk
+- Übertragen werden Name, Nummer und Netzwerk; ein Tipp auf den Eintrag öffnet den Chat
 - Standard: nur Personen mit Direktchat, keine Gruppenmitglieder
 - **Grenze:** Instagram und LinkedIn liefern in der Regel keine Telefonnummer. Dort entsteht ein Eintrag mit Profil-Link, einzeln abschaltbar. Auch WhatsApp und Signal können Nummern verbergen.
 - Nur auf Android, nicht in der Web-Version
@@ -150,55 +148,25 @@ Der a11-Dienst ist als eigenes, verifiziertes Gerät angemeldet. Er speichert ge
 Vertrauter Messenger-Aufbau, damit keine Umgewöhnung nötig ist, mit eigenständiger Gestaltung (Name, Farben, Icons, Blasenform, Hintergründe).
 
 - **Startansicht:** Suche oben, Filter-Chips, Chatliste, Knopf für neuen Chat unten rechts
-- **Navigation unten:** Chats, Personen, Geplant, Einstellungen
+- **Navigation unten:** Chats, Netzwerke, Einstellungen
 - **Chat:** Sprechblasen links und rechts, Datumstrenner, Häkchen, Eingabezeile mit Anhang und Mikrofon
 - **Gesten:** Wischen zum Antworten oder Archivieren, langes Drücken für Reaktionen
 - **Web:** Chatliste links, Chat rechts
 
-**Anpassbar:** hell, dunkel, OLED-Schwarz, System; Akzentfarbe; Android-Systemfarben; Blasenfarben je Netzwerk; Blasenform; Hintergrund global und pro Chat; Schriftgröße; Listendichte. Themes lassen sich speichern und exportieren.
+**Anpassbar:** hell, dunkel, Schwarz, System; Akzentfarbe; Farbe und Form der Sprechblasen; Hintergrund allgemein und pro Chat; Muster; Schriftgröße; kompakte Liste. Die Auswahl gilt auf allen Geräten.
 
 Barrierefreiheit: ausreichender Kontrast auch bei eigenen Farben, große Tippflächen, TalkBack-Beschriftungen.
 
-## 5. Phasen
+## 5. Stand
 
-### Phase 0 – Vorbereitung
-- Server geprüft: genug RAM und Speicher, Docker und Compose vorhanden (erledigt)
-- Repo mit Lizenz und Datenschutz-Prüfung angelegt (erledigt)
-- Servername und Zugriffsweg festgelegt (erledigt)
-
-### Phase 1 – Server und Bridges
-- Docker Compose mit Synapse, PostgreSQL, allen fünf Bridges und Proxy (gebaut und mit Testdaten geprüft)
-- Ein Installationsbefehl mit automatischer Verschlüsselung (gebaut, vollständiger Test mit Administratorrechten offen)
-- Verbinden aus der App heraus (Schnittstelle geprüft, echte Konten offen)
-- Übergangsweise FluffyChat als fertige App (E1)
-- Funktionstabelle aus Abschnitt 3 real durchtesten
-- Backup einrichten und eine Wiederherstellung testen (E6)
-
-**Fertig, wenn:** Nachrichten in allen fünf Netzwerken in beide Richtungen laufen und ein Backup erfolgreich zurückgespielt wurde.
-
-### Phase 2 – App-Grundgerüst
-- Designentwurf der wichtigsten Ansichten zur Freigabe
-- Login, Chatliste, Chat, Medien, Sprachnachrichten, Push
-- Theme-System von Anfang an
-- B1–B3, B6, B7, C1–C4, C7, C8, C10
-
-**Fertig, wenn:** die eigene App FluffyChat im Alltag ersetzt.
-
-### Phase 3 – Komfort
-- B4, B5, B9, C5, C6, C9
-- Anruf-Weiterleitung (C11)
-- Kontakte ins Telefonbuch
-- Web-Version
-
-### Phase 4 – a11-Dienst
-- Zeitversetzt senden (D1)
-- Transkription (D4)
-
-### Phase 5 – Fortgeschritten
-- Personen zusammenführen (B8)
-- KI-Funktionen und Automationen (E7)
-
-B8 kommt bewusst spät: Es ist die aufwendigste Funktion und braucht einen stabilen Chatverlauf als Basis.
+| Bereich | Stand |
+|---|---|
+| Server, fünf Bridges, Verschlüsselung, Neustart | läuft, auf echter Hardware geprüft |
+| Chats, Suche, Umfragen, Sprachnachrichten, geplante Nachrichten, Themes, Zusammenfassen | im Browser mit Testkonten geprüft |
+| Backup und Wiederherstellung | mit Testdaten geprüft |
+| Android: Hintergrundverbindung, Benachrichtigungen, Telefonbuch, Anrufe, Google-Anmeldung | gebaut, Praxistest offen |
+| Netzwerke mit echten Konten, Funktionstabelle aus Abschnitt 3 | offen |
+| Transkription und KI mit echtem Groq-Schlüssel | offen |
 
 ## 6. Risiken
 

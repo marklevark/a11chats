@@ -1,0 +1,7 @@
+<ContactsAccountType xmlns:android="http://schemas.android.com/apk/res/android">
+    <ContactsDataKind
+        android:detailColumn="data3"
+        android:icon="@drawable/ic_notification"
+        android:mimeType="vnd.android.cursor.item/vnd.org.a11chats.chat"
+        android:summaryColumn="data2" />
+</ContactsAccountType>

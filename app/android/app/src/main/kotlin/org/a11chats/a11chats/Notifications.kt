@@ -1,0 +1,94 @@
+package org.a11chats.a11chats
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Person
+import android.app.RemoteInput
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.graphics.drawable.Icon
+import android.net.Uri
+import android.os.Build
+import io.flutter.plugin.common.MethodCall
+
+object Notifications {
+    const val CONNECTION_ID = 1
+    private const val MESSAGES = "nachrichten"
+    private const val CONNECTION = "verbindung"
+
+    private class Line(val sender: String, val text: String, val time: Long)
+    private val open = mutableMapOf<String, MutableList<Line>>()
+
+    private fun manager(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).also {
+        it.createNotificationChannel(NotificationChannel(MESSAGES, "Nachrichten", NotificationManager.IMPORTANCE_HIGH))
+        it.createNotificationChannel(
+            NotificationChannel(CONNECTION, "Verbindung im Hintergrund", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+    }
+
+    fun allowed(c: Context) = manager(c).areNotificationsEnabled()
+
+    private fun openIntent(c: Context, room: String?) = PendingIntent.getActivity(c, room.hashCode(),
+        Intent(c, MainActivity::class.java).putExtra("room", room).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_NEW_TASK),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+
+    fun connection(c: Context): Notification {
+        manager(c)
+        return Notification.Builder(c, CONNECTION).setSmallIcon(R.drawable.ic_notification)
+            .setContentTitle("a11chats ist verbunden").setContentIntent(openIntent(c, null)).setOngoing(true).build()
+    }
+
+    private fun action(c: Context, room: String, name: String, mutable: Boolean) = PendingIntent.getBroadcast(c, 0,
+        Intent(c, NotificationReceiver::class.java).setAction(name).setData(Uri.fromParts("a11chats", room, null)),
+        PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (mutable && Build.VERSION.SDK_INT >= 31) PendingIntent.FLAG_MUTABLE else if (mutable) 0 else PendingIntent.FLAG_IMMUTABLE))
+
+    fun show(c: Context, call: MethodCall) {
+        val room = call.argument<String>("room")!!
+        val lines = open.getOrPut(room) { mutableListOf() }
+        lines += Line(call.argument<String>("sender")!!, call.argument<String>("text")!!, call.argument<Number>("time")!!.toLong())
+        while (lines.size > 8) lines.removeAt(0)
+        post(c, room, call.argument<String>("title")!!, call.argument<Boolean>("group") == true, lines)
+    }
+
+    private fun post(c: Context, room: String, title: String, group: Boolean, lines: List<Line>) {
+        val icon = Icon.createWithResource(c, R.drawable.ic_notification)
+        val style = Notification.MessagingStyle(Person.Builder().setName("Du").build()).setGroupConversation(group)
+        if (group) style.setConversationTitle(title)
+        for (l in lines) style.addMessage(l.text, l.time, Person.Builder().setName(l.sender).build())
+        val reply = Notification.Action.Builder(icon, "Antworten", action(c, room, "reply", true))
+            .addRemoteInput(RemoteInput.Builder("text").setLabel("Nachricht").build())
+            .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build()
+        val read = Notification.Action.Builder(icon, "Gelesen", action(c, room, "read", false))
+            .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
+        // Auf dem Sperrbildschirm steht nur, dass etwas da ist, wenn der Inhalt verborgen sein soll.
+        val public = Notification.Builder(c, MESSAGES).setSmallIcon(icon).setContentTitle("a11chats").setContentText("Neue Nachricht").build()
+        manager(c).notify(room, 2, Notification.Builder(c, MESSAGES).setSmallIcon(icon).setStyle(style)
+            .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
+            .setContentIntent(openIntent(c, room)).setAutoCancel(true).setShowWhen(true).setWhen(lines.last().time)
+            .addAction(reply).addAction(read).build())
+    }
+
+    fun cancel(c: Context, room: String) {
+        open.remove(room)
+        manager(c).cancel(room, 2)
+    }
+
+    fun clear(c: Context) {
+        for (room in open.keys.toList()) cancel(c, room)
+    }
+}
+
+class NotificationReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val room = intent.data?.schemeSpecificPart ?: return
+        val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString()
+        if (intent.action == "reply" && text.isNullOrBlank()) return
+        val wait = goAsync()
+        Bridge.engine(context)
+        Bridge.send(intent.action!!, mapOf("room" to room, "text" to text)) { wait.finish() }
+        Notifications.cancel(context, room)
+    }
+}

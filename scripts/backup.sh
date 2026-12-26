@@ -1,0 +1,106 @@
+#!/usr/bin/env bash
+# Tägliches, verschlüsseltes Backup nach BACKUP_DIR (restic).
+#   backup.sh install   einmal einrichten, danach läuft es jede Nacht
+#   backup.sh run       jetzt sichern
+#   backup.sh status    vorhandene Sicherungen anzeigen
+#   backup.sh restore   die neueste Sicherung zurückholen
+# Das Backup öffnet sich mit dem Notfall-Code der Installation.
+. "$(dirname "$0")/lib.sh"
+: "${BACKUP_DIR:?}"
+image=restic/restic:0.20.0
+parts=(secrets synapse whatsapp signal gmessages instagram linkedin)
+pw="$DATA_DIR/secrets/backup_password"
+uid=${A11_UID:-1000}; gid=${A11_GID:-1000}
+
+restic() {
+  docker run --rm --network none --user "$uid:$gid" --hostname a11chats \
+    -e RESTIC_REPOSITORY=/backup -e RESTIC_PASSWORD_FILE=/data/secrets/backup_password -e RESTIC_CACHE_DIR=/tmp/cache \
+    -v "$(realpath "$DATA_DIR"):/data" -v "$(realpath "$BACKUP_DIR"):/backup" "$image" "$@"
+}
+
+ready() { [ -s "$pw" ] || die "Das Backup ist noch nicht eingerichtet: scripts/backup.sh install"; }
+
+ask_code() {
+  [ ! -s "$pw" ] || return 0
+  local code
+  read -rsp "Notfall-Code (Eingabe bleibt unsichtbar): " code; echo
+  [ -n "$code" ] || die "Kein Code eingegeben"
+  # Ein Tippfehler hier würde das Backup später unlesbar machen, deshalb am Speicher prüfen
+  if [ "${1:-}" = check ] && [ -e "${VAULT_FILE:-}" ]; then
+    printf '%s' "$code" | PATH="$PATH:/usr/sbin" cryptsetup open --test-passphrase --type luks2 --key-file - "$VAULT_FILE" ||
+      die "Dieser Code passt nicht zum verschlüsselten Speicher"
+  fi
+  (umask 077; printf '%s' "$code" > "$pw")
+}
+
+run() {
+  ready
+  exec 9> "$DATA_DIR/.backup.lock"; flock -n 9 || die "Es läuft schon ein Backup"
+  mkdir -p "$DATA_DIR/dump"
+  docker compose exec -T postgres pg_dumpall -U a11 --clean --if-exists > "$DATA_DIR/dump/all.sql.new"
+  tail -n 5 "$DATA_DIR/dump/all.sql.new" | grep -q "dump complete" || die "Die Datenbank wurde nicht vollständig gesichert"
+  mv "$DATA_DIR/dump/all.sql.new" "$DATA_DIR/dump/all.sql"
+  cp .env "$DATA_DIR/dump/env"
+  restic backup --quiet --tag a11chats /data/dump "${parts[@]/#//data/}"
+  restic forget --quiet --tag a11chats --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
+  restic check --quiet
+  echo "$(date '+%F %R') Backup fertig"
+}
+
+install() {
+  mountpoint -q "$DATA_DIR" || [ "${1:-}" = --unencrypted ] || die "Der verschlüsselte Speicher ist nicht offen"
+  if ! mkdir -p "$BACKUP_DIR" 2>/dev/null || [ ! -w "$BACKUP_DIR" ]; then
+    sudo mkdir -p "$BACKUP_DIR"; sudo chown "$uid:$gid" "$BACKUP_DIR"
+  fi
+  chmod 700 "$BACKUP_DIR"
+  if [ "$(stat -c %d "$BACKUP_DIR")" = "$(stat -c %d .)" ]; then
+    echo "HINWEIS: Das Backup liegt auf derselben Festplatte wie die Daten. Besser ist"
+    echo "eine zweite, dafür BACKUP_DIR in .env ändern und diesen Befehl erneut starten."
+  fi
+  ask_code check
+  [ -e "$BACKUP_DIR/config" ] || restic init --quiet
+  run
+  if [ "${1:-}" != --unencrypted ]; then
+    command -v crontab >/dev/null || die "cron fehlt. Das erste Backup ist fertig, für die tägliche Sicherung bitte cron installieren"
+    local line="30 3 * * * $(pwd)/scripts/backup.sh run >> $(realpath "$DATA_DIR")/backup.log 2>&1"
+    { crontab -l 2>/dev/null | grep -vF "$(pwd)/scripts/backup.sh" || true; echo "$line"; } | crontab -
+    echo "Ab jetzt wird jede Nacht um 3:30 Uhr gesichert."
+  fi
+}
+
+restore() {
+  [ -e "$BACKUP_DIR/config" ] || die "In $BACKUP_DIR liegt kein Backup"
+  mkdir -p "$DATA_DIR/secrets"
+  # Nach einer Neuinstallation gilt dort ein neuer Code, die Sicherung hat noch den alten
+  if [ -s "$pw" ] && ! restic cat config >/dev/null 2>&1; then mv "$pw" "$pw.neu"; fi
+  ask_code
+  restic snapshots --tag a11chats --latest 1 || { rm "$pw"; die "Das Backup lässt sich mit diesem Code nicht öffnen"; }
+  read -rp "Den Stand dieses Servers durch die Sicherung ersetzen? (ja/nein) " yes
+  [ "$yes" = ja ] || die "Abgebrochen, nichts geändert"
+  local new old part
+  new="$DATA_DIR/restore-$(date +%s)"; old="$DATA_DIR/vorher-$(date +%s)"
+  mkdir -p "$new" "$old"
+  restic restore latest --quiet --tag a11chats --target "/data/$(basename "$new")"
+  [ -s "$new/data/dump/all.sql" ] || die "Die Sicherung ist unvollständig, nichts geändert"
+  docker compose stop
+  docker compose up -d --wait postgres
+  # Meldungen zum eigenen Datenbanknutzer sind normal, er ist gerade angemeldet
+  docker compose exec -T postgres psql -q -U a11 -d postgres < "$new/data/dump/all.sql" >/dev/null 2> "$new/meldungen.txt" || true
+  [ "$(docker compose exec -T postgres psql -tA -U a11 -d synapse -c 'SELECT count(*) > 0 FROM users')" = t ] ||
+    die "Die Datenbank wurde nicht wiederhergestellt, Einzelheiten in $new/meldungen.txt"
+  for part in "${parts[@]}"; do
+    [ -e "$new/data/$part" ] || continue
+    if [ -e "$DATA_DIR/$part" ]; then mv "$DATA_DIR/$part" "$old/"; fi
+    mv "$new/data/$part" "$DATA_DIR/"
+  done
+  docker compose up -d --wait --force-recreate
+  echo "Wiederhergestellt. Der vorherige Stand liegt noch in $old und kann nach einer Prüfung gelöscht werden."
+}
+
+case "${1:-}" in
+  install) install "${2:-}" ;;
+  run) run ;;
+  status) ready; restic snapshots --tag a11chats ;;
+  restore) restore ;;
+  *) die "Aufruf: backup.sh install|run|status|restore" ;;
+esac

@@ -11,8 +11,9 @@ import 'theme.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await initializeDateFormatting('de');
-  final theme = ThemeSettings(await SharedPreferences.getInstance());
-  runApp(A11App(theme: theme, account: await AccountService.create()));
+  final prefs = await SharedPreferences.getInstance();
+  final account = await AccountService.create(prefs);
+  runApp(A11App(theme: ThemeSettings(prefs, account.client), account: account));
 }
 
 class A11App extends StatelessWidget {

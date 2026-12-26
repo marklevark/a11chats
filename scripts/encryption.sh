@@ -45,6 +45,8 @@ T
   attach
   sudo chown "$(id -u):$(id -g)" "$DATA_DIR"
   sudo chmod 711 "$DATA_DIR"
+  # Das Backup nutzt denselben Code. Er liegt nur im verschlüsselten Speicher.
+  (umask 077; mkdir -p "$DATA_DIR/secrets"; printf '%s' "$code" > "$DATA_DIR/secrets/backup_password")
 
   autostart "$code"
 }

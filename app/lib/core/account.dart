@@ -1,21 +1,33 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_vodozemac/flutter_vodozemac.dart' as vod_init;
 import 'package:http/http.dart' as http;
 import 'package:matrix/encryption/utils/crypto_setup_extension.dart';
-import 'package:matrix/matrix.dart';
+import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:path_provider/path_provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:vodozemac/vodozemac.dart' show CryptoUtils;
 
 import '../api.dart';
+import 'background.dart';
+import 'contacts.dart';
+import 'device.dart';
+import 'store.dart';
 
 /// Aus dem Passwort abgeleitete Schlüssel. Der Server bekommt nur [login] zu
 /// sehen und kann daraus weder das Passwort noch [storage] berechnen.
 class DerivedKeys {
   DerivedKeys._(this.login, this.storage);
+  DerivedKeys.fromJson(Map<String, dynamic> j) : this._(j['login'] as String, j['storage'] as String);
+  Map<String, String> toJson() => {'login': login, 'storage': storage};
   final String login, storage;
+
+  /// Schlüssel für die Einstellungen, die alle Geräte gemeinsam haben.
+  Uint8List get data => CryptoUtils.hmac(
+      key: Uint8List.fromList(utf8.encode(storage)), input: Uint8List.fromList(utf8.encode('a11chats/data')));
 
   static const iterations = 600000;
 
@@ -34,13 +46,25 @@ class DerivedKeys {
 
 /// Anmeldung, Sitzung und Verschlüsselung.
 class AccountService extends ChangeNotifier {
-  AccountService(this.client);
+  AccountService(this.client, this._prefs) : store = Store(client, _prefs);
   final Client client;
+  final SharedPreferences _prefs;
+
+  /// Schlüssel einer noch nicht fertigen Einrichtung. Wird die App währenddessen
+  /// beendet, geht es beim nächsten Start damit weiter. Danach wird er gelöscht.
+  static const _pendingKey = 'pendingSetup';
+  bool _signingIn = false;
+  final Store store;
+  Background? _background;
+  Contacts? _contacts;
+  Api? _api;
+  Api get api => _api ??= Api(session);
+  Contacts get contacts => _contacts ??= Contacts(api, client);
 
   /// Falls die alten Nachrichtenschlüssel nicht geladen werden konnten.
   String? cryptoProblem;
 
-  static Future<AccountService> create() async {
+  static Future<AccountService> create(SharedPreferences prefs) async {
     await vod_init.init(wasmPath: './assets/assets/vodozemac/');
     final MatrixSdkDatabase database;
     if (kIsWeb) {
@@ -56,17 +80,25 @@ class AccountService extends ChangeNotifier {
     }
     final client = Client('a11chats',
         database: database,
-        importantStateEvents: {'m.bridge', 'uk.half-shot.bridge'},
+        importantStateEvents: {'m.bridge', 'uk.half-shot.bridge', 'com.beeper.room_features'},
+        roomPreviewLastEvents: {'org.matrix.msc3381.poll.start'},
         verificationMethods: const {},
         shareKeysWith: ShareKeysWith.all,
         logLevel: kReleaseMode ? Level.warning : Level.info);
-    final service = AccountService(client);
+    final service = AccountService(client, prefs);
     await client.init(waitForFirstSync: false, waitUntilLoadCompletedLoaded: false);
     service._watchInvites();
+    if (service.loggedIn) {
+      await service._begin();
+      unawaited(service._resumeSetup());
+    } else {
+      await prefs.remove(_pendingKey);
+    }
     return service;
   }
 
-  bool get loggedIn => client.isLogged();
+  /// Erst wenn auch die Schlüssel eingerichtet sind, ist die Anmeldung fertig.
+  bool get loggedIn => client.isLogged() && !_signingIn;
   Session get session => Session(client.homeserver!, client.userID!, client.accessToken!);
 
   Future<void> login(Uri server, String userInput, String password) async {
@@ -74,6 +106,35 @@ class AccountService extends ChangeNotifier {
     if (user.isEmpty || password.isEmpty) throw ApiException('Bitte Benutzername und Passwort eingeben.');
     final keys = DerivedKeys.from(user, await _serverName(server), password);
     client.homeserver = server;
+    _signingIn = true;
+    try {
+      await store.setKey(keys.data);
+      await _prefs.setString(_pendingKey, jsonEncode({'user': user, ...keys.toJson()}));
+      await _signIn(user, password, keys);
+      await _setUpEncryption(user, keys);
+      await _begin();
+    } catch (_) {
+      if (!client.isLogged()) {
+        await store.setKey(null);
+        await _prefs.remove(_pendingKey);
+      }
+      rethrow;
+    } finally {
+      _signingIn = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> _resumeSetup() async {
+    final text = _prefs.getString(_pendingKey);
+    if (text == null) return;
+    final j = jsonDecode(text) as Map<String, dynamic>;
+    await _setUpEncryption(j['user'] as String, DerivedKeys.fromJson(j));
+    _background?.retryPreviews();
+    notifyListeners();
+  }
+
+  Future<void> _signIn(String user, String password, DerivedKeys keys) async {
     try {
       try {
         await _login(user, keys.login);
@@ -92,8 +153,12 @@ class AccountService extends ChangeNotifier {
     } on http.ClientException {
       throw ApiException('Der Server ist nicht erreichbar. Bitte Adresse und Internetverbindung prüfen.');
     }
-    await _setUpEncryption(user, keys);
-    notifyListeners();
+  }
+
+  Future<void> _begin() async {
+    await store.reload();
+    _background ??= Background(this);
+    unawaited(Device.instance.startBackground());
   }
 
   Future<void> _login(String user, String password) => client.login(LoginType.mLoginPassword,
@@ -123,6 +188,7 @@ class AccountService extends ChangeNotifier {
         await client.restoreCryptoIdentity(keys.storage);
       }
       cryptoProblem = null;
+      await _prefs.remove(_pendingKey);
     } catch (e, s) {
       Logs().e('Verschlüsselung konnte nicht eingerichtet werden', e, s);
       cryptoProblem = 'Ältere Nachrichten lassen sich auf diesem Gerät nicht entschlüsseln.';
@@ -142,6 +208,13 @@ class AccountService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    _background?.dispose();
+    _background = null;
+    _api = null;
+    _contacts = null;
+    await Device.instance.stopBackground();
+    await store.setKey(null);
+    await _prefs.remove(_pendingKey);
     try {
       await client.logout();
     } catch (_) {

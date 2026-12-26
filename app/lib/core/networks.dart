@@ -55,6 +55,24 @@ extension A11Room on Room {
     return other != null && networkStyles.keys.any((id) => other.startsWith('@${id}bot:'));
   }
 
+  /// Was das Netzwerk in diesem Chat kann. Ohne Angabe der Bridge gilt alles als möglich.
+  bool can(String feature) {
+    final caps = _features;
+    if (caps == null) return true;
+    final v = caps[feature];
+    return v is bool ? v : v is num && v > 0;
+  }
+
+  bool canSendType(String type) {
+    final files = _features?['file'];
+    return files is! Map || files.containsKey(type);
+  }
+
+  Map<String, Object?>? get _features => states['com.beeper.room_features']?.values.firstOrNull?.content;
+
+  /// Tippt gerade jemand anderes?
+  bool get othersTyping => typingUsers.any((u) => u.id != client.userID);
+
   bool get archived => isLowPriority;
   bool get muted => pushRuleState != PushRuleState.notify;
   bool get isGroup => !isDirectChat && (summary.mJoinedMemberCount ?? 0) > 2;

@@ -21,7 +21,7 @@ const networks = [
   Network('signal', 'Signal', Icons.lock_outline, Color(0xFF4A64B0), ['qr'], ['qr'],
       kIsWeb ? 'In Signal unter „Gekoppelte Geräte“ den QR-Code scannen.' : 'Am einfachsten in der Web-App am PC verbinden.'),
   Network('gmessages', 'SMS und RCS', Icons.sms_outlined, Color(0xFF8A6A1F), ['google', 'qr'], ['qr', 'google'],
-      'Über Google Messages auf deinem Handy.'),
+      kIsWeb ? 'Bitte in der Android-App verbinden.' : 'Mit deinem Google-Konto, wie in Google Messages.'),
   Network('instagram', 'Instagram', Icons.photo_camera_outlined, Color(0xFF9B4468), ['instagram-password', 'android'],
       ['instagram-password', 'android'], 'Mit Benutzername und Passwort.'),
   Network('linkedin', 'LinkedIn', Icons.work_outline, Color(0xFF3B6E84), ['password'], ['password'],

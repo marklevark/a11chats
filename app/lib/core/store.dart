@@ -1,0 +1,186 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/foundation.dart';
+import 'package:matrix/encryption.dart';
+import 'package:matrix/matrix.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// Automatische Regel für eingehende Nachrichten.
+class Rule {
+  const Rule({this.text = '', this.network = '', required this.action, this.label = ''});
+  Rule.fromJson(Map<String, dynamic> j)
+      : text = j['text'] as String? ?? '',
+        network = j['network'] as String? ?? '',
+        action = j['action'] as String? ?? 'label',
+        label = j['label'] as String? ?? '';
+
+  /// Kommt dieser Text vor (leer: immer) und stimmt das Netzwerk (leer: alle)?
+  final String text, network;
+
+  /// label, archive oder mute
+  final String action;
+  final String label;
+
+  Map<String, dynamic> toJson() => {'text': text, 'network': network, 'action': action, 'label': label};
+
+  bool matches(String body, String? net) =>
+      (network.isEmpty || network == net) && (text.isEmpty || body.toLowerCase().contains(text.toLowerCase()));
+}
+
+/// Einstellungen, die auf allen Geräten gleich sind. Der Server speichert sie
+/// verschlüsselt, der Schlüssel entsteht aus dem Passwort in der App.
+class Store extends ChangeNotifier {
+  Store(this._client, this._prefs) {
+    _sub = _client.onSync.stream.listen((s) {
+      if (s.accountData?.any((e) => e.type == type) ?? false) reload();
+    });
+  }
+  static const type = 'org.a11chats.private', transcriptType = 'org.a11chats.transcripts', _prefKey = 'dataKey';
+  final Client _client;
+  final SharedPreferences _prefs;
+  late final StreamSubscription<SyncUpdate> _sub;
+  Map<String, dynamic> _data = {};
+
+  Uint8List? get _key {
+    final s = _prefs.getString(_prefKey);
+    return s == null ? null : base64Decode(s);
+  }
+
+  Future<void> setKey(Uint8List? key) async {
+    key == null ? await _prefs.remove(_prefKey) : await _prefs.setString(_prefKey, base64Encode(key));
+    if (key == null) _data = {};
+  }
+
+  Future<Map<String, dynamic>?> _open(BasicEvent? e, String name) async {
+    final key = _key;
+    final c = e?.content;
+    if (key == null || c == null || c['ciphertext'] is! String) return null;
+    try {
+      final text = await SSSS.decryptAes(
+          EncryptedContent(iv: c['iv'] as String, ciphertext: c['ciphertext'] as String, mac: c['mac'] as String),
+          key,
+          name);
+      return jsonDecode(text) as Map<String, dynamic>;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<Map<String, Object?>> _seal(Map<String, dynamic> data, String name) async {
+    final key = _key;
+    if (key == null) throw StateError('Bitte einmal ab- und wieder anmelden.');
+    final e = await SSSS.encryptAes(jsonEncode(data), key, name);
+    return {'iv': e.iv, 'ciphertext': e.ciphertext, 'mac': e.mac};
+  }
+
+  Future<void> reload() async {
+    await _client.accountDataLoading;
+    final d = await _open(_client.accountData[type], type);
+    if (d == null) return;
+    _data = d;
+    notifyListeners();
+  }
+
+  Future<void> _last = Future.value();
+
+  /// Ändert ein Feld. [change] bekommt den aktuellen Stand vom Server, damit
+  /// Änderungen anderer Geräte erhalten bleiben. Ist er nicht lesbar, wird
+  /// nichts überschrieben.
+  Future<void> _update(void Function() change) {
+    final next = _last.then((_) async {
+      final user = UserId(_client.userID!);
+      try {
+        final content = await _client.getAccountData(user, type);
+        final d = await _open(BasicEvent(type: type, content: content), type);
+        if (d == null && content.isNotEmpty) throw StateError('Einstellungen sind auf diesem Gerät nicht lesbar');
+        if (d != null) _data = d;
+      } on MatrixException catch (e) {
+        if (e.error != MatrixError.M_NOT_FOUND) rethrow;
+      }
+      change();
+      notifyListeners();
+      await _client.setAccountData(user, type, await _seal(_data, type));
+    });
+    _last = next.catchError((_) {});
+    return next;
+  }
+
+  Future<void> _set(String field, Object? Function() value) =>
+      _update(() => _data = {..._data, field: value()});
+
+  List<T> _list<T>(String field, T Function(Object?) map) => [for (final x in (_data[field] as List? ?? const [])) map(x)];
+
+  String get groqKey => _data['groqKey'] as String? ?? '';
+  Future<void> setGroqKey(String v) => _set('groqKey', v.trim);
+
+  String get giphyKey => _data['giphyKey'] as String? ?? '';
+  Future<void> setGiphyKey(String v) => _set('giphyKey', v.trim);
+
+  /// Chats, in denen neue Sprachnachrichten von selbst zu Text werden.
+  Set<String> get autoTranscribe => _list('autoTranscribe', (x) => x as String).toSet();
+  Future<void> setAutoTranscribe(String room, bool on) =>
+      _set('autoTranscribe', () => [...(on ? {...autoTranscribe, room} : ({...autoTranscribe}..remove(room)))]);
+
+  List<Rule> get rules => _list('rules', (x) => Rule.fromJson((x as Map).cast()));
+  Future<void> addRule(Rule r) => _set('rules', () => [for (final x in rules) x.toJson(), r.toJson()]);
+  Future<void> removeRule(Rule r) {
+    final id = jsonEncode(r.toJson());
+    return _set('rules', () => [for (final x in rules) if (jsonEncode(x.toJson()) != id) x.toJson()]);
+  }
+
+  /// Gespeicherte Sticker und GIFs als fertiger Nachrichteninhalt.
+  List<Map<String, dynamic>> get stickers => _list('stickers', (x) => (x as Map).cast());
+  Future<void> addSticker(Map<String, dynamic> s) => _set('stickers', () => [s, ...stickers].take(80).toList());
+  Future<void> removeSticker(Map<String, dynamic> s) {
+    final id = jsonEncode(s);
+    return _set('stickers', () => [for (final x in stickers) if (jsonEncode(x) != id) x]);
+  }
+
+  /// Zusammengefasste Chats derselben Person.
+  List<List<String>> get people => _list('people', (x) => (x as List).cast<String>());
+
+  List<String> personOf(String room) => people.where((p) => p.contains(room)).firstOrNull ?? [room];
+
+  Future<void> mergePeople(String a, String b) => _set('people', () {
+        final joined = {...personOf(a), ...personOf(b)};
+        return [
+          for (final p in people)
+            if (!p.any(joined.contains)) p,
+          joined.toList(),
+        ];
+      });
+
+  Future<void> splitPerson(String room) => _set('people', () => [
+        for (final p in people)
+          if (!p.contains(room)) p,
+      ]);
+
+  /// Hintergrund je Chat, sonst gilt der allgemeine.
+  Map<String, String> get backgrounds => (_data['backgrounds'] as Map? ?? const {}).cast();
+  Future<void> setBackground(String room, String? name) =>
+      _set('backgrounds', () => {...backgrounds, room: ?name}..removeWhere((k, _) => name == null && k == room));
+
+  Future<Map<String, String>> transcripts(Room room) async =>
+      (await _open(room.roomAccountData[transcriptType], transcriptType))?.cast<String, String>() ?? {};
+
+  Future<void> saveTranscript(Room room, String eventId, String text) async {
+    final all = await transcripts(room)
+      ..[eventId] = text;
+    // Der Server begrenzt die Größe eines Eintrags, die ältesten fallen heraus.
+    while (all.length > 1 && jsonEncode(all).length > 40000) {
+      all.remove(all.keys.first);
+    }
+    final sealed = await _seal(all, transcriptType);
+    await _client.setAccountDataPerRoom(UserId(_client.userID!), RoomId(room.id), transcriptType, sealed);
+  }
+
+  /// Meldet der Oberfläche, dass sich Angezeigtes geändert hat.
+  void touch() => notifyListeners();
+
+  @override
+  void dispose() {
+    _sub.cancel();
+    super.dispose();
+  }
+}

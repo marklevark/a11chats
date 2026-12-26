@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
+import '../core/format.dart' as f show duration;
 
 final _files = <String, Future<MatrixFile>>{};
 
@@ -19,6 +20,19 @@ Future<MatrixFile> loadAttachment(Event e, {bool thumbnail = false}) {
     f.then<void>((_) {}, onError: (Object _) => _files.remove(key));
     return f;
   });
+}
+
+/// Lädt einen gemerkten Sticker. Er sieht für das SDK aus wie eine Nachricht.
+Future<Uint8List> loadStored(Client client, Map<String, dynamic> content) async {
+  final url = (content['file'] as Map?)?['url'] ?? content['url'];
+  final f = await loadAttachment(Event(
+      content: content.cast<String, Object?>(),
+      type: EventTypes.Sticker,
+      eventId: EventId('sticker-$url'),
+      senderId: client.userID!,
+      originServerTs: DateTime.fromMillisecondsSinceEpoch(0),
+      room: Room(id: RoomId('!sticker:local'), client: client)));
+  return f.bytes;
 }
 
 Future<void> saveAttachment(BuildContext context, Event e) async {
@@ -207,8 +221,6 @@ class _AudioViewState extends State<_AudioView> {
     unawaited(p.play());
   }
 
-  static String _time(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
-
   @override
   Widget build(BuildContext context) {
     final p = _player;
@@ -236,7 +248,7 @@ class _AudioViewState extends State<_AudioView> {
                             ? 0
                             : (at.inMilliseconds / total.inMilliseconds).clamp(0, 1).toDouble(),
                         onChanged: p == null ? null : (v) => p.seek(total * v))),
-                Text(_time(at > Duration.zero ? at : total),
+                Text(f.duration(at > Duration.zero ? at : total),
                     style: Theme.of(context).textTheme.labelMedium?.copyWith(color: widget.color)),
               ]);
             }));
@@ -279,7 +291,8 @@ class PollContent extends StatelessWidget {
         Text(poll.question.mText, style: t.titleMedium?.copyWith(color: color)),
         for (final a in poll.answers)
           InkWell(
-              onTap: ended ? null : () => vote(a.id),
+              // Vor dem Versand hat die Umfrage noch keine endgültige Kennung.
+              onTap: ended || !event.status.isSent ? null : () => vote(a.id),
               child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(children: [

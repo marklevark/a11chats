@@ -40,6 +40,10 @@ if [ ! -e "$DATA_DIR/.account" ]; then
   echo; scripts/create-user.sh
   touch "$DATA_DIR/.account"
 fi
+if [ ! -e "$BACKUP_DIR/config" ] && [ -s "$DATA_DIR/secrets/backup_password" ]; then
+  echo; echo "Tägliches Backup wird eingerichtet."
+  scripts/backup.sh install
+fi
 echo; echo "Fertig. In der App anmelden mit: https://$SERVER_NAME"
 if [ -n "${TUNNEL_NETWORK:-}" ]; then
   echo "Falls noch nicht geschehen: im Tunnel $SERVER_NAME auf http://a11-proxy:8080 zeigen lassen."

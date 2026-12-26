@@ -37,3 +37,10 @@ String preview(Event e) {
     _ => e.plaintextBody,
   };
 }
+
+String duration(Duration d) => '${d.inMinutes}:${(d.inSeconds % 60).toString().padLeft(2, '0')}';
+
+String futureDay(DateTime t, [DateTime? now]) {
+  final days = (dayOf(t).difference(dayOf(now ?? DateTime.now())).inHours / 24).round();
+  return switch (days) { 0 => 'heute', 1 => 'morgen', _ => DateFormat('EEE, dd.MM.yyyy', 'de').format(t) };
+}

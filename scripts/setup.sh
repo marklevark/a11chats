@@ -66,6 +66,14 @@ for b in "${BRIDGES[@]}"; do
     .provisioning.allow_matrix_auth = true |
     .logging.min_level = "info"
   ' /data/config.yaml
+  # Namen ohne Netzwerk-Zusatz, die App zeigt das Netzwerk als Symbol
+  names=
+  case $b in
+    whatsapp) names='{{or .FullName .BusinessName .PushName .Phone .RedactedPhone "Unbekannt"}}' ;;
+    linkedin) names='{{ with .Organization }}{{ . }}{{ else }}{{ .FirstName }} {{ .LastName }}{{ end }}' ;;
+  esac
+  [ -z "$names" ] || A_NAMES=$names "${run[@]}" -e A_NAMES --entrypoint yq "$image" -i \
+    '.network.displayname_template = strenv(A_NAMES)' /data/config.yaml
   [ -f "$dir/registration.yaml" ] || "${bridge[@]}" -g -c /data/config.yaml -r /data/registration.yaml
   cp "$dir/registration.yaml" "$DATA_DIR/synapse/$b.yaml"
 done
@@ -96,6 +104,7 @@ form_secret: $form
 enable_registration: false
 allow_guest_access: false
 url_preview_enabled: false
+max_event_delay_duration: 366d
 federation_domain_whitelist: []
 trusted_key_servers: []
 encryption_enabled_by_default_for_room_type: all
@@ -103,6 +112,17 @@ rc_login:
   address: { per_second: 0.05, burst_count: 10 }
   account: { per_second: 0.05, burst_count: 10 }
   failed_attempts: { per_second: 0.02, burst_count: 5 }
+# Nur eigene Konten: viele Chats auf einmal und schnelles Schreiben nicht bremsen
+rc_message: { per_second: 20, burst_count: 200 }
+rc_joins:
+  local: { per_second: 20, burst_count: 500 }
+rc_joins_per_room: { per_second: 20, burst_count: 200 }
+rc_invites:
+  per_room: { per_second: 20, burst_count: 500 }
+  per_user: { per_second: 20, burst_count: 500 }
+  per_issuer: { per_second: 20, burst_count: 500 }
+rc_room_creation: { per_second: 5, burst_count: 200 }
+rc_key_requests: { per_second: 50, burst_count: 500 }
 app_service_config_files:
   - /data/doublepuppet.yaml
 Y
@@ -121,5 +141,7 @@ for db in synapse "${BRIDGES[@]}"; do
   docker compose exec -T postgres psql -U a11 -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" | grep -q 1 ||
     docker compose exec -T postgres createdb -U a11 -T template0 -E UTF8 -l C "$db"
 done
-docker compose up -d --wait
+# Neu anlegen statt nur starten, damit geänderte Einstellungen auch bei einem Update gelten
+docker compose up -d --wait --force-recreate --no-deps synapse
+docker compose up -d --wait --force-recreate --no-deps "${BRIDGES[@]}" proxy
 echo "a11chats läuft."

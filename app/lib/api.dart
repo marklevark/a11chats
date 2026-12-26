@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:http/http.dart' as http;
 
+import 'core/contacts.dart';
+
 /// Fehler mit einer Meldung, die direkt angezeigt werden kann.
 class ApiException implements Exception {
   ApiException(this.message, [this.status]);
@@ -61,6 +63,8 @@ class LoginStep {
   bool get isComplete => type == 'complete';
   String get displayType => _params['type'] as String? ?? '';
   String get displayData => _params['data'] as String? ?? '';
+  /// Vorgaben für die Anmeldung auf der Webseite des Netzwerks.
+  Map<String, dynamic> get params => _params;
   List<LoginField> get fields =>
       [for (final f in (_params['fields'] as List? ?? const [])) LoginField((f as Map).cast())];
 }
@@ -102,6 +106,32 @@ class Api {
 
   Future<void> disconnect(String network, Account account) =>
       _bridge('POST', network, ['logout', account.id], const {});
+
+  Future<List<Contact>> contacts(String network) async {
+    final j = await _bridge('GET', network, ['contacts']);
+    return [for (final c in (j['contacts'] as List? ?? const [])) Contact.fromJson(network, (c as Map).cast())];
+  }
+
+  Future<Map<String, dynamic>> capabilities(String network) => _bridge('GET', network, ['capabilities']);
+
+  Future<List<Contact>> searchUsers(String network, String query) async {
+    final j = await _bridge('POST', network, ['search_users'], {'query': query});
+    return [for (final c in (j['results'] as List? ?? const [])) Contact.fromJson(network, (c as Map).cast())];
+  }
+
+  /// Öffnet einen Direktchat und liefert dessen Raum.
+  Future<String> createDm(String network, String identifier) async {
+    final j = await _bridge('POST', network, ['create_dm', identifier], const {}, const Duration(minutes: 1));
+    final room = j['dm_room_mxid'] as String? ?? '';
+    if (room.isEmpty) throw ApiException('Dazu wurde niemand gefunden.');
+    return room;
+  }
+
+  Future<String> createGroup(String network, String name, List<String> people) async {
+    final j = await _bridge('POST', network, ['create_group', 'group'],
+        {'type': 'group', 'name': {'name': name}, 'participants': people}, const Duration(minutes: 1));
+    return j['mxid'] as String? ?? '';
+  }
 
   Future<Map<String, dynamic>> _bridge(String method, String network, List<String> path,
           [Map<String, dynamic>? body, Duration timeout = const Duration(seconds: 30)]) =>

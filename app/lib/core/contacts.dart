@@ -1,0 +1,100 @@
+import 'package:matrix/matrix.dart' hide Contact, Device;
+
+import '../api.dart';
+import 'networks.dart';
+
+class Contact {
+  const Contact({required this.network, required this.id, required this.name, this.avatar, this.phone, this.username, this.mxid, this.room});
+  Contact.fromJson(this.network, Map<String, dynamic> j)
+      : id = j['id'] as String,
+        name = _name(j),
+        avatar = Uri.tryParse(j['avatar_url'] as String? ?? ''),
+        phone = _identifier(j, 'tel:'),
+        username = _identifier(j, 'instagram:') ?? _identifier(j, 'linkedin:') ?? _identifier(j, 'signal:'),
+        mxid = j['mxid'] as String?,
+        room = _filled(j['dm_room_mxid']);
+  final String network, id, name;
+  final Uri? avatar;
+  final String? phone, username, mxid, room;
+
+  static String? _filled(Object? v) => v is String && v.isNotEmpty ? v : null;
+  static String? _identifier(Map<String, dynamic> j, String prefix) {
+    for (final i in (j['identifiers'] as List? ?? const [])) {
+      if (i is String && i.startsWith(prefix)) return i.substring(prefix.length);
+    }
+    return null;
+  }
+
+  static String _name(Map<String, dynamic> j) => _filled(j['name']) ?? _identifier(j, 'tel:') ?? j['id'] as String;
+}
+
+/// Nur Ziffern mit führendem Plus, damit gleiche Nummern gleich aussehen.
+String? normalPhone(String input) {
+  var s = input.replaceAll(RegExp(r'[^0-9+]'), '');
+  if (s.startsWith('00')) s = '+${s.substring(2)}';
+  return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(s) ? s : null;
+}
+
+/// Telefonnummer aus der Kennung, falls das Netzwerk sie dort nennt.
+String? phoneFromId(String? mxid) {
+  final m = RegExp(r'^@whatsapp_([1-9][0-9]{6,14}):').firstMatch(mxid ?? '');
+  return m == null ? null : '+${m[1]}';
+}
+
+class Contacts {
+  Contacts(this.api, this.client);
+  final Api api;
+  final Client client;
+  final _cache = <String, List<Contact>>{};
+
+  Future<List<Contact>> of(String network, {bool refresh = false}) async {
+    if (!refresh && _cache[network] != null) return _cache[network]!;
+    final list = await api.contacts(network);
+    list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+    return _cache[network] = list;
+  }
+
+  /// Person hinter einem Direktchat.
+  Future<Contact?> forRoom(Room room) async {
+    final net = room.network?.id;
+    final other = room.directChatMatrixID;
+    if (net == null || other == null) return null;
+    List<Contact> all = const [];
+    try {
+      all = await of(net);
+    } on ApiException {
+      // Nicht jedes Netzwerk liefert eine Kontaktliste.
+    }
+    final hit = all.where((c) => c.room == room.id || c.mxid == other).firstOrNull;
+    return Contact(
+        network: net,
+        id: hit?.id ?? other,
+        name: hit?.name ?? room.title,
+        avatar: hit?.avatar ?? room.avatar,
+        phone: hit?.phone ?? phoneFromId(other),
+        username: hit?.username,
+        mxid: other,
+        room: room.id);
+  }
+
+  /// Alle Personen mit Direktchat, wie sie ins Telefonbuch sollen.
+  Future<List<Contact>> direct() async {
+    final out = <Contact>[];
+    for (final r in client.rooms) {
+      if (r.membership != Membership.join || !r.isDirectChat || r.isBridgeControl) continue;
+      final c = await forRoom(r);
+      if (c != null) out.add(c);
+    }
+    return out;
+  }
+
+  /// Chats, die laut Telefonnummer zur selben Person gehören.
+  Future<List<Room>> samePerson(Room room) async {
+    final phone = (await forRoom(room))?.phone;
+    if (phone == null) return const [];
+    return [
+      for (final c in await direct())
+        if (c.room != room.id && c.phone == phone) ?client.getRoomById(RoomId(c.room!)),
+    ];
+  }
+}
