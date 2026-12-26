@@ -34,6 +34,7 @@ if [ "$(scripts/encryption.sh status)" = geschlossen ]; then
     scripts/encryption.sh create
   fi
 fi
+if [ ! -e /etc/systemd/system/a11chats.service ]; then scripts/encryption.sh autostart; fi
 scripts/setup.sh
 if [ ! -e "$DATA_DIR/.account" ]; then
   echo; scripts/create-user.sh

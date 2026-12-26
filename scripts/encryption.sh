@@ -2,6 +2,7 @@
 # Verschlüsselter Speicher für alle Chats, Medien und Schlüssel (LUKS2).
 # install.sh richtet ihn automatisch ein, im Alltag ist nichts zu tun.
 #   encryption.sh create   anlegen, Schlüssel erzeugen, Autostart einrichten
+#   encryption.sh autostart  Autostart erneut einrichten
 #   encryption.sh open     von Hand öffnen (fragt nach dem Notfall-Code)
 #   encryption.sh close    a11chats stoppen und Speicher schließen
 #   encryption.sh status
@@ -17,7 +18,7 @@ create() {
   [ ! -e "$VAULT_FILE" ] || die "$VAULT_FILE existiert bereits"
   if [ -d "$DATA_DIR" ] && [ -n "$(ls -A "$DATA_DIR")" ]; then die "$DATA_DIR ist nicht leer"; fi
   mkdir -p "$DATA_DIR"
-  local file data here code unlock_opts
+  local file data here code
   file=$(realpath -m "$VAULT_FILE"); data=$(realpath "$DATA_DIR"); here=$(pwd)
   case "$file$data$here" in *[!A-Za-z0-9/._-]*) die "Der Ordnerpfad darf keine Leer- oder Sonderzeichen enthalten" ;; esac
   sudo -v
@@ -26,11 +27,35 @@ create() {
   code=$(openssl rand 20 | base32 | sed 's/.\{4\}/&-/g; s/-$//')
   (umask 077; truncate -s "${VAULT_SIZE:-100G}" "$file")
   printf '%s' "$code" | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$file"
+
+  cat <<T
+
+  ==================== NOTFALL-CODE ====================
+   $code
+  ======================================================
+  Bitte jetzt außerhalb dieses Servers aufheben, zum Beispiel im
+  Passwort-Manager. Er wird nur gebraucht, wenn die Hardware
+  defekt ist, und lässt sich später nicht erneut anzeigen.
+
+T
+  if [ -t 0 ]; then read -rp "Aufgehoben? Mit Enter weiter. " _; fi
+
   printf '%s' "$code" | sudo cryptsetup open --type luks2 --key-file - "$file" "$name"
   sudo mkfs.ext4 -q -L a11chats "/dev/mapper/$name"
   attach
   sudo chown "$(id -u):$(id -g)" "$DATA_DIR"
   sudo chmod 711 "$DATA_DIR"
+
+  autostart "$code"
+}
+
+# Schlüssel für automatische Neustarts hinterlegen und Systemdienst anlegen
+autostart() {
+  local code=${1:-} file data here attach_bin unlock_opts
+  if [ -z "$code" ]; then read -rp "Notfall-Code: " code; fi
+  file=$(realpath "$VAULT_FILE"); data=$(realpath "$DATA_DIR"); here=$(pwd)
+  attach_bin=$(command -v systemd-cryptsetup || echo /usr/lib/systemd/systemd-cryptsetup)
+  [ -x "$attach_bin" ] || die "systemd-cryptsetup fehlt (Paket systemd-cryptsetup)"
 
   # Fehlende Unterstützung für den Sicherheitschip nachinstallieren (Debian/Ubuntu)
   if [ -e /dev/tpmrm0 ] && systemd-cryptenroll --tpm2-device=list 2>&1 | grep -q 'not installed' &&
@@ -63,7 +88,7 @@ RequiresMountsFor=$file $data
 Type=oneshot
 RemainAfterExit=yes
 WorkingDirectory=$here
-ExecStart=/bin/sh -c 'test -e /dev/mapper/$name || \$(command -v systemd-cryptsetup || echo /usr/lib/systemd/systemd-cryptsetup) attach $name $file $unlock_opts'
+ExecStart=/bin/sh -c 'test -e /dev/mapper/$name || $attach_bin attach $name $file $unlock_opts'
 ExecStart=/bin/sh -c 'mountpoint -q $data || mount -o nodev,nosuid,noatime /dev/mapper/$name $data'
 ExecStart=/usr/bin/env docker compose up -d
 
@@ -73,21 +98,11 @@ U
   sudo systemctl daemon-reload
   sudo systemctl enable --quiet a11chats.service
 
-  cat <<T
-
-  ==================== NOTFALL-CODE ====================
-   $code
-  ======================================================
-  Bitte jetzt außerhalb dieses Servers aufheben, zum Beispiel im
-  Passwort-Manager. Er wird nur gebraucht, wenn die Hardware
-  defekt ist, und lässt sich später nicht erneut anzeigen.
-
-T
-  if [ -t 0 ]; then read -rp "Aufgehoben? Mit Enter weiter. " _; fi
 }
 
 case "${1:-}" in
   create) create ;;
+  autostart) autostart ;;
   open)
     if ! is_open; then
       [ -e "/dev/mapper/$name" ] || sudo cryptsetup open --type luks2 "$VAULT_FILE" "$name"
