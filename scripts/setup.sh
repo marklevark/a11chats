@@ -1,0 +1,122 @@
+#!/usr/bin/env bash
+# Erzeugt Schlüssel und Konfiguration und startet a11chats. Mehrfach ausführbar.
+#   setup.sh                 verlangt einen geöffneten Tresor
+#   setup.sh --unencrypted   ohne Tresor, nur zum Testen
+. "$(dirname "$0")/lib.sh"
+if ! mountpoint -q "$DATA_DIR" && [ "${1:-}" != "--unencrypted" ]; then
+  die "Tresor ist nicht offen. Zuerst: scripts/vault.sh create (oder open)"
+fi
+
+BRIDGES=(whatsapp)
+uid=${A11_UID:-1000}; gid=${A11_GID:-1000}
+umask 077
+mkdir -p "$DATA_DIR"/{secrets,postgres,synapse/media}
+for b in "${BRIDGES[@]}"; do mkdir -p "$DATA_DIR/$b"; done
+chmod 711 "$DATA_DIR" "$DATA_DIR/secrets"
+
+secret() {
+  local f="$DATA_DIR/secrets/$1"
+  [ -s "$f" ] || openssl rand -hex 32 | tr -d '\n' > "$f"
+  cat "$f"
+}
+db_pw=$(secret postgres_password)
+chmod 644 "$DATA_DIR/secrets/postgres_password"   # der Datenbank-Container liest als eigener Nutzer
+dp_as=$(secret doublepuppet_as); dp_hs=$(secret doublepuppet_hs)
+reg=$(secret synapse_registration); mac=$(secret synapse_macaroon); form=$(secret synapse_form)
+
+# Erlaubt den Bridges, vom Handy gesendete Nachrichten dem eigenen Konto zuzuordnen
+cat > "$DATA_DIR/synapse/doublepuppet.yaml" <<Y
+id: doublepuppet
+url: null
+as_token: $dp_as
+hs_token: $dp_hs
+sender_localpart: a11_doublepuppet
+rate_limited: false
+namespaces:
+  users:
+    - regex: '@.*:${SERVER_NAME//./\\.}'
+      exclusive: false
+Y
+
+for b in "${BRIDGES[@]}"; do
+  dir=$(realpath "$DATA_DIR/$b")
+  image=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$b")
+  run=(docker run --rm --network none --user "$uid:$gid" -v "$dir:/data")
+  [ -f "$dir/config.yaml" ] || "${run[@]}" --entrypoint "/usr/bin/mautrix-$b" "$image" -c /data/config.yaml -e
+  A_NAME=$b A_SERVER=$SERVER_NAME A_OWNER="@$OWNER:$SERVER_NAME" A_DP="as_token:$dp_as" \
+  A_DB="postgres://a11:$db_pw@postgres/$b?sslmode=disable" \
+  "${run[@]}" -e A_NAME -e A_SERVER -e A_OWNER -e A_DP -e A_DB --entrypoint yq "$image" -i '
+    .homeserver.address = "http://synapse:8008" |
+    .homeserver.domain = strenv(A_SERVER) |
+    .appservice.address = "http://" + strenv(A_NAME) + ":" + (.appservice.port | tostring) |
+    .appservice.hostname = "0.0.0.0" |
+    .bridge.permissions = {strenv(A_OWNER): "admin"} |
+    .database.type = "postgres" |
+    .database.uri = strenv(A_DB) |
+    .matrix.federate_rooms = false |
+    .double_puppet.servers = {} |
+    .double_puppet.secrets = {strenv(A_SERVER): strenv(A_DP)} |
+    .encryption.allow = true |
+    .encryption.default = true |
+    .encryption.require = true |
+    .encryption.self_sign = true |
+    .backfill.enabled = true |
+    .logging.min_level = "info"
+  ' /data/config.yaml
+  [ -f "$dir/registration.yaml" ] || "${run[@]}" --entrypoint "/usr/bin/mautrix-$b" "$image" -g -c /data/config.yaml -r /data/registration.yaml
+  cp "$dir/registration.yaml" "$DATA_DIR/synapse/$b.yaml"
+done
+
+{ cat <<Y
+server_name: $SERVER_NAME
+public_baseurl: https://$SERVER_NAME/
+pid_file: /tmp/homeserver.pid
+report_stats: false
+signing_key_path: /data/signing.key
+media_store_path: /data/media
+max_upload_size: 100M
+listeners:
+  - port: 8008
+    type: http
+    tls: false
+    x_forwarded: true
+    bind_addresses: ['0.0.0.0']
+    resources:
+      - names: [client]
+database:
+  name: psycopg2
+  args: { user: a11, password: $db_pw, dbname: synapse, host: postgres, cp_min: 2, cp_max: 10 }
+log_config: /data/log.yaml
+registration_shared_secret: $reg
+macaroon_secret_key: $mac
+form_secret: $form
+enable_registration: false
+allow_guest_access: false
+url_preview_enabled: false
+federation_domain_whitelist: []
+trusted_key_servers: []
+encryption_enabled_by_default_for_room_type: all
+rc_login:
+  address: { per_second: 0.05, burst_count: 10 }
+  account: { per_second: 0.05, burst_count: 10 }
+  failed_attempts: { per_second: 0.02, burst_count: 5 }
+app_service_config_files:
+  - /data/doublepuppet.yaml
+Y
+for b in "${BRIDGES[@]}"; do echo "  - /data/$b.yaml"; done; } > "$DATA_DIR/synapse/homeserver.yaml"
+cat > "$DATA_DIR/synapse/log.yaml" <<'Y'
+version: 1
+formatters: { plain: { format: '%(asctime)s %(levelname)s %(name)s %(message)s' } }
+handlers: { console: { class: logging.StreamHandler, formatter: plain } }
+root: { level: WARNING, handlers: [console] }
+disable_existing_loggers: false
+Y
+[ -f "$DATA_DIR/synapse/signing.key" ] || printf 'ed25519 a_a11 %s\n' "$(openssl rand -base64 32 | tr -d '=\n')" > "$DATA_DIR/synapse/signing.key"
+
+docker compose up -d --wait postgres
+for db in synapse "${BRIDGES[@]}"; do
+  docker compose exec -T postgres psql -U a11 -d postgres -tAc "SELECT 1 FROM pg_database WHERE datname='$db'" | grep -q 1 ||
+    docker compose exec -T postgres createdb -U a11 -T template0 -E UTF8 -l C "$db"
+done
+docker compose up -d --wait
+echo "a11chats läuft. Konto anlegen: scripts/create-user.sh"

@@ -1,0 +1,59 @@
+name: ${PROJECT_NAME:-a11chats}
+
+x-common: &common
+  restart: unless-stopped
+  security_opt: ["no-new-privileges:true"]
+  logging:
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }
+
+services:
+  postgres:
+    <<: *common
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: a11
+      POSTGRES_PASSWORD_FILE: /run/a11/postgres_password
+      POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
+    volumes:
+      # create_host_path: false verhindert den Start bei geschlossenem Tresor
+      - { type: bind, source: "${DATA_DIR}/postgres", target: /var/lib/postgresql/data, bind: { create_host_path: false } }
+      - { type: bind, source: "${DATA_DIR}/secrets", target: /run/a11, read_only: true, bind: { create_host_path: false } }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U a11"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  synapse:
+    <<: *common
+    image: ghcr.io/element-hq/synapse:v1.167.1
+    environment:
+      UID: ${A11_UID:-1000}
+      GID: ${A11_GID:-1000}
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/synapse", target: /data, bind: { create_host_path: false } }
+    depends_on:
+      postgres: { condition: service_healthy }
+
+  whatsapp:
+    <<: *common
+    image: dock.mau.dev/mautrix/whatsapp:v0.2612.0
+    environment:
+      UID: ${A11_UID:-1000}
+      GID: ${A11_GID:-1000}
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/whatsapp", target: /data, bind: { create_host_path: false } }
+    depends_on:
+      synapse: { condition: service_healthy }
+
+  proxy:
+    <<: *common
+    image: caddy:2-alpine
+    environment:
+      SERVER_NAME: ${SERVER_NAME}
+    volumes:
+      - ./config/Caddyfile:/etc/caddy/Caddyfile:ro
+    ports:
+      - "${HTTP_BIND:-127.0.0.1:8480}:8080"
+    depends_on: [synapse]

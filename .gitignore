@@ -20,3 +20,6 @@ registration.yaml
 node_modules/
 build/
 .dart_tool/
+
+# Tresor
+*.img

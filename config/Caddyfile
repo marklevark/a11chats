@@ -1,0 +1,27 @@
+{
+	admin off
+	auto_https off
+}
+
+:8080 {
+	# TLS endet am vorgelagerten Tunnel oder Reverse Proxy.
+	# Die Verwaltungs-API von Synapse wird bewusst nicht weitergeleitet.
+	@matrix path /_matrix/* /_synapse/client/*
+	handle @matrix {
+		reverse_proxy synapse:8008
+	}
+
+	handle /.well-known/matrix/client {
+		header Content-Type application/json
+		header Access-Control-Allow-Origin *
+		respond `{"m.homeserver":{"base_url":"https://{$SERVER_NAME}"}}`
+	}
+
+	handle / {
+		respond "a11chats"
+	}
+
+	handle {
+		respond 404
+	}
+}

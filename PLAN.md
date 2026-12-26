@@ -17,7 +17,7 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
                          |
                   Synapse (Matrix) ---- PostgreSQL
                     |          |
-                  ntfy     a11-Dienst ---- Groq API
+                    |      a11-Dienst ---- Groq API
                     |          |
                     +-- App ---+
                  Android / Web
@@ -27,21 +27,41 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
 |---|---|---|
 | Matrix-Server | Synapse + PostgreSQL | ausgereift, bringt eine Volltextsuche mit |
 | Bridges | mautrix: whatsapp, signal, gmessages, meta, linkedin | alle aktiv gepflegt, gemeinsame API für Login, Kontakte und neue Chats |
-| Push | ntfy mit UnifiedPush | selbst gehostet, kein Firebase nötig |
+| Push | eigene Verbindung der App zum Server | keine Zusatz-App, kein Firebase |
 | App | Flutter + Matrix Dart SDK | eine Codebasis für Android und Web |
 | a11-Dienst | kleiner eigener Server-Dienst | Zeitplanung, Transkription, KI, Automationen |
-| Zugriff | Tailscale empfohlen, Tunnel möglich | siehe Abschnitt 7 |
+| Zugriff | HTTPS über Tunnel oder Reverse Proxy | auf dem Handy ist nichts einzurichten |
 | Backup | restic, Zielordner über `BACKUP_DIR` frei wählbar | verschlüsselt und inkrementell |
 
 ### Grundsatzentscheidungen
 
-1. **Räume ohne Matrix-Verschlüsselung.** Bridges und Server laufen auf demselben Gerät, und die Bridges sehen ohnehin den Klartext. Der Verzicht macht Suche, Zeitplanung und Transkription deutlich einfacher. Schutz: VPN, TLS, verschlüsselte Backups, möglichst eine verschlüsselte Festplatte.
+1. **Verschlüsselung in zwei Schichten.** Details in Abschnitt 2.1.
 2. **Keine Föderation.** Der Server spricht nicht mit anderen Matrix-Servern.
 3. **Der Matrix-Servername ist endgültig.** Er lässt sich später nicht ändern, ohne neu aufzusetzen.
 4. **Zustand liegt auf dem Server.** Labels, Archiv, Pins, zusammengeführte Personen und Themes sind auf allen Geräten gleich.
 5. **Lizenz:** a11chats erscheint unter AGPL-3.0, passend zum Matrix Dart SDK.
 6. **Keine persönlichen Daten im Repo.** Domain, Adressen und Schlüssel stehen nur in `.env`. Eine Prüfung vor jedem Commit blockiert Treffer.
 7. **Eigenes Compose-Projekt.** Vorhandene Container auf dem Server bleiben unberührt.
+
+### 2.1 Verschlüsselung
+
+| Schicht | Schützt vor | Umsetzung |
+|---|---|---|
+| Tresor (LUKS2) | Diebstahl von Gerät oder Festplatte | alle Laufzeitdaten liegen in einer verschlüsselten Datei, die nach jedem Neustart per Passwort geöffnet wird |
+| Ende-zu-Bridge | Mitlesen durch Tunnel-Anbieter, Klartext in der Datenbank | Nachrichten und Medien sind zwischen App und Bridge verschlüsselt |
+| Backup (restic) | Zugriff auf die Backup-Platte | eigenes Passwort |
+
+**Grenzen:**
+- Bei geöffnetem Tresor kann jemand mit Administratorrechten auf dem Server an die Schlüssel der Bridges kommen.
+- Metadaten wie Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen sind in Matrix nicht Ende-zu-Ende verschlüsselt. Ein Tunnel-Anbieter, bei dem TLS endet, kann sie technisch sehen.
+- Nach einem Neustart bleibt a11chats aus, bis der Tresor geöffnet wird.
+- Der Auslagerungsspeicher des Servers liegt außerhalb des Tresors und sollte ebenfalls verschlüsselt werden.
+
+### 2.2 Anmeldung in der App
+
+Nur Serveradresse, Benutzername und Passwort. Die App leitet aus dem Passwort zwei getrennte Schlüssel ab: einen für die Anmeldung und einen für die Nachrichten-Schlüssel. Das eigentliche Passwort verlässt das Gerät nicht.
+
+Netzwerke werden einmalig verbunden. WhatsApp geht am Handy selbst per Zahlencode, für QR-Codes hilft die Web-Version am PC.
 
 ## 3. Umsetzung der Funktionen
 
@@ -57,7 +77,7 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
 | B6 | Ungelesen-Markierung über Matrix |
 | B7 | Push-Regeln: 8 Stunden, 1 Woche, immer |
 | B8 | „Person“ fasst mehrere Chats zusammen: gemeinsamer Verlauf, Netzwerk beim Senden wählbar. Vorschläge anhand gleicher Telefonnummer, Bestätigung immer durch dich |
-| B9 | Volltextsuche des Servers, Filter nach Person, Netzwerk, Zeitraum |
+| B9 | Eigener Suchindex im a11-Dienst (im Tresor), da der Matrix-Server nur Verschlüsseltes sieht; Filter nach Person, Netzwerk, Zeitraum |
 
 ### Nachrichten (C1–C11)
 
@@ -89,7 +109,7 @@ Eingehende Anrufe klingeln weiter in der Original-App. Die Apps bleiben also ins
 
 ### Zeitversetzt senden (D1)
 
-Der a11-Dienst speichert geplante Nachrichten und sendet sie, auch wenn das Handy aus ist. Geplantes lässt sich ansehen, ändern und löschen. Schlägt das Senden fehl, kommt eine Benachrichtigung.
+Der a11-Dienst ist als eigenes, verifiziertes Gerät angemeldet. Er speichert geplante Nachrichten und sendet sie, auch wenn das Handy aus ist. Geplantes lässt sich ansehen, ändern und löschen. Schlägt das Senden fehl, kommt eine Benachrichtigung.
 
 ### Transkription (D4)
 
@@ -132,18 +152,17 @@ Barrierefreiheit: ausreichender Kontrast auch bei eigenen Farben, große Tippfl�
 ### Phase 0 – Vorbereitung
 - Server geprüft: genug RAM und Speicher, Docker und Compose vorhanden (erledigt)
 - Repo mit Lizenz und Datenschutz-Prüfung angelegt (erledigt)
-- Servername und Zugriffsweg festlegen (offen)
-
-**Fertig, wenn:** die Entscheidungen in Abschnitt 7 getroffen sind.
+- Servername und Zugriffsweg festgelegt (erledigt)
 
 ### Phase 1 – Server und Bridges
-- Docker Compose mit Synapse, PostgreSQL, ntfy und Reverse Proxy
-- Bridges einzeln anbinden: WhatsApp, Signal, Google Messages, dann LinkedIn und Instagram
+- Docker Compose mit Synapse, PostgreSQL, WhatsApp-Bridge und Proxy (gebaut und mit Testdaten geprüft)
+- Verschlüsselter Tresor (Skript gebaut, vollständiger Test auf dem Server offen)
+- Bridges einzeln anbinden: WhatsApp (Anmeldung offen), Signal, Google Messages, dann LinkedIn und Instagram
 - Übergangsweise FluffyChat als fertige App (E1)
 - Funktionstabelle aus Abschnitt 3 real durchtesten
 - Backup einrichten und eine Wiederherstellung testen (E6)
 
-**Fertig, wenn:** Nachrichten in allen fünf Netzwerken in beide Richtungen laufen, Push unterwegs ankommt und ein Backup erfolgreich zurückgespielt wurde.
+**Fertig, wenn:** Nachrichten in allen fünf Netzwerken in beide Richtungen laufen und ein Backup erfolgreich zurückgespielt wurde.
 
 ### Phase 2 – App-Grundgerüst
 - Designentwurf der wichtigsten Ansichten zur Freigabe
@@ -179,21 +198,11 @@ B8 kommt bewusst spät: Es ist die aufwendigste Funktion und braucht einen stabi
 | Update macht etwas kaputt | feste Versionen, Backup vor jedem Update |
 | Festplatte fällt aus | Backup auf einer zweiten Festplatte |
 | Ganzes Gerät fällt aus oder wird gestohlen | durch ein Backup im selben Gerät nicht abgedeckt; zusätzliche Kopie außerhalb empfohlen |
-| Android beendet Push im Hintergrund | ntfy von der Akku-Optimierung ausnehmen |
+| Android beendet die Verbindung im Hintergrund | App fragt beim ersten Start einmal nach der Ausnahme von der Akku-Optimierung |
+| Tresor-Passwort geht verloren | Daten sind dann verloren; Passwort außerhalb des Servers aufbewahren |
+| Anmeldung ist aus dem Internet erreichbar | Registrierung aus, Verwaltungs-API gesperrt, Anmeldeversuche begrenzt, langes Passwort |
 | Zugangsdaten gelangen in Git oder Chat | `.env` nur auf dem Server, von Git ausgeschlossen |
 
-## 7. Offene Entscheidungen
+## 7. Anpassbar für eigene Installationen
 
-### Servername
-Eine Subdomain, zum Beispiel `chat.example.org`. Später nicht mehr änderbar.
-
-### Zugriffsweg für App und Web
-
-| | Tailscale | Cloudflare-Tunnel |
-|---|---|---|
-| Auf dem Handy nötig | Tailscale-App, dauerhaft aktiv | nichts |
-| Server im Internet sichtbar | nein | ja, Anmeldung muss gut gesichert sein |
-| Wer kann technisch mitlesen | nur eigene Geräte | auch der Tunnel-Anbieter, da TLS dort endet |
-| Upload-Grenze | keine | im kostenlosen Tarif 100 MB pro Anfrage |
-
-**Empfehlung:** Tailscale, weil die Räume nicht zusätzlich verschlüsselt sind.
+Alles steht in `.env`: Adresse, Benutzername, Datenordner, Größe und Ort des Tresors, Backup-Ordner, lokaler Port und das Netzwerk eines vorhandenen Tunnels. Die Vorgaben funktionieren ohne zweite Festplatte und ohne bestimmten Anbieter.

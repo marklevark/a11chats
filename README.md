@@ -2,11 +2,28 @@
 
 Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn in einer App für Android und Web.
 
-> **Status:** Planung. Es gibt noch nichts zum Installieren. Der Umsetzungsplan steht in [PLAN.md](PLAN.md).
+> **Status:** früher Entwicklungsstand. Der Server mit WhatsApp-Bridge startet; eigene App, weitere Netzwerke und Backups fehlen noch. Der Plan steht in [PLAN.md](PLAN.md).
 
 ## Aufbau
 
 Ein Matrix-Server (Synapse) und die mautrix-Bridges laufen in Docker auf eigener Hardware. Dazu kommen eine eigene App und ein kleiner Dienst für zeitversetztes Senden und Transkription.
+
+## Server einrichten
+
+Voraussetzungen: Linux, Docker mit Compose, `cryptsetup`, `python3`, `openssl` und eine HTTPS-Adresse über einen Tunnel oder Reverse Proxy.
+
+```sh
+cp .env.example .env         # anpassen, vor allem SERVER_NAME und OWNER
+scripts/vault.sh create      # verschlüsselten Tresor anlegen
+scripts/setup.sh             # Konfiguration erzeugen und starten
+scripts/create-user.sh       # Konto anlegen
+```
+
+Nach einem Neustart des Servers: `scripts/vault.sh open`
+
+Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft.
+
+**Verschlüsselung:** Laufzeitdaten liegen in einem LUKS2-Tresor, Nachrichten sind zusätzlich zwischen App und Bridge verschlüsselt. Was das nicht abdeckt, steht in [PLAN.md](PLAN.md) unter 2.1.
 
 ## Mitentwickeln
 

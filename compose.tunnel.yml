@@ -1,0 +1,12 @@
+# Hängt den Proxy zusätzlich in das Netzwerk eines vorhandenen Tunnels.
+services:
+  proxy:
+    networks:
+      default: {}
+      tunnel:
+        aliases: [a11-proxy]
+
+networks:
+  tunnel:
+    external: true
+    name: ${TUNNEL_NETWORK}
