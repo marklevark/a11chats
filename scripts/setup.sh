@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Erzeugt Schlüssel und Konfiguration und startet a11chats. Mehrfach ausführbar.
-#   setup.sh                 verlangt einen geöffneten Tresor
-#   setup.sh --unencrypted   ohne Tresor, nur zum Testen
+#   setup.sh                 verlangt den verschlüsselten Speicher
+#   setup.sh --unencrypted   ohne Verschlüsselung, nur zum Testen
 . "$(dirname "$0")/lib.sh"
 if ! mountpoint -q "$DATA_DIR" && [ "${1:-}" != "--unencrypted" ]; then
-  die "Tresor ist nicht offen. Zuerst: scripts/vault.sh create (oder open)"
+  die "Der verschlüsselte Speicher ist nicht offen. Bitte install.sh starten"
 fi
 
-BRIDGES=(whatsapp)
+BRIDGES=(whatsapp signal gmessages instagram linkedin)
 uid=${A11_UID:-1000}; gid=${A11_GID:-1000}
 umask 077
 mkdir -p "$DATA_DIR"/{secrets,postgres,synapse/media}
@@ -42,7 +42,9 @@ for b in "${BRIDGES[@]}"; do
   dir=$(realpath "$DATA_DIR/$b")
   image=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$b")
   run=(docker run --rm --network none --user "$uid:$gid" -v "$dir:/data")
-  [ -f "$dir/config.yaml" ] || "${run[@]}" --entrypoint "/usr/bin/mautrix-$b" "$image" -c /data/config.yaml -e
+  # Der Programmname weicht teils vom Netzwerk ab, je Image gibt es aber nur einen
+  bridge=("${run[@]}" --entrypoint sh "$image" -c 'exec /usr/bin/mautrix-* "$@"' sh)
+  [ -f "$dir/config.yaml" ] || "${bridge[@]}" -c /data/config.yaml -e
   A_NAME=$b A_SERVER=$SERVER_NAME A_OWNER="@$OWNER:$SERVER_NAME" A_DP="as_token:$dp_as" \
   A_DB="postgres://a11:$db_pw@postgres/$b?sslmode=disable" \
   "${run[@]}" -e A_NAME -e A_SERVER -e A_OWNER -e A_DP -e A_DB --entrypoint yq "$image" -i '
@@ -61,9 +63,10 @@ for b in "${BRIDGES[@]}"; do
     .encryption.require = true |
     .encryption.self_sign = true |
     .backfill.enabled = true |
+    .provisioning.allow_matrix_auth = true |
     .logging.min_level = "info"
   ' /data/config.yaml
-  [ -f "$dir/registration.yaml" ] || "${run[@]}" --entrypoint "/usr/bin/mautrix-$b" "$image" -g -c /data/config.yaml -r /data/registration.yaml
+  [ -f "$dir/registration.yaml" ] || "${bridge[@]}" -g -c /data/config.yaml -r /data/registration.yaml
   cp "$dir/registration.yaml" "$DATA_DIR/synapse/$b.yaml"
 done
 
@@ -119,4 +122,4 @@ for db in synapse "${BRIDGES[@]}"; do
     docker compose exec -T postgres createdb -U a11 -T template0 -E UTF8 -l C "$db"
 done
 docker compose up -d --wait
-echo "a11chats läuft. Konto anlegen: scripts/create-user.sh"
+echo "a11chats läuft."

@@ -1,4 +1,13 @@
 #!/usr/bin/env bash
-# Legt das Konto OWNER an und fragt nach dem Passwort.
+# Legt das Konto OWNER an. Fragt nach dem Passwort oder liest es mit --stdin.
 . "$(dirname "$0")/lib.sh"
-docker compose exec synapse register_new_matrix_user -c /data/homeserver.yaml -u "$OWNER" --no-admin http://localhost:8008
+if [ "${1:-}" = "--stdin" ]; then
+  IFS= read -r pw
+else
+  read -rsp "Passwort für $OWNER (mindestens 12 Zeichen): " pw; echo
+  read -rsp "Passwort wiederholen: " pw2; echo
+  [ "$pw" = "$pw2" ] || die "Die Passwörter stimmen nicht überein"
+fi
+[ "${#pw}" -ge 12 ] || die "Das Passwort ist zu kurz"
+printf '%s' "$pw" | docker compose exec -T synapse register_new_matrix_user \
+  -c /data/homeserver.yaml -u "$OWNER" --password-file /dev/stdin --no-admin http://localhost:8008

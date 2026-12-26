@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Verschlüsselter Speicher für alle Chats, Medien und Schlüssel (LUKS2).
+# install.sh richtet ihn automatisch ein, im Alltag ist nichts zu tun.
+#   encryption.sh create   anlegen, Schlüssel erzeugen, Autostart einrichten
+#   encryption.sh open     von Hand öffnen (fragt nach dem Notfall-Code)
+#   encryption.sh close    a11chats stoppen und Speicher schließen
+#   encryption.sh status
+. "$(dirname "$0")/lib.sh"
+: "${VAULT_FILE:?}"
+name=a11chats-data
+unit=/etc/systemd/system/a11chats.service
+keyfile=/etc/a11chats.key
+is_open() { mountpoint -q "$DATA_DIR"; }
+attach() { sudo mount -o nodev,nosuid,noatime "/dev/mapper/$name" "$DATA_DIR"; }
+
+create() {
+  [ ! -e "$VAULT_FILE" ] || die "$VAULT_FILE existiert bereits"
+  if [ -d "$DATA_DIR" ] && [ -n "$(ls -A "$DATA_DIR")" ]; then die "$DATA_DIR ist nicht leer"; fi
+  mkdir -p "$DATA_DIR"
+  local file data here code unlock_opts
+  file=$(realpath -m "$VAULT_FILE"); data=$(realpath "$DATA_DIR"); here=$(pwd)
+  case "$file$data$here" in *[!A-Za-z0-9/._-]*) die "Der Ordnerpfad darf keine Leer- oder Sonderzeichen enthalten" ;; esac
+  sudo -v
+
+  # Notfall-Code: 160 Bit Zufall in gut abschreibbaren Gruppen
+  code=$(openssl rand 20 | base32 | sed 's/.\{4\}/&-/g; s/-$//')
+  (umask 077; truncate -s "${VAULT_SIZE:-100G}" "$file")
+  printf '%s' "$code" | cryptsetup luksFormat --type luks2 --batch-mode --key-file - "$file"
+  printf '%s' "$code" | sudo cryptsetup open --type luks2 --key-file - "$file" "$name"
+  sudo mkfs.ext4 -q -L a11chats "/dev/mapper/$name"
+  attach
+  sudo chown "$(id -u):$(id -g)" "$DATA_DIR"
+  sudo chmod 711 "$DATA_DIR"
+
+  # Fehlende Unterstützung für den Sicherheitschip nachinstallieren (Debian/Ubuntu)
+  if [ -e /dev/tpmrm0 ] && systemd-cryptenroll --tpm2-device=list 2>&1 | grep -q 'not installed' &&
+     command -v apt-get >/dev/null; then
+    sudo apt-get install -y -q libtss2-rc0t64 || sudo apt-get install -y -q libtss2-rc0 || true
+  fi
+
+  # Schlüssel für den automatischen Start: Sicherheitschip, sonst Schlüsseldatei
+  if [ -e /dev/tpmrm0 ] && printf '%s' "$code" | sudo systemd-cryptenroll \
+      --unlock-key-file=/dev/stdin --tpm2-device=auto --tpm2-pcrs=7 "$file"; then
+    unlock_opts="- luks,tpm2-device=auto,headless=true"
+    echo "Der Schlüssel liegt im Sicherheitschip dieses Geräts."
+  else
+    sudo sh -c "umask 077; openssl rand -out $keyfile 64"
+    printf '%s' "$code" | sudo cryptsetup luksAddKey --key-file - "$file" "$keyfile"
+    unlock_opts="$keyfile luks,headless=true"
+    echo "WARNUNG: Kein nutzbarer Sicherheitschip (TPM 2.0). Der Schlüssel liegt auf der"
+    echo "Systemplatte. Wer diese Platte stiehlt, kann die Daten entschlüsseln."
+  fi
+
+  sudo tee "$unit" >/dev/null <<U
+[Unit]
+Description=a11chats
+Requires=docker.service
+After=docker.service network-online.target
+Wants=network-online.target
+RequiresMountsFor=$file $data
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+WorkingDirectory=$here
+ExecStart=/bin/sh -c 'test -e /dev/mapper/$name || \$(command -v systemd-cryptsetup || echo /usr/lib/systemd/systemd-cryptsetup) attach $name $file $unlock_opts'
+ExecStart=/bin/sh -c 'mountpoint -q $data || mount -o nodev,nosuid,noatime /dev/mapper/$name $data'
+ExecStart=/usr/bin/env docker compose up -d
+
+[Install]
+WantedBy=multi-user.target
+U
+  sudo systemctl daemon-reload
+  sudo systemctl enable --quiet a11chats.service
+
+  cat <<T
+
+  ==================== NOTFALL-CODE ====================
+   $code
+  ======================================================
+  Bitte jetzt außerhalb dieses Servers aufheben, zum Beispiel im
+  Passwort-Manager. Er wird nur gebraucht, wenn die Hardware
+  defekt ist, und lässt sich später nicht erneut anzeigen.
+
+T
+  if [ -t 0 ]; then read -rp "Aufgehoben? Mit Enter weiter. " _; fi
+}
+
+case "${1:-}" in
+  create) create ;;
+  open)
+    if ! is_open; then
+      [ -e "/dev/mapper/$name" ] || sudo cryptsetup open --type luks2 "$VAULT_FILE" "$name"
+      attach
+    fi
+    if [ -f "$DATA_DIR/synapse/homeserver.yaml" ]; then docker compose up -d; fi
+    ;;
+  close)
+    docker compose down
+    if is_open; then sudo umount "$DATA_DIR"; fi
+    if [ -e "/dev/mapper/$name" ]; then sudo cryptsetup close "$name"; fi
+    ;;
+  status) if is_open; then echo offen; else echo geschlossen; fi ;;
+  *) die "Aufruf: encryption.sh create|open|close|status" ;;
+esac

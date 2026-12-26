@@ -11,6 +11,28 @@
 		reverse_proxy synapse:8008
 	}
 
+	# Netzwerke aus der App heraus verbinden. Jede Bridge prüft das Matrix-Login selbst.
+	handle_path /_a11/connect/whatsapp/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy whatsapp:29318
+	}
+	handle_path /_a11/connect/signal/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy signal:29328
+	}
+	handle_path /_a11/connect/gmessages/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy gmessages:29336
+	}
+	handle_path /_a11/connect/instagram/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy instagram:29330
+	}
+	handle_path /_a11/connect/linkedin/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy linkedin:29341
+	}
+
 	handle /.well-known/matrix/client {
 		header Content-Type application/json
 		header Access-Control-Allow-Origin *

@@ -7,6 +7,13 @@ x-common: &common
     driver: json-file
     options: { max-size: "10m", max-file: "3" }
 
+x-bridge: &bridge
+  environment:
+    UID: ${A11_UID:-1000}
+    GID: ${A11_GID:-1000}
+  depends_on:
+    synapse: { condition: service_healthy }
+
 services:
   postgres:
     <<: *common
@@ -16,7 +23,7 @@ services:
       POSTGRES_PASSWORD_FILE: /run/a11/postgres_password
       POSTGRES_INITDB_ARGS: --encoding=UTF8 --locale=C
     volumes:
-      # create_host_path: false verhindert den Start bei geschlossenem Tresor
+      # create_host_path: false verhindert den Start ohne geöffneten verschlüsselten Speicher
       - { type: bind, source: "${DATA_DIR}/postgres", target: /var/lib/postgresql/data, bind: { create_host_path: false } }
       - { type: bind, source: "${DATA_DIR}/secrets", target: /run/a11, read_only: true, bind: { create_host_path: false } }
     healthcheck:
@@ -37,15 +44,34 @@ services:
       postgres: { condition: service_healthy }
 
   whatsapp:
-    <<: *common
+    <<: [*common, *bridge]
     image: dock.mau.dev/mautrix/whatsapp:v0.2612.0
-    environment:
-      UID: ${A11_UID:-1000}
-      GID: ${A11_GID:-1000}
     volumes:
       - { type: bind, source: "${DATA_DIR}/whatsapp", target: /data, bind: { create_host_path: false } }
-    depends_on:
-      synapse: { condition: service_healthy }
+
+  signal:
+    <<: [*common, *bridge]
+    image: dock.mau.dev/mautrix/signal:v0.2612.0
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/signal", target: /data, bind: { create_host_path: false } }
+
+  gmessages:
+    <<: [*common, *bridge]
+    image: dock.mau.dev/mautrix/gmessages:v0.2612.0
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/gmessages", target: /data, bind: { create_host_path: false } }
+
+  instagram:
+    <<: [*common, *bridge]
+    image: dock.mau.dev/mautrix/meta:ig-v0.2612.0
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/instagram", target: /data, bind: { create_host_path: false } }
+
+  linkedin:
+    <<: [*common, *bridge]
+    image: dock.mau.dev/mautrix/linkedin:v0.2611.0
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/linkedin", target: /data, bind: { create_host_path: false } }
 
   proxy:
     <<: *common
