@@ -1,23 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 
-import 'api.dart';
 import 'theme.dart';
 
 class SettingsPage extends StatelessWidget {
-  const SettingsPage({super.key, required this.api, required this.theme, required this.onLogout});
-  final Api api;
+  const SettingsPage({super.key, required this.userId, required this.theme, required this.onLogout});
+  final String userId;
   final ThemeSettings theme;
   final VoidCallback onLogout;
-
-  Future<void> _logout(BuildContext context) async {
-    Navigator.of(context).pop();
-    try {
-      await api.logout();
-    } on ApiException {
-      // Auch ohne Verbindung zum Server lokal abmelden.
-    }
-    onLogout();
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,11 +52,11 @@ class SettingsPage extends StatelessWidget {
                   label: '${(theme.textScale * 100).round()} %',
                   onChanged: (v) => theme.update(textScale: v)),
               title('Konto'),
-              Text(api.session.userId),
+              Text(userId),
               const SizedBox(height: 12),
               Align(
                   alignment: Alignment.centerLeft,
-                  child: OutlinedButton(onPressed: () => _logout(context), child: const Text('Abmelden'))),
+                  child: OutlinedButton(onPressed: onLogout, child: const Text('Abmelden'))),
               const SizedBox(height: 32),
             ]),
           ),

@@ -1,73 +1,49 @@
 import 'package:flutter/foundation.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'api.dart';
-import 'networks_page.dart';
+import 'core/account.dart';
+import 'home.dart';
 import 'theme.dart';
-
-const _storage = FlutterSecureStorage();
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+  await initializeDateFormatting('de');
   final theme = ThemeSettings(await SharedPreferences.getInstance());
-  Session? session;
-  try {
-    final saved = await _storage.read(key: 'session');
-    if (saved != null) session = Session.decode(saved);
-  } catch (_) {
-    // Unlesbare Sitzung: einfach neu anmelden.
-  }
-  runApp(A11App(theme: theme, session: session));
+  runApp(A11App(theme: theme, account: await AccountService.create()));
 }
 
-class A11App extends StatefulWidget {
-  const A11App({super.key, required this.theme, this.session});
+class A11App extends StatelessWidget {
+  const A11App({super.key, required this.theme, required this.account});
   final ThemeSettings theme;
-  final Session? session;
-  @override
-  State<A11App> createState() => _A11AppState();
-}
-
-class _A11AppState extends State<A11App> {
-  late Session? _session = widget.session;
-
-  Future<void> _setSession(Session? s) async {
-    s == null ? await _storage.delete(key: 'session') : await _storage.write(key: 'session', value: s.encode());
-    if (mounted) setState(() => _session = s);
-  }
+  final AccountService account;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: widget.theme,
+        listenable: Listenable.merge([theme, account]),
         builder: (context, _) => MaterialApp(
           title: 'a11chats',
           debugShowCheckedModeBanner: false,
           locale: const Locale('de'),
           supportedLocales: const [Locale('de')],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
-          theme: widget.theme.theme(Brightness.light),
-          darkTheme: widget.theme.theme(Brightness.dark),
-          themeMode: widget.theme.mode,
+          theme: theme.theme(Brightness.light),
+          darkTheme: theme.theme(Brightness.dark),
+          themeMode: theme.mode,
           builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(
-                  textScaler: TextScaler.linear(MediaQuery.textScalerOf(context).scale(1) * widget.theme.textScale)),
+                  textScaler: TextScaler.linear(MediaQuery.textScalerOf(context).scale(1) * theme.textScale)),
               child: child!),
-          home: _session == null
-              ? LoginPage(onLogin: _setSession)
-              : NetworksPage(
-                  key: ValueKey(_session!.token),
-                  api: Api(_session!),
-                  theme: widget.theme,
-                  onLogout: () => _setSession(null)),
+          home: account.loggedIn ? Home(account: account, theme: theme) : LoginPage(account: account),
         ),
       );
 }
 
 class LoginPage extends StatefulWidget {
-  const LoginPage({super.key, required this.onLogin});
-  final Future<void> Function(Session) onLogin;
+  const LoginPage({super.key, required this.account});
+  final AccountService account;
   @override
   State<LoginPage> createState() => _LoginPageState();
 }
@@ -96,7 +72,9 @@ class _LoginPageState extends State<LoginPage> {
       _error = null;
     });
     try {
-      await widget.onLogin(await Api.login(parseServer(_server.text), _user.text, _password.text));
+      // Erst den Hinweis zeichnen, dann rechnet die Schlüsselableitung.
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      await widget.account.login(parseServer(_server.text), _user.text, _password.text);
     } on ApiException catch (e) {
       if (mounted) setState(() => _error = e.message);
     } finally {

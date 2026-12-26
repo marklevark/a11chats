@@ -3,8 +3,6 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'connect_page.dart';
-import 'settings_page.dart';
-import 'theme.dart';
 
 class Network {
   const Network(this.id, this.name, this.icon, this.color, this.appFlows, this.webFlows, this.hint);
@@ -31,9 +29,8 @@ const networks = [
 ];
 
 class NetworksPage extends StatefulWidget {
-  const NetworksPage({super.key, required this.api, required this.theme, required this.onLogout});
+  const NetworksPage({super.key, required this.api, required this.onLogout});
   final Api api;
-  final ThemeSettings theme;
   final VoidCallback onLogout;
   @override
   State<NetworksPage> createState() => _NetworksPageState();
@@ -135,14 +132,7 @@ class _NetworksPageState extends State<NetworksPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Netzwerke'), actions: [
-          IconButton(
-              tooltip: 'Einstellungen',
-              icon: const Icon(Icons.tune),
-              onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                  builder: (_) => SettingsPage(api: widget.api, theme: widget.theme, onLogout: widget.onLogout)))),
-          const SizedBox(width: 8),
-        ]),
+        appBar: AppBar(title: const Text('Netzwerke')),
         body: RefreshIndicator(
           onRefresh: _load,
           child: Align(

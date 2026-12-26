@@ -9,5 +9,11 @@ else
   [ "$pw" = "$pw2" ] || die "Die Passwörter stimmen nicht überein"
 fi
 [ "${#pw}" -ge 12 ] || die "Das Passwort ist zu kurz"
-printf '%s' "$pw" | docker compose exec -T synapse register_new_matrix_user \
+# Der Server bekommt nur einen abgeleiteten Schlüssel, nie das Passwort selbst.
+# Muss zu DerivedKeys in app/lib/core/account.dart passen.
+printf '%s' "$pw" | python3 -c '
+import hashlib, sys
+salt = f"a11chats/login/@{sys.argv[1]}:{sys.argv[2]}"
+sys.stdout.write(hashlib.pbkdf2_hmac("sha512", sys.stdin.buffer.read(), salt.encode(), 600000, 32).hex())
+' "$OWNER" "$SERVER_NAME" | docker compose exec -T synapse register_new_matrix_user \
   -c /data/homeserver.yaml -u "$OWNER" --password-file /dev/stdin --no-admin http://localhost:8008

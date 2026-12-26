@@ -33,12 +33,6 @@ class Session {
   final Uri server;
   final String userId;
   final String token;
-
-  String encode() => jsonEncode({'server': '$server', 'user': userId, 'token': token});
-  static Session decode(String s) {
-    final j = jsonDecode(s) as Map<String, dynamic>;
-    return Session(Uri.parse(j['server'] as String), j['user'] as String, j['token'] as String);
-  }
 }
 
 class LoginField {
@@ -84,19 +78,6 @@ class Api {
   Api(this.session, [http.Client? client]) : _http = client ?? http.Client();
   final Session session;
   final http.Client _http;
-
-  static Future<Session> login(Uri server, String user, String password, [http.Client? client]) async {
-    final j = await _send(client ?? http.Client(), 'POST', server.replace(path: '/_matrix/client/v3/login'), body: {
-      'type': 'm.login.password',
-      'identifier': {'type': 'm.id.user', 'user': user.trim().toLowerCase()},
-      'password': password,
-      'initial_device_display_name': 'a11chats',
-    });
-    return Session(server, j['user_id'] as String, j['access_token'] as String);
-  }
-
-  Future<void> logout() => _send(_http, 'POST', session.server.replace(path: '/_matrix/client/v3/logout'),
-      token: session.token, body: const {});
 
   Future<List<Account>> accounts(String network) async {
     final j = await _bridge('GET', network, ['whoami']);

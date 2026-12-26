@@ -20,17 +20,6 @@ void main() {
     }
   });
 
-  test('Sitzung übersteht Speichern und Laden', () {
-    final s = Session.decode(session.encode());
-    expect([s.server, s.userId, s.token], [session.server, session.userId, session.token]);
-  });
-
-  test('Falsches Passwort ergibt verständliche Meldung', () async {
-    final client = MockClient((_) async => http.Response('{"errcode":"M_FORBIDDEN","error":"x"}', 403));
-    await expectLater(Api.login(session.server, 'alice', 'x', client),
-        throwsA(predicate((e) => '$e' == 'Benutzername oder Passwort ist falsch.')));
-  });
-
   testWidgets('WhatsApp: Nummer eingeben, Code sehen, verbunden', (tester) async {
     final seen = <String>[];
     final client = MockClient((r) async {
