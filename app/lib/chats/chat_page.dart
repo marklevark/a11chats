@@ -18,6 +18,7 @@ import 'bubble.dart';
 import 'composer.dart';
 import 'dialogs.dart';
 import 'stickers.dart';
+import '../core/i18n.dart';
 
 /// Nachrichten, die im Verlauf eine eigene Zeile bekommen.
 bool isVisible(Event e) {
@@ -206,8 +207,8 @@ class _ChatPageState extends State<ChatPage> {
     } on ApiException catch (e) {
       _say(e.message);
     } catch (e, s) {
-      Logs().e('Aktion fehlgeschlagen', e, s);
-      _say('Das hat nicht geklappt. Bitte erneut versuchen.');
+      Logs().e('Action failed', e, s);
+      _say(tr('That didn\'t work. Please try again.'));
     }
   }
 
@@ -236,39 +237,39 @@ class _ChatPageState extends State<ChatPage> {
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 for (final emoji in const ['👍', '❤️', '😂', '😮', '😢', '🙏'])
                   IconButton(
-                      tooltip: 'Mit $emoji reagieren',
+                      tooltip: tr('React with {0}', [emoji]),
                       onPressed: () {
                         Navigator.pop(c);
                         _react(e, emoji);
                       },
                       icon: Text(emoji, style: const TextStyle(fontSize: 26))),
               ]),
-            if (e.status.isError) item(Icons.refresh, 'Erneut senden', () async => e.sendAgain()),
-            if (e.room.can('reply')) item(Icons.reply, 'Antworten', () async => _startReply(e)),
+            if (e.status.isError) item(Icons.refresh, tr('Send again'), () async => e.sendAgain()),
+            if (e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
             if (text)
-              item(Icons.copy_outlined, 'Kopieren',
+              item(Icons.copy_outlined, tr('Copy'),
                   () => Clipboard.setData(ClipboardData(text: display.plaintextBody))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
-              item(Icons.notes, 'In Text umwandeln', () => _transcribe(e)),
+              item(Icons.notes, tr('Convert to text'), () => _transcribe(e)),
             if (e.messageType == MessageTypes.Sticker || isGif(e))
-              item(Icons.bookmark_add_outlined, 'Zur Sammlung hinzufügen', () async {
+              item(Icons.bookmark_add_outlined, tr('Add to collection'), () async {
                 await rememberSticker(widget.account, e);
-                _say('Gemerkt. Du findest es beim Schreiben unter Sticker.');
+                _say(tr('Saved. You\'ll find it under Stickers when writing.'));
               }),
             if (own && text && e.room.can('edit'))
-              item(Icons.edit_outlined, 'Bearbeiten', () async {
+              item(Icons.edit_outlined, tr('Edit'), () async {
                 setState(() => (_edit = e, _reply = null, _room = e.room));
                 _input.text = display.plaintextBody;
                 _focusNode.requestFocus();
               }),
             if (own && e.canRedact)
               e.room.can('delete')
-                  ? item(Icons.delete_outline, 'Für alle löschen', () async => e.redactEvent())
-                  : item(Icons.delete_outline, 'Nur hier löschen', () async => e.redactEvent()),
+                  ? item(Icons.delete_outline, tr('Delete for everyone'), () async => e.redactEvent())
+                  : item(Icons.delete_outline, tr('Delete only here'), () async => e.redactEvent()),
             if (store.groqKey.isEmpty && display.messageType == MessageTypes.Audio)
-              const Padding(
+              Padding(
                   padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
-                  child: Text('Für die Umwandlung in Text fehlt noch der Groq-Schlüssel in den Einstellungen.')),
+                  child: Text(tr('To convert voice messages to text, add your Groq key in the settings.'))),
           ])));
         });
   }
@@ -288,13 +289,13 @@ class _ChatPageState extends State<ChatPage> {
 
   String _needKey() {
     final key = widget.account.store.groqKey;
-    if (key.isEmpty) throw ApiException('Trage zuerst in den Einstellungen deinen Groq-Schlüssel ein.');
+    if (key.isEmpty) throw ApiException(tr('First add your Groq key in the settings.'));
     return key;
   }
 
   Future<void> _transcribe(Event e) async {
     _needKey();
-    setState(() => _transcripts = {..._transcripts, e.eventId: 'Wird umgewandelt …'});
+    setState(() => _transcripts = {..._transcripts, e.eventId: tr('Converting …')});
     try {
       final text = await transcribe(widget.account, e);
       if (mounted) setState(() => _transcripts = {..._transcripts, e.eventId: text});
@@ -310,7 +311,7 @@ class _ChatPageState extends State<ChatPage> {
     return [
       for (final e in _events.take(count).toList().reversed)
         if (!e.redacted && e.type == EventTypes.Message)
-          '${e.senderId == own ? 'Ich' : e.senderFromMemoryOrFallback.calcDisplayname()}: '
+          '${e.senderId == own ? 'Me' : e.senderFromMemoryOrFallback.calcDisplayname()}: '
               '${_transcripts[e.eventId] ?? preview(e.getDisplayEvent(_timelines[e.room.id]!))}',
     ].join('\n');
   }
@@ -329,22 +330,22 @@ class _ChatPageState extends State<ChatPage> {
         final c = _contact;
         final ok = await Device.instance
             .call(_room.network?.id ?? '', phone: c?.phone, username: c?.username, video: video);
-        if (!ok) throw ApiException('Für diesen Kontakt ist keine Nummer bekannt.');
+        if (!ok) throw ApiException(tr('No phone number is known for this contact.'));
       });
 
   Future<void> _background() async {
     final store = widget.account.store;
-    final current = store.backgrounds[widget.rooms.first.id];
+    final current = englishName(store.backgrounds[widget.rooms.first.id] ?? '');
     final pick = await showDialog<String>(
         context: context,
-        builder: (c) => SimpleDialog(title: const Text('Hintergrund dieses Chats'), children: [
+        builder: (c) => SimpleDialog(title: Text(tr('Background of this chat')), children: [
               for (final name in ['', ...backgrounds.keys])
                 ListTile(
                     leading: CircleAvatar(
                         backgroundColor: widget.theme
                             .chatBackground(Theme.of(c).colorScheme, name.isEmpty ? widget.theme.background : name)),
-                    title: Text(name.isEmpty ? 'Wie in den Einstellungen' : name),
-                    trailing: name == (current ?? '') ? const Icon(Icons.check) : null,
+                    title: Text(tr(name.isEmpty ? 'Same as in settings' : name)),
+                    trailing: name == current ? const Icon(Icons.check) : null,
                     onTap: () => Navigator.pop(c, name)),
             ]));
     if (pick == null) return;
@@ -359,8 +360,8 @@ class _ChatPageState extends State<ChatPage> {
     final store = widget.account.store;
     final typing = widget.rooms.any((r) => r.othersTyping);
     final names = {for (final r in widget.rooms) ?r.network?.name}.join(', ');
-    final members = _room.isGroup ? '${_room.summary.mJoinedMemberCount ?? 0} Mitglieder' : '';
-    final sub = typing ? 'schreibt …' : [names, members].where((x) => x.isNotEmpty).join(', ');
+    final members = _room.isGroup ? tr('{0} members', [_room.summary.mJoinedMemberCount ?? 0]) : '';
+    final sub = typing ? tr('typing …') : [names, members].where((x) => x.isNotEmpty).join(', ');
     final canCall = _room.isDirectChat && _room.network != null;
     final mobile = _room.network?.id == 'whatsapp' || _room.network?.id == 'signal';
     final auto = store.autoTranscribe.contains(_room.id);
@@ -390,36 +391,36 @@ class _ChatPageState extends State<ChatPage> {
           actions: [
             if (canCall && mobile)
               IconButton(
-                  tooltip: 'Videoanruf', onPressed: () => _call(video: true), icon: const Icon(Icons.videocam_outlined)),
+                  tooltip: tr('Video call'), onPressed: () => _call(video: true), icon: const Icon(Icons.videocam_outlined)),
             if (canCall)
               IconButton(
-                  tooltip: mobile || _room.network?.id == 'gmessages' ? 'Anrufen' : 'In der Original-App öffnen',
+                  tooltip: mobile || _room.network?.id == 'gmessages' ? tr('Call') : tr('Open in the original app'),
                   onPressed: () => _call(video: false),
                   icon: Icon(mobile || _room.network?.id == 'gmessages' ? Icons.call_outlined : Icons.open_in_new)),
             PopupMenuButton<Future<void> Function()>(
-                tooltip: 'Mehr',
+                tooltip: tr('More'),
                 onSelected: (f) => f(),
                 itemBuilder: (_) => [
                       PopupMenuItem(
                           value: () => _ask((ai) async {
                                 final text = await ai.summarize(_material(150));
-                                if (context.mounted) await showText(context, 'Zusammenfassung', text);
+                                if (context.mounted) await showText(context, tr('Summary'), text);
                               }),
-                          child: const Text('Zusammenfassen')),
+                          child: Text(tr('Summarize'))),
                       PopupMenuItem(
                           value: () => _ask((ai) async {
                                 final text = await ai.reply(_material(30));
                                 if (mounted) _input.text = text.trim();
                               }),
-                          child: const Text('Antwort vorschlagen')),
+                          child: Text(tr('Suggest a reply'))),
                       CheckedPopupMenuItem(
                           checked: auto,
                           value: () => _try(() async {
                                 _needKey();
                                 await store.setAutoTranscribe(_room.id, !auto);
                               }),
-                          child: const Text('Sprachnachrichten immer umwandeln')),
-                      PopupMenuItem(value: _background, child: const Text('Hintergrund ändern')),
+                          child: Text(tr('Always convert voice messages'))),
+                      PopupMenuItem(value: _background, child: Text(tr('Change background'))),
                     ]),
           ]),
       body: ChatBackdrop(
@@ -435,7 +436,7 @@ class _ChatPageState extends State<ChatPage> {
                   bottom: 12,
                   child: FloatingActionButton.small(
                       heroTag: null,
-                      tooltip: 'Zu den neuesten Nachrichten',
+                      tooltip: tr('To the latest messages'),
                       backgroundColor: s.surface,
                       foregroundColor: s.onSurface,
                       onPressed: _toEnd,
@@ -462,7 +463,7 @@ class _ChatPageState extends State<ChatPage> {
   Widget _messages() {
     if (_timelines.isEmpty) return const Center(child: CircularProgressIndicator());
     final events = _events;
-    if (events.isEmpty && !_loadingMore) return const Center(child: Text('Noch keine Nachrichten.'));
+    if (events.isEmpty && !_loadingMore) return Center(child: Text(tr('No messages yet.')));
     final many = widget.rooms.length > 1;
     return ListView.builder(
       controller: _scroll,

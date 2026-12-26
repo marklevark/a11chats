@@ -4,39 +4,41 @@ import 'package:matrix/matrix.dart' show Client, UserId;
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'core/i18n.dart';
+
 enum Look { system, light, dark, black }
 
 /// Rundung der Sprechblasen.
 enum BubbleShape { round, soft, square }
 
 const accents = <String, Color>{
-  'Grün': Color(0xFF17825B),
-  'Lagune': Color(0xFF16788A),
-  'Tinte': Color(0xFF2F5BA8),
-  'Pflaume': Color(0xFF7A3E6C),
-  'Aprikose': Color(0xFFC65A25),
-  'Senf': Color(0xFF96690A),
-  'Graphit': Color(0xFF56606B),
+  'Green': Color(0xFF17825B),
+  'Lagoon': Color(0xFF16788A),
+  'Ink': Color(0xFF2F5BA8),
+  'Plum': Color(0xFF7A3E6C),
+  'Apricot': Color(0xFFC65A25),
+  'Mustard': Color(0xFF96690A),
+  'Graphite': Color(0xFF56606B),
 };
 
 /// Farbe der eigenen Sprechblasen: hell und dunkel.
 const bubbleColors = <String, (Color, Color)?>{
-  'Wie Akzent': null,
-  'Minze': (Color(0xFFD6F2DC), Color(0xFF144D3A)),
-  'Himmel': (Color(0xFFD7E8FA), Color(0xFF1D3F63)),
-  'Pfirsich': (Color(0xFFFBE0D2), Color(0xFF5B3322)),
-  'Flieder': (Color(0xFFE9DEF7), Color(0xFF432F5E)),
+  'Same as accent': null,
+  'Mint': (Color(0xFFD6F2DC), Color(0xFF144D3A)),
+  'Sky': (Color(0xFFD7E8FA), Color(0xFF1D3F63)),
+  'Peach': (Color(0xFFFBE0D2), Color(0xFF5B3322)),
+  'Lilac': (Color(0xFFE9DEF7), Color(0xFF432F5E)),
   'Sand': (Color(0xFFF1E7CB), Color(0xFF4C4120)),
 };
 
 /// Chat-Hintergründe: hell und dunkel.
 const backgrounds = <String, (Color, Color)>{
-  'Leinen': (Color(0xFFF2EDE4), Color(0xFF0E1413)),
-  'Nebel': (Color(0xFFEDF0F2), Color(0xFF111518)),
-  'Salbei': (Color(0xFFE3ECE2), Color(0xFF101A14)),
-  'Himmel': (Color(0xFFE2ECF5), Color(0xFF0F1822)),
+  'Linen': (Color(0xFFF2EDE4), Color(0xFF0E1413)),
+  'Mist': (Color(0xFFEDF0F2), Color(0xFF111518)),
+  'Sage': (Color(0xFFE3ECE2), Color(0xFF101A14)),
+  'Sky': (Color(0xFFE2ECF5), Color(0xFF0F1822)),
   'Rosé': (Color(0xFFF6E7E7), Color(0xFF1D1315)),
-  'Weiß': (Color(0xFFFFFFFF), Color(0xFF000000)),
+  'White': (Color(0xFFFFFFFF), Color(0xFF000000)),
 };
 
 /// Darstellung, auf allen Geräten gleich. Lokal gespeichert, damit sie schon
@@ -44,7 +46,7 @@ const backgrounds = <String, (Color, Color)>{
 class ThemeSettings extends ChangeNotifier {
   ThemeSettings(this._prefs, [this._client]) {
     _apply({
-      for (final k in const ['look', 'accent', 'shape', 'bubble', 'background']) k: _prefs.getString(k),
+      for (final k in const ['look', 'accent', 'shape', 'bubble', 'background', 'language']) k: _prefs.getString(k),
       for (final k in const ['textScale']) k: _prefs.getDouble(k),
       for (final k in const ['pattern', 'dense']) k: _prefs.getBool(k),
     });
@@ -75,14 +77,21 @@ class ThemeSettings extends ChangeNotifier {
         'textScale': textScale,
         'pattern': pattern,
         'dense': dense,
+        'language': language,
       };
 
   void _apply(Map<String, Object?> v) {
     look = Look.values.asNameMap()[v['look']] ?? look;
     shape = BubbleShape.values.asNameMap()[v['shape']] ?? shape;
-    if (accents.containsKey(v['accent'])) accent = v['accent'] as String;
-    if (bubbleColors.containsKey(v['bubble'])) bubble = v['bubble'] as String;
-    if (backgrounds.containsKey(v['background'])) background = v['background'] as String;
+    String? known(String key, Map<String, Object?> names) {
+      final name = v[key] is String ? englishName(v[key]! as String) : null;
+      return names.containsKey(name) ? name : null;
+    }
+
+    accent = known('accent', accents) ?? accent;
+    bubble = known('bubble', bubbleColors) ?? bubble;
+    background = known('background', backgrounds) ?? background;
+    if (languages.containsKey(v['language'])) language = v['language']! as String;
     if (v['textScale'] case final num s) textScale = s.toDouble().clamp(0.8, 1.6);
     if (v['pattern'] case final bool b) pattern = b;
     if (v['dense'] case final bool b) dense = b;
@@ -108,7 +117,7 @@ class ThemeSettings extends ChangeNotifier {
     }
   }
 
-  void update({Look? look, String? accent, BubbleShape? shape, String? bubble, String? background, double? textScale, bool? pattern, bool? dense}) {
+  void update({Look? look, String? accent, BubbleShape? shape, String? bubble, String? background, double? textScale, bool? pattern, bool? dense, String? language}) {
     _apply({
       'look': look?.name,
       'accent': accent,
@@ -118,6 +127,7 @@ class ThemeSettings extends ChangeNotifier {
       'textScale': textScale,
       'pattern': pattern,
       'dense': dense,
+      'language': language,
     });
     _save();
     notifyListeners();
@@ -149,7 +159,7 @@ class ThemeSettings extends ChangeNotifier {
   }
 
   Color chatBackground(ColorScheme s, [String? name]) {
-    final c = backgrounds[name] ?? backgrounds[background]!;
+    final c = backgrounds[englishName(name ?? '')] ?? backgrounds[background]!;
     if (s.brightness == Brightness.light) return c.$1;
     return look == Look.black ? Colors.black : c.$2;
   }

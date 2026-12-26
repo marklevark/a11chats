@@ -45,6 +45,9 @@ for b in "${BRIDGES[@]}"; do
   # Der Programmname weicht teils vom Netzwerk ab, je Image gibt es aber nur einen
   bridge=("${run[@]}" --entrypoint sh "$image" -c 'exec /usr/bin/mautrix-* "$@"' sh)
   [ -f "$dir/config.yaml" ] || "${bridge[@]}" -c /data/config.yaml -e
+  # So viele alte Nachrichten je Chat. WhatsApp liefert sie auf einmal, bei den anderen
+  # fragt die Bridge einzeln nach, zu viele Abrufe könnten dort das Konto auffällig machen.
+  case $b in whatsapp) history=20000 ;; gmessages) history=500 ;; *) history=200 ;; esac
   A_NAME=$b A_SERVER=$SERVER_NAME A_OWNER="@$OWNER:$SERVER_NAME" A_DP="as_token:$dp_as" \
   A_DB="postgres://a11:$db_pw@postgres/$b?sslmode=disable" \
   "${run[@]}" -e A_NAME -e A_SERVER -e A_OWNER -e A_DP -e A_DB --entrypoint yq "$image" -i '
@@ -63,6 +66,11 @@ for b in "${BRIDGES[@]}"; do
     .encryption.require = true |
     .encryption.self_sign = true |
     .backfill.enabled = true |
+    .backfill.max_initial_messages = '"$history"' |
+    .matrix.message_status_events = true |
+    .bridge.cleanup_on_logout.enabled = true |
+    .bridge.cleanup_on_logout.manual.private = "delete" |
+    .bridge.cleanup_on_logout.manual.shared_no_users = "delete" |
     .provisioning.allow_matrix_auth = true |
     .logging.min_level = "info"
   ' /data/config.yaml
@@ -74,6 +82,13 @@ for b in "${BRIDGES[@]}"; do
   esac
   [ -z "$names" ] || A_NAMES=$names "${run[@]}" -e A_NAMES --entrypoint yq "$image" -i \
     '.network.displayname_template = strenv(A_NAMES)' /data/config.yaml
+  # WhatsApp schickt den Verlauf nur beim Verbinden. Ohne Angabe wären es drei Monate.
+  [ "$b" != whatsapp ] || "${run[@]}" --entrypoint yq "$image" -i '
+    .network.history_sync.request_full_sync = true |
+    .network.history_sync.full_sync_config.days_limit = 3650 |
+    .network.history_sync.full_sync_config.size_mb_limit = 20000 |
+    .network.history_sync.full_sync_config.storage_quota_mb = 20000
+  ' /data/config.yaml
   [ -f "$dir/registration.yaml" ] || "${bridge[@]}" -g -c /data/config.yaml -r /data/registration.yaml
   cp "$dir/registration.yaml" "$DATA_DIR/synapse/$b.yaml"
 done

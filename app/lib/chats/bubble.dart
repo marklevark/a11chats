@@ -5,10 +5,13 @@ import 'package:url_launcher/url_launcher.dart';
 import '../core/format.dart';
 import '../theme.dart';
 import 'media.dart';
+import '../core/i18n.dart';
 
 String? reactionKey(Event e) => e.content.tryGetMap<String, Object?>('m.relates_to')?.tryGet<String>('key');
 
 final _link = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
+
+enum _Progress { failed, sent, delivered, read }
 
 class MessageBubble extends StatelessWidget {
   const MessageBubble(
@@ -40,13 +43,21 @@ class MessageBubble extends StatelessWidget {
 
   bool get _own => event.senderId == event.room.client.userID;
 
-  /// Gelesen ist eine Nachricht auch, wenn eine spätere gelesen wurde.
-  bool get _read {
+  /// Wie weit eine eigene Nachricht gekommen ist. Was danach gelesen wurde, gilt
+  /// auch für sie, und wer später antwortet, hat sie bekommen.
+  _Progress get _progress {
+    var delivered = false;
     for (final e in timeline.events) {
-      if (e.receipts.any((r) => r.user.id != event.room.client.userID)) return true;
-      if (e.eventId == event.eventId) return false;
+      if (e.receipts.any((r) => r.user.id != event.room.client.userID)) return _Progress.read;
+      if (e.eventId == event.eventId) break;
+      if (e.type == EventTypes.Message && e.senderId != event.senderId && event.room.isDirectChat) delivered = true;
     }
-    return false;
+    for (final e in event.aggregatedEvents(timeline, RelationshipTypes.reference)) {
+      if (e.type != 'com.beeper.message_send_status') continue;
+      if ('${e.content['status']}'.startsWith('FAIL')) return _Progress.failed;
+      if (e.content['delivered_to_users'] case final List<Object?> users when users.isNotEmpty) delivered = true;
+    }
+    return delivered ? _Progress.delivered : _Progress.sent;
   }
 
   @override
@@ -72,7 +83,7 @@ class MessageBubble extends StatelessWidget {
     final sticker = event.messageType == MessageTypes.Sticker && !event.redacted;
     final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
       if (network != null) Text(network!, style: meta),
-      if (edited) Text('bearbeitet', style: meta),
+      if (edited) Text(tr('edited'), style: meta),
       Text(clock(event.originServerTs), style: meta),
       if (_own) _status(s, fg),
     ]);
@@ -160,11 +171,20 @@ class MessageBubble extends StatelessWidget {
       .toColor();
 
   Widget _status(ColorScheme s, Color fg) {
+    final failed = (Icons.error_outline, tr('not sent'), s.error);
     final (icon, label, color) = switch (event.status) {
-      EventStatus.error => (Icons.error_outline, 'nicht gesendet', s.error),
-      EventStatus.sending => (Icons.schedule, 'wird gesendet', fg),
-      _ when _read => (Icons.done_all, 'gelesen', s.brightness == Brightness.dark ? const Color(0xFF6CBDF0) : const Color(0xFF1C7FC0)),
-      _ => (Icons.done, 'gesendet', fg),
+      EventStatus.error => failed,
+      EventStatus.sending => (Icons.schedule, tr('sending'), fg),
+      _ => switch (_progress) {
+          _Progress.failed => failed,
+          _Progress.sent => (Icons.done, tr('sent'), fg),
+          _Progress.delivered => (Icons.done_all, tr('delivered'), fg),
+          _Progress.read => (
+              Icons.done_all,
+              tr('read'),
+              s.brightness == Brightness.dark ? const Color(0xFF6CBDF0) : const Color(0xFF1C7FC0)
+            ),
+        },
     };
     return Icon(icon, size: 15, color: color, semanticLabel: label);
   }
@@ -172,11 +192,22 @@ class MessageBubble extends StatelessWidget {
   Widget _content(Event e, ThemeData t, Color fg) {
     final style = t.textTheme.bodyLarge?.copyWith(color: fg);
     final soft = style?.copyWith(fontStyle: FontStyle.italic, color: fg.withValues(alpha: 0.75));
-    if (event.redacted) return Text('Nachricht gelöscht', style: soft);
+    if (event.redacted) return Text(tr('Message deleted'), style: soft);
     if (e.type == EventTypes.Encrypted || e.messageType == MessageTypes.BadEncrypted) {
-      return Text('Diese Nachricht kann noch nicht entschlüsselt werden.', style: soft);
+      return Text(tr('This message can\'t be decrypted yet.'), style: soft);
     }
     if (e.hasAttachment) return MediaContent(event: e, color: fg);
+    if (lostMedia(e) case final lost?) {
+      // Nach einer Leerzeile folgt die Bildunterschrift.
+      final caption = e.text.split('\n\n').skip(1).join('\n\n');
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+          Icon(Icons.hide_image_outlined, size: 20, color: soft?.color),
+          Flexible(child: Text(lost, style: soft)),
+        ]),
+        if (caption.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(caption, style: style)),
+      ]);
+    }
     return PollContent(event: event, timeline: timeline, color: fg);
   }
 
@@ -184,12 +215,13 @@ class MessageBubble extends StatelessWidget {
       !event.redacted &&
       e.type == EventTypes.Message &&
       e.messageType != MessageTypes.BadEncrypted &&
-      !e.hasAttachment;
+      !e.hasAttachment &&
+      lostMedia(e) == null;
 
   /// Am Ende bleibt Platz für die Uhrzeit, die unten rechts darüberliegt.
   Widget _text(Event e, ThemeData t, Color fg, Widget info) {
     final style = t.textTheme.bodyLarge?.copyWith(color: fg);
-    final text = e.messageType == MessageTypes.Location ? 'Standort: ${e.body}' : e.plaintextBody;
+    final text = e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;
     final spans = <InlineSpan>[];
     var pos = 0;
     for (final m in _link.allMatches(text)) {

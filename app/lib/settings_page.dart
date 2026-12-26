@@ -8,6 +8,7 @@ import 'core/networks.dart';
 import 'core/store.dart';
 import 'planned_page.dart';
 import 'theme.dart';
+import 'core/i18n.dart';
 
 class SettingsPage extends StatefulWidget {
   const SettingsPage({super.key, required this.account, required this.theme});
@@ -31,28 +32,28 @@ class _SettingsPageState extends State<SettingsPage> {
     try {
       await action();
     } catch (e, s) {
-      Logs().e('Einstellung fehlgeschlagen', e, s);
-      _say('Das hat nicht geklappt. Bitte erneut versuchen.');
+      Logs().e('Setting failed', e, s);
+      _say(tr('That didn\'t work. Please try again.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
 
   Future<void> _syncContacts() => _try(() async {
-        if (!await Device.instance.askContacts()) return _say('Bitte den Zugriff auf Kontakte erlauben.');
+        if (!await Device.instance.askContacts()) return _say(tr('Please allow access to your contacts.'));
         final list = await widget.account.contacts.direct();
         final n = await Device.instance.syncContacts([
           for (final c in list)
             {'room': c.room, 'name': c.name, 'phone': c.phone, 'network': networkStyles[c.network]!.name},
         ]);
-        _say('$n Kontakte stehen jetzt im Telefonbuch.');
+        _say(tr('{0} contacts are now in your address book.', [n]));
       });
 
   Future<void> _notifications() => _try(() async {
         final ok = await Device.instance.askNotifications();
-        if (!ok) return _say('Benachrichtigungen sind für a11chats gesperrt. Bitte in den Geräteeinstellungen erlauben.');
+        if (!ok) return _say(tr('Notifications are blocked for a11chats. Please allow them in your device settings.'));
         if (!await Device.instance.batteryExempt()) await Device.instance.askBatteryExempt();
-        _say('Benachrichtigungen sind eingeschaltet.');
+        _say(tr('Notifications are on.'));
       });
 
   Future<void> _secret(String title, String hint, String value, Future<void> Function(String) save) async {
@@ -68,20 +69,25 @@ class _SettingsPageState extends State<SettingsPage> {
                     controller: input,
                     obscureText: true,
                     autocorrect: false,
-                    decoration: const InputDecoration(labelText: 'Schlüssel')),
+                    decoration: InputDecoration(labelText: tr('Key'))),
               ]),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-                TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Speichern')),
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Save'))),
               ],
             ));
     if (ok == true) await _try(() => save(input.text));
   }
 
   String _describe(Rule r) {
-    final who = r.network.isEmpty ? 'Jede Nachricht' : 'Nachrichten über ${networkStyles[r.network]?.name}';
-    final what = r.text.isEmpty ? '' : ' mit „${r.text}“';
-    return '$who$what: ${switch (r.action) { 'archive' => 'Chat archivieren', 'mute' => 'Chat stummschalten', _ => 'Label „${r.label}“ setzen' }}';
+    final who = r.network.isEmpty ? tr('Any message') : tr('Messages from {0}', [networkStyles[r.network]?.name]);
+    final what = r.text.isEmpty ? who : tr('{0} containing “{1}”', [who, r.text]);
+    final then = switch (r.action) {
+      'archive' => tr('Archive chat'),
+      'mute' => tr('Mute chat'),
+      _ => tr('Add label “{0}”', [r.label]),
+    };
+    return '$what: $then';
   }
 
   Future<void> _addRule() async {
@@ -112,7 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final dark = t.brightness == Brightness.dark;
     return Scaffold(
       appBar: AppBar(
-          title: const Text('Einstellungen'),
+          title: Text(tr('Settings')),
           bottom: _busy
               ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3))
               : null),
@@ -125,74 +131,78 @@ class _SettingsPageState extends State<SettingsPage> {
             child: ListView(children: [
               ListTile(
                   leading: const Icon(Icons.schedule_send_outlined),
-                  title: const Text('Geplante Nachrichten'),
+                  title: Text(tr('Scheduled messages')),
                   onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(builder: (_) => PlannedPage(account: widget.account)))),
               ListTile(
                   leading: const Icon(Icons.notifications_outlined),
-                  title: const Text('Benachrichtigungen einschalten'),
-                  subtitle: Text(kIsWeb ? 'Solange a11chats im Browser geöffnet ist' : 'Auch wenn die App geschlossen ist'),
+                  title: Text(tr('Turn on notifications')),
+                  subtitle: Text(kIsWeb ? tr('While a11chats is open in the browser') : tr('Even when the app is closed')),
                   onTap: _notifications),
               if (Device.android) ...[
                 ListTile(
                     leading: const Icon(Icons.contacts_outlined),
-                    title: const Text('Kontakte ins Telefonbuch übertragen'),
-                    subtitle: const Text('Alle Personen, mit denen du einen Chat hast'),
+                    title: Text(tr('Copy contacts to the address book')),
+                    subtitle: Text(tr('Everyone you have a chat with')),
                     onTap: _syncContacts),
                 ListTile(
                     leading: const Icon(Icons.person_remove_outlined),
-                    title: const Text('Übertragene Kontakte entfernen'),
-                    subtitle: const Text('Deine eigenen Kontakte bleiben unverändert'),
+                    title: Text(tr('Remove copied contacts')),
+                    subtitle: Text(tr('Your own contacts stay unchanged')),
                     onTap: () => _try(() async {
                           if (!await Device.instance.askContacts()) return;
                           await Device.instance.removeContacts();
-                          _say('Die übertragenen Kontakte sind entfernt.');
+                          _say(tr('The copied contacts have been removed.'));
                         })),
               ],
-              title('Darstellung'),
-              chips('Modus', [
-                for (final (look, label) in const [
-                  (Look.system, 'Wie das Gerät'),
-                  (Look.light, 'Hell'),
-                  (Look.dark, 'Dunkel'),
-                  (Look.black, 'Schwarz'),
+              title(tr('Appearance')),
+              chips(tr('Language'), [
+                for (final MapEntry(key: code, value: l) in languages.entries)
+                  chip(l.$1, language == code, () => theme.update(language: code)),
+              ]),
+              chips(tr('Mode'), [
+                for (final (look, label) in [
+                  (Look.system, tr('Same as device')),
+                  (Look.light, tr('Light')),
+                  (Look.dark, tr('Dark')),
+                  (Look.black, tr('Black')),
                 ])
                   chip(label, theme.look == look, () => theme.update(look: look)),
               ]),
-              chips('Akzentfarbe', [
+              chips(tr('Accent color'), [
                 for (final MapEntry(key: name, value: color) in accents.entries)
-                  chip(name, theme.accent == name, () => theme.update(accent: name), color),
+                  chip(tr(name), theme.accent == name, () => theme.update(accent: name), color),
               ]),
-              chips('Eigene Sprechblasen', [
+              chips(tr('Your message bubbles'), [
                 for (final MapEntry(key: name, value: c) in bubbleColors.entries)
-                  chip(name, theme.bubble == name, () => theme.update(bubble: name),
+                  chip(tr(name), theme.bubble == name, () => theme.update(bubble: name),
                       c == null ? accents[theme.accent]! : (dark ? c.$2 : c.$1)),
               ]),
-              chips('Form der Sprechblasen', [
-                for (final (shape, label) in const [
-                  (BubbleShape.round, 'Rund'),
-                  (BubbleShape.soft, 'Weich'),
-                  (BubbleShape.square, 'Kantig'),
+              chips(tr('Bubble shape'), [
+                for (final (shape, label) in [
+                  (BubbleShape.round, tr('Round')),
+                  (BubbleShape.soft, tr('Soft')),
+                  (BubbleShape.square, tr('Square')),
                 ])
                   chip(label, theme.shape == shape, () => theme.update(shape: shape)),
               ]),
-              chips('Chat-Hintergrund', [
+              chips(tr('Chat background'), [
                 for (final MapEntry(key: name, value: c) in backgrounds.entries)
-                  chip(name, theme.background == name, () => theme.update(background: name), dark ? c.$2 : c.$1),
+                  chip(tr(name), theme.background == name, () => theme.update(background: name), dark ? c.$2 : c.$1),
               ]),
               SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  title: const Text('Muster im Hintergrund'),
+                  title: Text(tr('Background pattern')),
                   value: theme.pattern,
                   onChanged: (v) => theme.update(pattern: v)),
               SwitchListTile(
                   contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  title: const Text('Kompakte Chatliste'),
+                  title: Text(tr('Compact chat list')),
                   value: theme.dense,
                   onChanged: (v) => theme.update(dense: v)),
               Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: Text('Schriftgröße', style: t.textTheme.bodyLarge)),
+                  child: Text(tr('Text size'), style: t.textTheme.bodyLarge)),
               Slider(
                   value: theme.textScale,
                   min: 0.8,
@@ -200,38 +210,37 @@ class _SettingsPageState extends State<SettingsPage> {
                   divisions: 8,
                   label: '${(theme.textScale * 100).round()} %',
                   onChanged: (v) => theme.update(textScale: v)),
-              title('KI und Sticker'),
+              title(tr('AI and stickers')),
               ListTile(
                   leading: const Icon(Icons.auto_awesome_outlined),
-                  title: const Text('Groq-Schlüssel'),
+                  title: Text(tr('Groq key')),
                   subtitle: Text(_store.groqKey.isEmpty
-                      ? 'Für Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge'
-                      : 'Hinterlegt'),
+                      ? tr('For voice messages as text, summaries and suggested replies')
+                      : tr('Saved')),
                   onTap: () => _secret(
-                      'Groq-Schlüssel',
-                      'Audio und Text gehen nur dann an Groq, wenn du es antippst oder für einen Chat einschaltest. '
-                          'Prüfe in deinem Groq-Konto unter „Data Controls“, ob die Speicherung ausgeschaltet ist.',
+                      tr('Groq key'),
+                      tr('Audio and text are only sent to Groq when you tap for it or turn it on for a chat. Check in your Groq account under “Data Controls” that storage is turned off.'),
                       _store.groqKey,
                       _store.setGroqKey)),
               ListTile(
                   leading: const Icon(Icons.gif_box_outlined),
-                  title: const Text('Giphy-Schlüssel'),
-                  subtitle: Text(_store.giphyKey.isEmpty ? 'Für die GIF-Suche, freiwillig' : 'Hinterlegt'),
-                  onTap: () => _secret('Giphy-Schlüssel', 'Deine Suchwörter gehen beim Suchen an Giphy.',
+                  title: Text(tr('Giphy key')),
+                  subtitle: Text(_store.giphyKey.isEmpty ? tr('For GIF search, optional') : tr('Saved')),
+                  onTap: () => _secret(tr('Giphy key'), tr('Your search terms are sent to Giphy when you search.'),
                       _store.giphyKey, _store.setGiphyKey)),
-              title('Automatische Regeln'),
+              title(tr('Automatic rules')),
               for (final r in _store.rules)
                 ListTile(
                     title: Text(_describe(r)),
                     trailing: IconButton(
-                        tooltip: 'Regel löschen',
+                        tooltip: tr('Delete rule'),
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () => _try(() => _store.removeRule(r)))),
-              ListTile(leading: const Icon(Icons.add), title: const Text('Regel hinzufügen'), onTap: _addRule),
-              title('Konto'),
+              ListTile(leading: const Icon(Icons.add), title: Text(tr('Add rule')), onTap: _addRule),
+              title(tr('Account')),
               ListTile(
                   leading: const Icon(Icons.logout),
-                  title: const Text('Abmelden'),
+                  title: Text(tr('Sign out')),
                   subtitle: Text(widget.account.api.session.userId),
                   onTap: widget.account.logout),
               const SizedBox(height: 32),
@@ -264,43 +273,43 @@ class _RuleDialogState extends State<_RuleDialog> {
   Widget build(BuildContext context) {
     final ok = _action != 'label' || _label.text.trim().isNotEmpty;
     return AlertDialog(
-      title: const Text('Neue Regel'),
+      title: Text(tr('New rule')),
       scrollable: true,
       content: Column(mainAxisSize: MainAxisSize.min, spacing: 16, children: [
-        TextField(controller: _text, decoration: const InputDecoration(labelText: 'Nachricht enthält (leer: jede)')),
+        TextField(controller: _text, decoration: InputDecoration(labelText: tr('Message contains (empty: any)'))),
         DropdownMenu<String>(
-            label: const Text('Netzwerk'),
+            label: Text(tr('Network')),
             expandedInsets: EdgeInsets.zero,
             initialSelection: _network,
             onSelected: (v) => setState(() => _network = v ?? ''),
             dropdownMenuEntries: [
-              const DropdownMenuEntry(value: '', label: 'Alle'),
+              DropdownMenuEntry(value: '', label: tr('All')),
               for (final n in networkStyles.values) DropdownMenuEntry(value: n.id, label: n.name),
             ]),
         DropdownMenu<String>(
-            label: const Text('Dann'),
+            label: Text(tr('Then')),
             expandedInsets: EdgeInsets.zero,
             initialSelection: _action,
             onSelected: (v) => setState(() => _action = v ?? 'label'),
-            dropdownMenuEntries: const [
-              DropdownMenuEntry(value: 'label', label: 'Label setzen'),
-              DropdownMenuEntry(value: 'archive', label: 'Chat archivieren'),
-              DropdownMenuEntry(value: 'mute', label: 'Chat stummschalten'),
+            dropdownMenuEntries: [
+              DropdownMenuEntry(value: 'label', label: tr('Add label')),
+              DropdownMenuEntry(value: 'archive', label: tr('Archive chat')),
+              DropdownMenuEntry(value: 'mute', label: tr('Mute chat')),
             ]),
         if (_action == 'label')
           TextField(
               controller: _label,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(labelText: 'Label')),
+              decoration: InputDecoration(labelText: tr('Label'))),
       ]),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
         TextButton(
             onPressed: ok
                 ? () => Navigator.pop(context,
                     Rule(text: _text.text.trim(), network: _network, action: _action, label: _label.text.trim()))
                 : null,
-            child: const Text('Speichern')),
+            child: Text(tr('Save'))),
       ],
     );
   }

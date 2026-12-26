@@ -16,6 +16,7 @@ import 'background.dart';
 import 'contacts.dart';
 import 'device.dart';
 import 'store.dart';
+import 'i18n.dart';
 
 /// Aus dem Passwort abgeleitete Schlüssel. Der Server bekommt nur [login] zu
 /// sehen und kann daraus weder das Passwort noch [storage] berechnen.
@@ -103,7 +104,7 @@ class AccountService extends ChangeNotifier {
 
   Future<void> login(Uri server, String userInput, String password) async {
     final user = userInput.trim().toLowerCase();
-    if (user.isEmpty || password.isEmpty) throw ApiException('Bitte Benutzername und Passwort eingeben.');
+    if (user.isEmpty || password.isEmpty) throw ApiException(tr('Please enter username and password.'));
     final keys = DerivedKeys.from(user, await _serverName(server), password);
     client.homeserver = server;
     _signingIn = true;
@@ -146,12 +147,12 @@ class AccountService extends ChangeNotifier {
       }
     } on MatrixException catch (e) {
       throw ApiException(switch (e.error) {
-        MatrixError.M_FORBIDDEN => 'Benutzername oder Passwort ist falsch.',
-        MatrixError.M_LIMIT_EXCEEDED => 'Zu viele Versuche. Bitte kurz warten.',
-        _ => 'Anmeldung fehlgeschlagen: ${e.errorMessage}',
+        MatrixError.M_FORBIDDEN => tr('Wrong username or password.'),
+        MatrixError.M_LIMIT_EXCEEDED => tr('Too many attempts. Please wait a moment.'),
+        _ => tr('Sign-in failed: {0}', [e.errorMessage]),
       });
     } on http.ClientException {
-      throw ApiException('Der Server ist nicht erreichbar. Bitte Adresse und Internetverbindung prüfen.');
+      throw ApiException(tr('The server can\'t be reached. Please check the address and your internet connection.'));
     }
   }
 
@@ -173,7 +174,7 @@ class AccountService extends ChangeNotifier {
       final base = ((jsonDecode(r.body) as Map)['m.homeserver'] as Map)['base_url'] as String;
       return Uri.parse(base).host;
     } catch (_) {
-      throw ApiException('Unter dieser Adresse wurde kein a11chats-Server gefunden.');
+      throw ApiException(tr('No a11chats server was found at this address.'));
     }
   }
 
@@ -190,8 +191,8 @@ class AccountService extends ChangeNotifier {
       cryptoProblem = null;
       await _prefs.remove(_pendingKey);
     } catch (e, s) {
-      Logs().e('Verschlüsselung konnte nicht eingerichtet werden', e, s);
-      cryptoProblem = 'Ältere Nachrichten lassen sich auf diesem Gerät nicht entschlüsseln.';
+      Logs().e('Encryption setup failed', e, s);
+      cryptoProblem = tr('Older messages can\'t be decrypted on this device.');
     } finally {
       await uia.cancel();
     }

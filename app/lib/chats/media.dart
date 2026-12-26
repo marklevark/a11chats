@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/format.dart' as f show duration;
+import '../core/i18n.dart';
 
 final _files = <String, Future<MatrixFile>>{};
 
@@ -41,7 +42,7 @@ Future<void> saveAttachment(BuildContext context, Event e) async {
     final f = await loadAttachment(e);
     await FilePicker.saveFile(fileName: f.name, bytes: f.bytes);
   } catch (_) {
-    messenger.showSnackBar(const SnackBar(content: Text('Die Datei konnte nicht geladen werden.')));
+    messenger.showSnackBar(SnackBar(content: Text(tr('The file couldn\'t be loaded.'))));
   }
 }
 
@@ -53,7 +54,9 @@ class MediaContent extends StatelessWidget {
   /// Eine Bildunterschrift steht im Text, wenn der Dateiname getrennt vorliegt.
   String? get _caption {
     final name = event.content.tryGet<String>('filename');
-    return name != null && name != event.body && event.body.isNotEmpty ? event.body : null;
+    // [Event.text] statt body: body erfindet einen Fehlertext, wenn nichts dabei steht.
+    final text = event.text;
+    return name != null && name != text && text.isNotEmpty ? text : null;
   }
 
   @override
@@ -87,7 +90,7 @@ class _ImageView extends StatelessWidget {
     final ratio = (w > 0 && h > 0 ? w / h : 4 / 3).clamp(0.6, 2.2).toDouble();
     return Semantics(
       image: true,
-      label: sticker ? 'Sticker' : 'Foto',
+      label: sticker ? tr('Sticker') : tr('Photo'),
       child: SizedBox(
         width: width,
         child: AspectRatio(
@@ -95,7 +98,7 @@ class _ImageView extends StatelessWidget {
           child: FutureBuilder(
             future: loadAttachment(event, thumbnail: event.hasThumbnail),
             builder: (context, d) {
-              if (d.hasError) return const Center(child: Icon(Icons.broken_image_outlined, semanticLabel: 'Bild fehlt'));
+              if (d.hasError) return Center(child: Icon(Icons.broken_image_outlined, semanticLabel: tr('Image missing')));
               if (!d.hasData) return const Center(child: CircularProgressIndicator());
               return GestureDetector(
                   onTap: sticker
@@ -125,7 +128,7 @@ class _FullImage extends StatelessWidget {
         backgroundColor: Colors.black,
         appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, actions: [
           IconButton(
-              tooltip: 'Speichern',
+              tooltip: tr('Save'),
               icon: const Icon(Icons.download_outlined),
               onPressed: () => saveAttachment(context, event)),
         ]),
@@ -157,9 +160,9 @@ class _FileView extends StatelessWidget {
           const SizedBox(width: 12),
           Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            Text(event.content.tryGet<String>('filename') ?? event.body,
+            Text(event.content.tryGet<String>('filename') ?? (event.text.isEmpty ? tr('File') : event.text),
                 maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodyLarge?.copyWith(color: color)),
-            Text([if (size != null) fileSize(size), 'zum Speichern tippen'].join(', '),
+            Text([if (size != null) fileSize(size), tr('tap to save')].join(', '),
                 style: t.bodySmall?.copyWith(color: color)),
           ])),
         ]),
@@ -204,7 +207,7 @@ class _AudioViewState extends State<_AudioView> {
         if (mounted) {
           setState(() => _loading = false);
           ScaffoldMessenger.of(context)
-              .showSnackBar(const SnackBar(content: Text('Die Sprachnachricht lässt sich nicht abspielen.')));
+              .showSnackBar(SnackBar(content: Text(tr('The voice message can\'t be played.'))));
         }
         return;
       }
@@ -235,7 +238,7 @@ class _AudioViewState extends State<_AudioView> {
               final playing = (state.data?.playing ?? false) && state.data?.processingState != ProcessingState.completed;
               return Row(mainAxisSize: MainAxisSize.min, children: [
                 IconButton(
-                    tooltip: playing ? 'Pause' : 'Abspielen',
+                    tooltip: playing ? tr('Pause') : tr('Play'),
                     color: widget.color,
                     onPressed: _toggle,
                     icon: _loading
@@ -264,7 +267,7 @@ class PollContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    if (event.type != PollEventContent.startType) return Text(event.body, style: t.bodyLarge?.copyWith(color: color));
+    if (event.type != PollEventContent.startType) return Text(event.text, style: t.bodyLarge?.copyWith(color: color));
     final poll = event.parsedPollEventContent.pollStartContent;
     final votes = event.getPollResponses(timeline);
     final mine = votes[event.room.client.userID!] ?? const <String>{};
@@ -281,7 +284,7 @@ class PollContent extends StatelessWidget {
       try {
         await event.answerPoll(next.toList());
       } catch (_) {
-        messenger.showSnackBar(const SnackBar(content: Text('Die Stimme wurde nicht gesendet.')));
+        messenger.showSnackBar(SnackBar(content: Text(tr('Your vote wasn\'t sent.'))));
       }
     }
 
@@ -297,13 +300,13 @@ class PollContent extends StatelessWidget {
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Row(children: [
                     Icon(mine.contains(a.id) ? Icons.check_circle : Icons.radio_button_unchecked,
-                        color: color, size: 20, semanticLabel: mine.contains(a.id) ? 'gewählt' : null),
+                        color: color, size: 20, semanticLabel: mine.contains(a.id) ? tr('selected') : null),
                     const SizedBox(width: 10),
                     Expanded(child: Text(a.mText, style: t.bodyLarge?.copyWith(color: color))),
                     Text('${votes.values.where((v) => v.contains(a.id)).length}',
                         style: t.bodyMedium?.copyWith(color: color)),
                   ]))),
-        if (ended) Text('Umfrage beendet', style: t.bodySmall?.copyWith(color: color)),
+        if (ended) Text(tr('Poll ended'), style: t.bodySmall?.copyWith(color: color)),
       ]),
     );
   }

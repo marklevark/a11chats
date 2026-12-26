@@ -6,13 +6,14 @@ import 'package:qr_flutter/qr_flutter.dart';
 
 import 'api.dart';
 import 'core/device.dart';
-import 'networks_page.dart';
+import 'core/i18n.dart';
+import 'core/networks.dart';
 
 /// Führt durch die Schritte, die die Bridge für ein Netzwerk vorgibt.
 class ConnectPage extends StatefulWidget {
   const ConnectPage({super.key, required this.api, required this.network});
   final Api api;
-  final Network network;
+  final NetworkStyle network;
   @override
   State<ConnectPage> createState() => _ConnectPageState();
 }
@@ -22,6 +23,7 @@ class _ConnectPageState extends State<ConnectPage> {
   String? _error;
   bool _busy = true;
   bool _finished = false;
+  Set<String> _known = const {};
   Map<String, TextEditingController> _inputs = {};
 
   @override
@@ -43,11 +45,35 @@ class _ConnectPageState extends State<ConnectPage> {
   }
 
   Future<void> _start() => _run(() async {
+        _known = await _connected();
         final available = await widget.api.flows(widget.network.id);
         final flow = widget.network.preferred.where(available.contains).firstOrNull;
-        if (flow == null) throw ApiException('Dieses Netzwerk lässt sich hier zurzeit nicht verbinden.');
+        if (flow == null) throw ApiException(tr('This network can\'t be connected here right now.'));
         return widget.api.start(widget.network.id, flow);
       });
+
+  Future<Set<String>> _connected() async =>
+      {for (final a in await widget.api.accounts(widget.network.id)) if (a.ok) a.id};
+
+  /// Wartet auf die Bestätigung. Beim Wechsel in die andere App kappt Android
+  /// oft die Verbindung, die Bridge macht trotzdem weiter. Dann zählt, ob das
+  /// Konto am Ende verbunden ist.
+  Future<LoginStep> _confirm(LoginStep step) async {
+    try {
+      return await widget.api.submit(widget.network.id, step);
+    } on ApiException catch (e) {
+      if (e.status != null && e.status! < 500) rethrow;
+      for (var i = 0; i < 60 && mounted; i++) {
+        await Future<void>.delayed(const Duration(seconds: 2));
+        try {
+          if ((await _connected()).difference(_known).isNotEmpty) return LoginStep(const {'type': 'complete'});
+        } on ApiException catch (_) {
+          // Noch ohne Netz, gleich wieder versuchen.
+        }
+      }
+      rethrow;
+    }
+  }
 
   Future<void> _run(Future<LoginStep> Function() action) async {
     setState(() {
@@ -75,11 +101,11 @@ class _ConnectPageState extends State<ConnectPage> {
       });
       // Codes werden angezeigt, während die Bridge auf die Bestätigung wartet.
       if (next.type == 'display_and_wait') {
-        unawaited(_run(() => widget.api.submit(widget.network.id, next)));
+        unawaited(_run(() => _confirm(next)));
       } else if (next.type == 'cookies' && Device.android) {
         unawaited(_run(() async {
           final values = await Device.instance.webLogin(next.params);
-          if (values == null) throw ApiException('Die Anmeldung wurde abgebrochen.');
+          if (values == null) throw ApiException(tr('Sign-in was cancelled.'));
           return widget.api.submit(widget.network.id, next, values);
         }));
       }
@@ -105,11 +131,11 @@ class _ConnectPageState extends State<ConnectPage> {
   }
 
   static String _label(LoginField f) => switch (f.type) {
-        'phone_number' => 'Telefonnummer',
-        'email' => 'E-Mail-Adresse',
-        'username' => 'Benutzername oder E-Mail',
-        'password' => 'Passwort',
-        '2fa_code' => 'Bestätigungscode',
+        'phone_number' => tr('Phone number'),
+        'email' => tr('Email address'),
+        'username' => tr('Username or email'),
+        'password' => tr('Password'),
+        '2fa_code' => tr('Verification code'),
         _ => f.name,
       };
 
@@ -118,7 +144,7 @@ class _ConnectPageState extends State<ConnectPage> {
             child: Container(
                 color: Colors.white,
                 padding: const EdgeInsets.all(16),
-                child: QrImageView(data: s.displayData, size: 260, semanticsLabel: 'QR-Code zum Verbinden'))),
+                child: QrImageView(data: s.displayData, size: 260, semanticsLabel: tr('QR code to connect')))),
         'code' || 'emoji' => Column(children: [
             SelectableText(s.displayData,
                 textAlign: TextAlign.center,
@@ -127,7 +153,7 @@ class _ConnectPageState extends State<ConnectPage> {
               TextButton.icon(
                   onPressed: () => Clipboard.setData(ClipboardData(text: s.displayData)),
                   icon: const Icon(Icons.copy_outlined),
-                  label: const Text('Code kopieren')),
+                  label: Text(tr('Copy code'))),
           ]),
         _ => const Center(child: CircularProgressIndicator()),
       };
@@ -138,7 +164,7 @@ class _ConnectPageState extends State<ConnectPage> {
       return [
         Semantics(liveRegion: true, child: Text(_error!, style: t.textTheme.bodyLarge)),
         const SizedBox(height: 24),
-        FilledButton(onPressed: _retry, child: const Text('Neu versuchen')),
+        FilledButton(onPressed: _retry, child: Text(tr('Try again'))),
       ];
     }
     if (s == null) return const [Center(child: CircularProgressIndicator())];
@@ -169,15 +195,15 @@ class _ConnectPageState extends State<ConnectPage> {
                   onSubmitted: (_) => _busy ? null : _submit(),
                   decoration: InputDecoration(
                       labelText: _label(f),
-                      helperText: f.type == 'phone_number' ? 'Mit Ländervorwahl, zum Beispiel +49' : null)),
+                      helperText: f.type == 'phone_number' ? tr('With country code, for example +49') : null)),
             const SizedBox(height: 16),
           ],
-          FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Bitte warten …' : 'Weiter')),
+          FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? tr('Please wait …') : tr('Next'))),
         ],
       'display_and_wait' => [
           Text(
               s.displayType == 'code'
-                  ? 'Öffne die Benachrichtigung von ${widget.network.name} und gib dort diesen Code ein.'
+                  ? tr('Open the notification from {0} and enter this code there.', [widget.network.name])
                   : s.displayType == 'qr'
                       ? widget.network.hint
                       : s.instructions,
@@ -185,14 +211,14 @@ class _ConnectPageState extends State<ConnectPage> {
           const SizedBox(height: 24),
           _display(s, t),
           const SizedBox(height: 24),
-          Text('Warte auf Bestätigung …', textAlign: TextAlign.center, style: t.textTheme.bodyMedium),
+          Text(tr('Waiting for confirmation …'), textAlign: TextAlign.center, style: t.textTheme.bodyMedium),
         ],
       'cookies' when Device.android => const [Center(child: CircularProgressIndicator())],
       'cookies' => [
-          Text('${widget.network.name} lässt sich nur in der Android-App verbinden. Danach erscheinen die Chats auch hier.',
+          Text(tr('{0} can only be connected in the Android app. After that, its chats appear here too.', [widget.network.name]),
               style: t.textTheme.bodyLarge)
         ],
-      _ => [Text('Diese Anmeldung wird in dieser Version noch nicht unterstützt.', style: t.textTheme.bodyLarge)],
+      _ => [Text(tr('This sign-in method isn\'t supported in this version yet.'), style: t.textTheme.bodyLarge)],
     };
   }
 

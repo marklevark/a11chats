@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import 'core/contacts.dart';
+import 'core/i18n.dart';
 
 /// Fehler mit einer Meldung, die direkt angezeigt werden kann.
 class ApiException implements Exception {
@@ -17,15 +18,15 @@ class ApiException implements Exception {
 /// Unverschlüsseltes HTTP ist nur für den eigenen Rechner erlaubt.
 Uri parseServer(String input) {
   var text = input.trim();
-  if (text.isEmpty) throw ApiException('Bitte die Serveradresse eingeben.');
+  if (text.isEmpty) throw ApiException(tr('Please enter the server address.'));
   if (!text.contains('://')) text = 'https://$text';
   final uri = Uri.tryParse(text);
   if (uri == null || uri.host.isEmpty || !uri.host.contains(RegExp(r'^[a-zA-Z0-9.-]+$'))) {
-    throw ApiException('Diese Serveradresse ist ungültig.');
+    throw ApiException(tr('This server address is not valid.'));
   }
   final local = uri.host == 'localhost' || uri.host == '127.0.0.1';
   if (uri.scheme != 'https' && !(uri.scheme == 'http' && local)) {
-    throw ApiException('Die Serveradresse muss mit https:// beginnen.');
+    throw ApiException(tr('The server address must start with https://.'));
   }
   return Uri(scheme: uri.scheme, host: uri.host, port: uri.hasPort ? uri.port : null);
 }
@@ -123,7 +124,7 @@ class Api {
   Future<String> createDm(String network, String identifier) async {
     final j = await _bridge('POST', network, ['create_dm', identifier], const {}, const Duration(minutes: 1));
     final room = j['dm_room_mxid'] as String? ?? '';
-    if (room.isEmpty) throw ApiException('Dazu wurde niemand gefunden.');
+    if (room.isEmpty) throw ApiException(tr('Nobody was found.'));
     return room;
   }
 
@@ -156,7 +157,7 @@ class Api {
     try {
       response = await http.Response.fromStream(await client.send(request).timeout(timeout));
     } catch (_) {
-      throw ApiException('Der Server ist nicht erreichbar. Bitte Adresse und Internetverbindung prüfen.');
+      throw ApiException(tr('The server can\'t be reached. Please check the address and your internet connection.'));
     }
     Map<String, dynamic> json = const {};
     try {
@@ -164,16 +165,16 @@ class Api {
       if (decoded is Map<String, dynamic>) json = decoded;
     } catch (_) {
       if (response.statusCode < 300 && response.body.isNotEmpty) {
-        throw ApiException('Unter dieser Adresse läuft kein a11chats-Server.');
+        throw ApiException(tr('There is no a11chats server at this address.'));
       }
     }
     if (response.statusCode < 300) return json;
     throw ApiException(
         switch (json['errcode']) {
-          'M_FORBIDDEN' => 'Benutzername oder Passwort ist falsch.',
-          'M_LIMIT_EXCEEDED' => 'Zu viele Versuche. Bitte kurz warten.',
-          'M_UNKNOWN_TOKEN' || 'M_MISSING_TOKEN' => 'Die Anmeldung ist abgelaufen. Bitte neu anmelden.',
-          _ => json['error'] as String? ?? 'Der Server meldet einen Fehler (${response.statusCode}).',
+          'M_FORBIDDEN' => tr('Wrong username or password.'),
+          'M_LIMIT_EXCEEDED' => tr('Too many attempts. Please wait a moment.'),
+          'M_UNKNOWN_TOKEN' || 'M_MISSING_TOKEN' => tr('Your session has expired. Please sign in again.'),
+          _ => json['error'] as String? ?? tr('The server reported an error ({0}).', [response.statusCode]),
         },
         response.statusCode);
   }

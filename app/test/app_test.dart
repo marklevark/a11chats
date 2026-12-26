@@ -2,7 +2,7 @@ import 'dart:convert';
 
 import 'package:a11chats/api.dart';
 import 'package:a11chats/connect_page.dart';
-import 'package:a11chats/networks_page.dart';
+import 'package:a11chats/core/networks.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -48,12 +48,12 @@ void main() {
         home: Builder(
             builder: (c) => TextButton(
                 onPressed: () async => result = await Navigator.of(c).push<bool>(MaterialPageRoute(
-                    builder: (_) => ConnectPage(api: Api(session, client), network: networks.first))),
+                    builder: (_) => ConnectPage(api: Api(session, client), network: networkStyles['whatsapp']!))),
                 child: const Text('los')))));
     await tester.tap(find.text('los'));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), '+491700000000');
-    await tester.tap(find.text('Weiter'));
+    await tester.tap(find.text('Next'));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 100));
     expect(find.text('ABCD-1234'), findsOneWidget);
@@ -61,5 +61,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(result, isTrue);
     expect(seen, isNot(contains(startsWith('login/cancel'))));
+  });
+
+  testWidgets('Verbinden klappt auch, wenn beim App-Wechsel die Verbindung abreißt', (tester) async {
+    var linked = false;
+    final client = MockClient((r) async {
+      final path = r.url.path.split('/v3/').last;
+      if (path == 'whoami') {
+        return http.Response(
+            jsonEncode({'logins': [if (linked) {'id': '1', 'state': {'state_event': 'CONNECTED'}}]}), 200);
+      }
+      if (path == 'login/flows') return http.Response('{"flows": [{"id": "phone"}]}', 200);
+      if (path.startsWith('login/start')) {
+        return http.Response(
+            jsonEncode({'login_id': 'L', 'step_id': 'c', 'type': 'display_and_wait',
+              'display_and_wait': {'type': 'code', 'data': 'ABCD-1234'}}), 200);
+      }
+      await Future<void>.delayed(const Duration(seconds: 1));
+      throw http.ClientException('Software caused connection abort');
+    });
+    bool? result;
+    await tester.pumpWidget(MaterialApp(
+        home: Builder(
+            builder: (c) => TextButton(
+                onPressed: () async => result = await Navigator.of(c).push<bool>(MaterialPageRoute(
+                    builder: (_) => ConnectPage(api: Api(session, client), network: networkStyles['whatsapp']!))),
+                child: const Text('los')))));
+    await tester.tap(find.text('los'));
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 6));
+    expect(find.text('ABCD-1234'), findsOneWidget);
+    linked = true;
+    await tester.pump(const Duration(seconds: 3));
+    await tester.pumpAndSettle();
+    expect(result, isTrue);
   });
 }

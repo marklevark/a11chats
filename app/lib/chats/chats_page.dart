@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
@@ -12,6 +13,7 @@ import 'avatar.dart';
 import 'chat_page.dart';
 import 'new_chat_page.dart';
 import 'search_view.dart';
+import '../core/i18n.dart';
 
 /// Auswahl und Reihenfolge der Chatliste, getrennt von der Anzeige.
 List<Room> filterRooms(Iterable<Room> rooms, {required String filter, String query = ''}) {
@@ -70,7 +72,7 @@ class _ChatsPageState extends State<ChatsPage> {
   String _filter = 'all';
   String? _selected;
   Event? _focus;
-  bool _wide = false;
+  bool _wide = false, _filters = true;
   late final StreamSubscription<String> _opened;
 
   Client get _client => widget.account.client;
@@ -139,7 +141,7 @@ class _ChatsPageState extends State<ChatsPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Das hat nicht geklappt. Bitte erneut versuchen.')));
+            .showSnackBar(SnackBar(content: Text(tr('That didn\'t work. Please try again.'))));
       }
     }
     if (mounted) setState(() {});
@@ -159,19 +161,19 @@ class _ChatsPageState extends State<ChatsPage> {
               });
           return SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
-            item(Icons.push_pin_outlined, r.isFavourite ? 'Nicht mehr anpinnen' : 'Anpinnen',
+            item(Icons.push_pin_outlined, r.isFavourite ? tr('Unpin') : tr('Pin'),
                 () => r.setFavourite(!r.isFavourite)),
             item(r.isUnread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined,
-                r.isUnread ? 'Als gelesen markieren' : 'Als ungelesen markieren', () => _toggleRead(r)),
+                r.isUnread ? tr('Mark as read') : tr('Mark as unread'), () => _toggleRead(r)),
             item(r.muted ? Icons.notifications_outlined : Icons.notifications_off_outlined,
-                r.muted ? 'Stummschaltung aufheben' : 'Stummschalten',
+                r.muted ? tr('Unmute') : tr('Mute'),
                 () => r.setPushRuleState(r.muted ? PushRuleState.notify : PushRuleState.dontNotify)),
             item(r.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
-                r.archived ? 'Aus dem Archiv holen' : 'Archivieren', () => r.setLowPriority(!r.archived)),
-            item(Icons.sell_outlined, 'Labels bearbeiten', () => _editLabels(r)),
-            if (r.isDirectChat) item(Icons.merge, 'Mit anderem Chat zusammenfassen', () => _merge(r)),
+                r.archived ? tr('Unarchive') : tr('Archive'), () => r.setLowPriority(!r.archived)),
+            item(Icons.sell_outlined, tr('Edit labels'), () => _editLabels(r)),
+            if (r.isDirectChat) item(Icons.merge, tr('Merge with another chat'), () => _merge(r)),
             if (widget.account.store.personOf(r.id).length > 1)
-              item(Icons.call_split, 'Zusammenfassung auflösen', () => widget.account.store.splitPerson(r.id)),
+              item(Icons.call_split, tr('Split merged chats'), () => widget.account.store.splitPerson(r.id)),
           ]));
         },
       );
@@ -191,7 +193,7 @@ class _ChatsPageState extends State<ChatsPage> {
         context: context,
         builder: (c) => StatefulBuilder(
             builder: (c, update) => AlertDialog(
-                  title: const Text('Labels'),
+                  title: Text(tr('Labels')),
                   content: SingleChildScrollView(
                       child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
                     Wrap(spacing: 8, children: [
@@ -201,11 +203,11 @@ class _ChatsPageState extends State<ChatsPage> {
                             selected: chosen.contains(l),
                             onSelected: (v) => update(() => v ? chosen.add(l) : chosen.remove(l))),
                     ]),
-                    TextField(controller: input, decoration: const InputDecoration(labelText: 'Neues Label')),
+                    TextField(controller: input, decoration: InputDecoration(labelText: tr('New label'))),
                   ])),
                   actions: [
-                    TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-                    TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Speichern')),
+                    TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                    TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Save'))),
                   ],
                 )));
     final added = input.text.trim();
@@ -231,7 +233,7 @@ class _ChatsPageState extends State<ChatsPage> {
           const VerticalDivider(width: 1),
           Expanded(
               child: room == null
-                  ? const Center(child: Text('Wähle links einen Chat aus.'))
+                  ? Center(child: Text(tr('Select a chat on the left.')))
                   : ChatPage(
                       key: ValueKey('${room.id}${_focus?.eventId}'),
                       rooms: _person(room),
@@ -253,47 +255,54 @@ class _ChatsPageState extends State<ChatsPage> {
     final nets = {for (final r in active) ?r.network}.toList();
     final labels = {for (final r in active) ...r.labels}.toList()..sort();
     final chips = <(String, String)>[
-      ('all', 'Alle'),
-      ('unread', 'Ungelesen'),
-      ('groups', 'Gruppen'),
+      ('all', tr('All')),
+      ('unread', tr('Unread')),
+      ('groups', tr('Groups')),
       for (final n in nets) ('net:${n.id}', n.name),
       for (final l in labels) ('label:$l', l),
-      if (archived > 0) ('archive', 'Archiv ($archived)'),
+      if (archived > 0) ('archive', tr('Archive ({0})', [archived])),
     ];
     return Scaffold(
-      appBar: AppBar(
-          title: Text('a11chats', style: TextStyle(fontWeight: FontWeight.w700, color: t.colorScheme.primary))),
       floatingActionButton: FloatingActionButton(
-          heroTag: null, tooltip: 'Neuer Chat', onPressed: _newChat, child: const Icon(Icons.add_comment_outlined)),
-      body: Column(children: [
+          heroTag: null, tooltip: tr('New chat'), onPressed: _newChat, child: const Icon(Icons.add_comment_outlined)),
+      // Der Startfokus liegt auf der Seite. Sonst bekäme ihn das Suchfeld, und im Browser
+      // würde ein Tipp darauf mit Bedienhilfen nichts mehr bewirken.
+      body: Focus(autofocus: true, child: SafeArea(bottom: false, child: Column(children: [
         Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: TextField(
                 controller: _search,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
-                    hintText: 'Chats und Nachrichten suchen',
+                    hintText: tr('Search chats and messages'),
                     isDense: true,
                     filled: true,
                     prefixIcon: const Icon(Icons.search),
                     suffixIcon: _search.text.isEmpty
                         ? null
                         : IconButton(
-                            tooltip: 'Suche leeren', icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
+                            tooltip: tr('Clear search'), icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
                     fillColor: t.colorScheme.surfaceContainerHigh,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
-        SizedBox(
-            height: 48,
-            child: ListView.separated(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                itemCount: chips.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (_, i) => ChoiceChip(
-                    showCheckmark: false,
-                    label: Text(chips[i].$2),
-                    selected: _filter == chips[i].$1,
-                    onSelected: (_) => setState(() => _filter = chips[i].$1)))),
+        // Beim Lesen nach unten stört die Filterzeile, beim Hochscrollen kommt sie zurück.
+        ClipRect(
+            child: AnimatedAlign(
+                alignment: Alignment.bottomCenter,
+                heightFactor: _filters || searching ? 1 : 0,
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOut,
+                child: SizedBox(
+                    height: 48,
+                    child: ListView.separated(
+                        scrollDirection: Axis.horizontal,
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        itemCount: chips.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (_, i) => ChoiceChip(
+                            showCheckmark: false,
+                            label: Text(chips[i].$2),
+                            selected: _filter == chips[i].$1,
+                            onSelected: (_) => setState(() => _filter = chips[i].$1)))))),
         if (widget.account.cryptoProblem != null)
           Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -309,10 +318,25 @@ class _ChatsPageState extends State<ChatsPage> {
                     onOpen: (e) => _open(_person(e.room), focus: e))
                 : shown.isEmpty
                 ? _empty(active.isEmpty)
-                : ListView.builder(
-                    padding: const EdgeInsets.only(bottom: 88), itemCount: shown.length, itemBuilder: (_, i) => _tile(shown[i], wide))),
-      ]),
+                : NotificationListener<UserScrollNotification>(
+                    onNotification: _scrolled,
+                    child: ListView.builder(
+                        padding: const EdgeInsets.only(bottom: 88),
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) => _tile(shown[i], wide)))),
+      ]))),
     );
+  }
+
+  bool _scrolled(UserScrollNotification n) {
+    final show = switch (n.direction) {
+      ScrollDirection.reverse => false,
+      ScrollDirection.forward => true,
+      ScrollDirection.idle => _filters,
+    };
+    // Kurze Listen füllen den Bildschirm nicht, dort bleibt alles stehen.
+    if (show != _filters && (show || n.metrics.maxScrollExtent > 120)) setState(() => _filters = show);
+    return false;
   }
 
   Widget _empty(bool none) => Center(
@@ -321,11 +345,11 @@ class _ChatsPageState extends State<ChatsPage> {
           child: none && _client.prevBatch == null
               ? const CircularProgressIndicator()
               : Column(mainAxisSize: MainAxisSize.min, children: [
-                  Text(none ? 'Noch keine Chats. Verbinde zuerst ein Netzwerk.' : 'Keine passenden Chats.',
+                  Text(none ? tr('No chats yet. Connect a network first.') : tr('No matching chats.'),
                       textAlign: TextAlign.center),
                   if (none) ...[
                     const SizedBox(height: 16),
-                    FilledButton(onPressed: widget.onOpenNetworks, child: const Text('Netzwerk verbinden')),
+                    FilledButton(onPressed: widget.onOpenNetworks, child: Text(tr('Connect a network'))),
                   ],
                 ])));
 
@@ -339,10 +363,10 @@ class _ChatsPageState extends State<ChatsPage> {
     final typing = person.any((x) => x.othersTyping);
     final own = last != null && last.senderId == _client.userID;
     final text = typing
-        ? 'schreibt …'
+        ? tr('typing …')
         : last == null
             ? ''
-            : '${own ? 'Du: ' : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
+            : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
     return Dismissible(
       key: ValueKey('${r.id}${r.archived}'),
       background: _swipe(Alignment.centerLeft, Icons.mark_chat_read_outlined, s.secondaryContainer),
@@ -372,8 +396,8 @@ class _ChatsPageState extends State<ChatsPage> {
               style: t.textTheme.bodySmall?.copyWith(color: unread ? s.primary : s.onSurfaceVariant)),
           const SizedBox(height: 4),
           Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-            if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: 'stumm'),
-            if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: 'angepinnt'),
+            if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted')),
+            if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),
             if (unread)
               Badge(
                   backgroundColor: s.primary,
@@ -412,14 +436,14 @@ class _PickRoomState extends State<_PickRoom> {
         if (r.isDirectChat && !widget.suggested.contains(r)) r,
     ].where((r) => r.id != widget.self.id && r.title.toLowerCase().contains(_query.toLowerCase())).toList();
     return AlertDialog(
-      title: Text('Mit ${widget.self.title} zusammenfassen'),
+      title: Text(tr('Merge with {0}', [widget.self.title])),
       content: SizedBox(
           width: 400,
           height: 420,
           child: Column(children: [
             TextField(
                 onChanged: (v) => setState(() => _query = v),
-                decoration: const InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: 'Chat suchen')),
+                decoration: InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: tr('Search chat'))),
             const SizedBox(height: 8),
             Expanded(
                 child: ListView(children: [
@@ -428,11 +452,11 @@ class _PickRoomState extends State<_PickRoom> {
                     contentPadding: EdgeInsets.zero,
                     leading: A11Avatar(client: widget.client, name: r.title, uri: r.avatar, network: r.network, size: 40),
                     title: Text(r.title),
-                    subtitle: Text(widget.suggested.contains(r) ? 'Gleiche Telefonnummer' : r.network?.name ?? ''),
+                    subtitle: Text(widget.suggested.contains(r) ? tr('Same phone number') : r.network?.name ?? ''),
                     onTap: () => Navigator.pop(context, r)),
             ])),
           ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen'))],
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel')))],
     );
   }
 }

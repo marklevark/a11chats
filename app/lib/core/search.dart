@@ -36,7 +36,7 @@ class MessageSearch extends ChangeNotifier {
             next = r.nextBatch;
           }
         } catch (e) {
-          Logs().w('Suche in einem Chat fehlgeschlagen', e);
+          Logs().w('Search in one chat failed', e);
         }
         done++;
         if (!_stopped) notifyListeners();

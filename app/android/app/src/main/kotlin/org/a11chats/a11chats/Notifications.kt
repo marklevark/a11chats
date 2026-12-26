@@ -23,9 +23,9 @@ object Notifications {
     private val open = mutableMapOf<String, MutableList<Line>>()
 
     private fun manager(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).also {
-        it.createNotificationChannel(NotificationChannel(MESSAGES, "Nachrichten", NotificationManager.IMPORTANCE_HIGH))
+        it.createNotificationChannel(NotificationChannel(MESSAGES, c.getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH))
         it.createNotificationChannel(
-            NotificationChannel(CONNECTION, "Verbindung im Hintergrund", NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
+            NotificationChannel(CONNECTION, c.getString(R.string.channel_connection), NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
     }
 
     fun allowed(c: Context) = manager(c).areNotificationsEnabled()
@@ -37,7 +37,7 @@ object Notifications {
     fun connection(c: Context): Notification {
         manager(c)
         return Notification.Builder(c, CONNECTION).setSmallIcon(R.drawable.ic_notification)
-            .setContentTitle("a11chats ist verbunden").setContentIntent(openIntent(c, null)).setOngoing(true).build()
+            .setContentTitle(c.getString(R.string.connected)).setContentIntent(openIntent(c, null)).setOngoing(true).build()
     }
 
     private fun action(c: Context, room: String, name: String, mutable: Boolean) = PendingIntent.getBroadcast(c, 0,
@@ -55,16 +55,16 @@ object Notifications {
 
     private fun post(c: Context, room: String, title: String, group: Boolean, lines: List<Line>) {
         val icon = Icon.createWithResource(c, R.drawable.ic_notification)
-        val style = Notification.MessagingStyle(Person.Builder().setName("Du").build()).setGroupConversation(group)
+        val style = Notification.MessagingStyle(Person.Builder().setName(c.getString(R.string.you)).build()).setGroupConversation(group)
         if (group) style.setConversationTitle(title)
         for (l in lines) style.addMessage(l.text, l.time, Person.Builder().setName(l.sender).build())
-        val reply = Notification.Action.Builder(icon, "Antworten", action(c, room, "reply", true))
-            .addRemoteInput(RemoteInput.Builder("text").setLabel("Nachricht").build())
+        val reply = Notification.Action.Builder(icon, c.getString(R.string.reply), action(c, room, "reply", true))
+            .addRemoteInput(RemoteInput.Builder("text").setLabel(c.getString(R.string.message)).build())
             .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build()
-        val read = Notification.Action.Builder(icon, "Gelesen", action(c, room, "read", false))
+        val read = Notification.Action.Builder(icon, c.getString(R.string.mark_read), action(c, room, "read", false))
             .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
         // Auf dem Sperrbildschirm steht nur, dass etwas da ist, wenn der Inhalt verborgen sein soll.
-        val public = Notification.Builder(c, MESSAGES).setSmallIcon(icon).setContentTitle("a11chats").setContentText("Neue Nachricht").build()
+        val public = Notification.Builder(c, MESSAGES).setSmallIcon(icon).setContentTitle("a11chats").setContentText(c.getString(R.string.new_message)).build()
         manager(c).notify(room, 2, Notification.Builder(c, MESSAGES).setSmallIcon(icon).setStyle(style)
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(openIntent(c, room)).setAutoCancel(true).setShowWhen(true).setWhen(lines.last().time)

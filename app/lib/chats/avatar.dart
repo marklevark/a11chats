@@ -55,11 +55,12 @@ class A11Avatar extends StatelessWidget {
                 right: -3,
                 bottom: -3,
                 child: Container(
-                    width: size * 0.4,
-                    height: size * 0.4,
+                    width: size * 0.42,
+                    height: size * 0.42,
+                    alignment: Alignment.center,
                     decoration: BoxDecoration(
-                        color: n.color, shape: BoxShape.circle, border: Border.all(color: s.surface, width: 2)),
-                    child: Icon(n.icon, size: size * 0.22, color: Colors.white))),
+                        color: Colors.white, shape: BoxShape.circle, border: Border.all(color: s.surface, width: 2)),
+                    child: NetworkLogo(n, size: size * 0.31))),
         ]),
       ),
     );

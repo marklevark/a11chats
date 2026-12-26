@@ -16,6 +16,7 @@ import '../core/networks.dart';
 import '../core/schedule.dart';
 import 'dialogs.dart';
 import 'stickers.dart';
+import '../core/i18n.dart';
 
 /// Eingabezeile: Text, Anhänge, Sticker, Sprachnachricht und Termin.
 class Composer extends StatefulWidget {
@@ -83,14 +84,14 @@ class _ComposerState extends State<Composer> {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _try(Future<void> Function() action, [String message = 'Senden fehlgeschlagen. Bitte erneut versuchen.']) async {
+  Future<void> _try(Future<void> Function() action, [String? message]) async {
     try {
       await action();
     } on ApiException catch (e) {
       _say(e.message);
     } catch (e, s) {
-      Logs().e(message, e, s);
-      _say(message);
+      Logs().e('Action failed', e, s);
+      _say(message ?? tr('Sending failed. Please try again.'));
     }
   }
 
@@ -106,21 +107,21 @@ class _ComposerState extends State<Composer> {
 
   Future<void> _plan() async {
     final text = widget.input.text.trim();
-    if (text.isEmpty) return _say('Schreibe zuerst die Nachricht, dann den Termin wählen.');
+    if (text.isEmpty) return _say(tr('Write the message first, then pick a time.'));
     final at = await pickMoment(context);
     if (at == null) return;
     await _try(() async {
       await _room.client.plan(_room, text, at);
       widget.input.clear();
-      _say('Geplant für ${futureDay(at)} um ${clock(at)} Uhr.');
-    }, 'Der Termin konnte nicht gespeichert werden.');
+      _say(tr('Scheduled for {0} at {1}.', [futureDay(at), clock(at)]));
+    }, tr('The scheduled time couldn\'t be saved.'));
   }
 
   Future<void> _files(FileType type) async {
     const limit = 95 * 1024 * 1024; // Grenze des Cloudflare-Tunnels, mit Reserve
     for (final f in await FilePicker.pickFiles(type: type)) {
       await _try(() async {
-        if ((await f.length() ?? 0) > limit) return _say('${f.name} ist zu groß. Höchstens 95 MB pro Datei.');
+        if ((await f.length() ?? 0) > limit) return _say(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
         await _room.sendFileEvent(MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name),
             inReplyTo: widget.reply);
         widget.onDone();
@@ -169,10 +170,10 @@ class _ComposerState extends State<Composer> {
             child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                 child: Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 8, children: [
-                  item(Icons.photo_library_outlined, 'Galerie', const Color(0xFF7A4FA3), () => _files(FileType.media)),
-                  item(Icons.description_outlined, 'Datei', const Color(0xFF2F5BA8), () => _files(FileType.any)),
-                  if (_room.can('poll')) item(Icons.poll_outlined, 'Umfrage', const Color(0xFF96690A), _poll),
-                  item(Icons.schedule_send_outlined, 'Später', s.primary, _plan),
+                  item(Icons.photo_library_outlined, tr('Gallery'), const Color(0xFF7A4FA3), () => _files(FileType.media)),
+                  item(Icons.description_outlined, tr('File'), const Color(0xFF2F5BA8), () => _files(FileType.any)),
+                  if (_room.can('poll')) item(Icons.poll_outlined, tr('Poll'), const Color(0xFF96690A), _poll),
+                  item(Icons.schedule_send_outlined, tr('Later'), s.primary, _plan),
                 ])));
       });
 
@@ -180,7 +181,7 @@ class _ComposerState extends State<Composer> {
         final r = AudioRecorder();
         if (!await r.hasPermission()) {
           await r.dispose();
-          return _say('Bitte den Zugriff auf das Mikrofon erlauben.');
+          return _say(tr('Please allow access to the microphone.'));
         }
         final opus = await r.isEncoderSupported(AudioEncoder.opus);
         _mime = opus ? (kIsWeb ? 'audio/webm' : 'audio/ogg') : (kIsWeb ? 'audio/wav' : 'audio/mp4');
@@ -193,7 +194,7 @@ class _ComposerState extends State<Composer> {
           _since = DateTime.now();
           _tick = Timer.periodic(const Duration(milliseconds: 500), (_) => setState(() {}));
         });
-      }, 'Die Aufnahme konnte nicht starten.');
+      }, tr('The recording couldn\'t start.'));
 
   Future<void> _endVoice({required bool send}) async {
     final r = _recorder, since = _since;
@@ -205,7 +206,7 @@ class _ComposerState extends State<Composer> {
       try {
         if (!send || length < 700) return await r.cancel();
         final path = await r.stop();
-        if (path == null) throw StateError('keine Aufnahme');
+        if (path == null) throw StateError('no recording');
         final bytes = kIsWeb ? await http.readBytes(Uri.parse(path)) : await takeFile(path);
         final ext = _mime.split('/').last.replaceFirst('mp4', 'm4a');
         await _room.sendFileEvent(
@@ -227,9 +228,9 @@ class _ComposerState extends State<Composer> {
     final t = Theme.of(context);
     final s = t.colorScheme;
     if (!_room.canSendDefaultMessages) {
-      return const SafeArea(
+      return SafeArea(
           top: false,
-          child: Padding(padding: EdgeInsets.all(16), child: Text('Hier kannst du nicht schreiben.', textAlign: TextAlign.center)));
+          child: Padding(padding: EdgeInsets.all(16), child: Text(tr('You can\'t write here.'), textAlign: TextAlign.center)));
     }
     final quote = widget.edit ?? widget.reply;
     final hasText = widget.input.text.trim().isNotEmpty;
@@ -272,7 +273,7 @@ class _ComposerState extends State<Composer> {
                               const SizedBox(width: 10),
                               Expanded(child: Text(preview(quote), maxLines: 1, overflow: TextOverflow.ellipsis)),
                               IconButton(
-                                  tooltip: 'Abbrechen',
+                                  tooltip: tr('Cancel'),
                                   icon: const Icon(Icons.close),
                                   onPressed: () {
                                     if (widget.edit != null) widget.input.clear();
@@ -284,7 +285,7 @@ class _ComposerState extends State<Composer> {
                             height: 52,
                             child: Row(children: [
                               IconButton(
-                                  tooltip: 'Aufnahme verwerfen',
+                                  tooltip: tr('Discard recording'),
                                   color: s.error,
                                   onPressed: () => _endVoice(send: false),
                                   icon: const Icon(Icons.delete_outline)),
@@ -292,13 +293,13 @@ class _ComposerState extends State<Composer> {
                               const SizedBox(width: 8),
                               Text(duration(DateTime.now().difference(_since!)), style: t.textTheme.titleMedium),
                               const SizedBox(width: 12),
-                              const Expanded(child: Text('Aufnahme läuft')),
+                              Expanded(child: Text(tr('Recording'))),
                             ]))
                       else
                         Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
                           if (_room.canSendType('m.sticker') || _room.canSendType('m.image'))
                             _side(IconButton(
-                                tooltip: 'Sticker und GIFs',
+                                tooltip: tr('Stickers and GIFs'),
                                 color: s.onSurfaceVariant,
                                 onPressed: _sticker,
                                 icon: const Icon(Icons.sticky_note_2_outlined))),
@@ -311,12 +312,12 @@ class _ComposerState extends State<Composer> {
                                       minLines: 1,
                                       maxLines: 6,
                                       textCapitalization: TextCapitalization.sentences,
-                                      decoration: const InputDecoration(
-                                          hintText: 'Nachricht',
+                                      decoration: InputDecoration(
+                                          hintText: tr('Message'),
                                           border: InputBorder.none,
                                           contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14))))),
                           _side(IconButton(
-                              tooltip: 'Datei anhängen',
+                              tooltip: tr('Attach a file'),
                               color: s.onSurfaceVariant,
                               onPressed: _attach,
                               icon: const Icon(Icons.attach_file))),
@@ -327,7 +328,7 @@ class _ComposerState extends State<Composer> {
                 dimension: 52,
                 child: hasText || recording || !voice
                     ? IconButton.filled(
-                        tooltip: hasText ? 'Senden, lange drücken für später' : 'Senden',
+                        tooltip: hasText ? tr('Send, long press to schedule') : tr('Send'),
                         onLongPress: hasText && widget.edit == null ? _plan : null,
                         onPressed: recording
                             ? () => _endVoice(send: true)
@@ -336,7 +337,7 @@ class _ComposerState extends State<Composer> {
                                 : null,
                         icon: Icon(widget.edit != null ? Icons.check : Icons.send_rounded))
                     : IconButton.filled(
-                        tooltip: 'Sprachnachricht aufnehmen', onPressed: _startVoice, icon: const Icon(Icons.mic))),
+                        tooltip: tr('Record a voice message'), onPressed: _startVoice, icon: const Icon(Icons.mic))),
           ]),
         ]),
       ),

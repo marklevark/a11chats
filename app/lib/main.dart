@@ -7,10 +7,11 @@ import 'api.dart';
 import 'core/account.dart';
 import 'home.dart';
 import 'theme.dart';
+import 'core/i18n.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await initializeDateFormatting('de');
+  await initializeDateFormatting();
   final prefs = await SharedPreferences.getInstance();
   final account = await AccountService.create(prefs);
   runApp(A11App(theme: ThemeSettings(prefs, account.client), account: account));
@@ -27,8 +28,8 @@ class A11App extends StatelessWidget {
         builder: (context, _) => MaterialApp(
           title: 'a11chats',
           debugShowCheckedModeBanner: false,
-          locale: const Locale('de'),
-          supportedLocales: const [Locale('de')],
+          locale: Locale(language),
+          supportedLocales: [for (final l in languages.keys) Locale(l)],
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           theme: theme.theme(Brightness.light),
           darkTheme: theme.theme(Brightness.dark),
@@ -98,7 +99,7 @@ class _LoginPageState extends State<LoginPage> {
                   Text('a11chats',
                       style: t.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w700, color: t.colorScheme.primary)),
                   const SizedBox(height: 4),
-                  Text('Alle Chats an einem Ort, auf deinem Server.', style: t.textTheme.bodyLarge),
+                  Text(tr('All your chats in one place, on your own server.'), style: t.textTheme.bodyLarge),
                   const SizedBox(height: 32),
                   if (!kIsWeb) ...[
                     TextField(
@@ -106,7 +107,7 @@ class _LoginPageState extends State<LoginPage> {
                         keyboardType: TextInputType.url,
                         autocorrect: false,
                         textInputAction: TextInputAction.next,
-                        decoration: const InputDecoration(labelText: 'Serveradresse', hintText: 'chat.example.org')),
+                        decoration: InputDecoration(labelText: tr('Server address'), hintText: 'chat.example.org')),
                     const SizedBox(height: 16),
                   ],
                   TextField(
@@ -114,7 +115,7 @@ class _LoginPageState extends State<LoginPage> {
                       autocorrect: false,
                       autofillHints: const [AutofillHints.username],
                       textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(labelText: 'Benutzername')),
+                      decoration: InputDecoration(labelText: tr('Username'))),
                   const SizedBox(height: 16),
                   TextField(
                       controller: _password,
@@ -122,9 +123,9 @@ class _LoginPageState extends State<LoginPage> {
                       autofillHints: const [AutofillHints.password],
                       onSubmitted: (_) => _submit(),
                       decoration: InputDecoration(
-                          labelText: 'Passwort',
+                          labelText: tr('Password'),
                           suffixIcon: IconButton(
-                              tooltip: _show ? 'Passwort verbergen' : 'Passwort anzeigen',
+                              tooltip: _show ? tr('Hide password') : tr('Show password'),
                               icon: Icon(_show ? Icons.visibility_off_outlined : Icons.visibility_outlined),
                               onPressed: () => setState(() => _show = !_show)))),
                   if (_error != null) ...[
@@ -132,7 +133,7 @@ class _LoginPageState extends State<LoginPage> {
                     Semantics(liveRegion: true, child: Text(_error!, style: TextStyle(color: t.colorScheme.error))),
                   ],
                   const SizedBox(height: 24),
-                  FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? 'Anmeldung läuft …' : 'Anmelden')),
+                  FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? tr('Signing in …') : tr('Sign in'))),
                 ]),
               ),
             ),

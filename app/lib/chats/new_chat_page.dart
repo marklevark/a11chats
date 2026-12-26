@@ -8,6 +8,7 @@ import '../core/account.dart';
 import '../core/contacts.dart';
 import '../core/networks.dart';
 import 'avatar.dart';
+import '../core/i18n.dart';
 
 /// Neuer Chat oder neue Gruppe: Kontakt wählen, Nummer oder Namen eingeben.
 class NewChatPage extends StatefulWidget {
@@ -76,7 +77,7 @@ class _NewChatPageState extends State<NewChatPage> {
       list = await widget.account.contacts.of(network, refresh: true);
     } on ApiException catch (e) {
       // Ohne Kontaktliste bleibt die Eingabe von Nummer oder Name.
-      Logs().w('Keine Kontaktliste', e);
+      Logs().w('No contact list', e);
       if (caps.isEmpty) error = e.message;
     }
     if (!mounted || _network != network) return;
@@ -115,7 +116,7 @@ class _NewChatPageState extends State<NewChatPage> {
       final room = await action();
       if (mounted) Navigator.pop(context, room);
     } on ApiException catch (e) {
-      if (mounted) setState(() => _error = e.status == 404 ? 'Dazu wurde niemand gefunden.' : e.message);
+      if (mounted) setState(() => _error = e.status == 404 ? tr('Nobody was found.') : e.message);
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -132,11 +133,11 @@ class _NewChatPageState extends State<NewChatPage> {
     final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-              title: const Text('Name der Gruppe'),
+              title: Text(tr('Group name')),
               content: TextField(controller: name, autofocus: true),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-                TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Erstellen')),
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Create'))),
               ],
             ));
     final text = name.text.trim();
@@ -156,18 +157,18 @@ class _NewChatPageState extends State<NewChatPage> {
     }.values.toList();
     final identifier = phone ?? (q.length > 2 && !_canSearch && !q.contains(' ') ? q : null);
     return Scaffold(
-      appBar: AppBar(title: Text(group == null ? 'Neuer Chat' : 'Neue Gruppe (${group.length})')),
+      appBar: AppBar(title: Text(group == null ? tr('New chat') : tr('New group ({0})', [group.length]))),
       floatingActionButton: group != null && group.isNotEmpty
           ? FloatingActionButton.extended(
-              onPressed: _createGroup, label: const Text('Weiter'), icon: const Icon(Icons.arrow_forward))
+              onPressed: _createGroup, label: Text(tr('Next')), icon: const Icon(Icons.arrow_forward))
           : null,
       body: _connected == null
           ? const Center(child: CircularProgressIndicator())
           : _connected!.isEmpty
-              ? const Center(
+              ? Center(
                   child: Padding(
                       padding: EdgeInsets.all(32),
-                      child: Text('Verbinde zuerst unter „Netzwerke“ dein erstes Netzwerk.', textAlign: TextAlign.center)))
+                      child: Text(tr('First connect a network under “Networks”.'), textAlign: TextAlign.center)))
               : Column(children: [
                   SizedBox(
                       height: 52,
@@ -189,11 +190,11 @@ class _NewChatPageState extends State<NewChatPage> {
                       child: TextField(
                           controller: _query,
                           onChanged: _typed,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                               isDense: true,
                               prefixIcon: Icon(Icons.search),
-                              labelText: 'Name oder Nummer',
-                              helperText: 'Nummern mit Vorwahl, zum Beispiel +49'))),
+                              labelText: tr('Name or number'),
+                              helperText: tr('Numbers with country code, for example +49')))),
                   if (_busy) const LinearProgressIndicator(),
                   if (_error != null)
                     Padding(
@@ -206,12 +207,12 @@ class _NewChatPageState extends State<NewChatPage> {
                               if (_canGroup && group == null)
                                 ListTile(
                                     leading: const CircleAvatar(child: Icon(Icons.group_add_outlined)),
-                                    title: const Text('Neue Gruppe'),
+                                    title: Text(tr('New group')),
                                     onTap: () => setState(() => _group = [])),
                               if (identifier != null && group == null && !list.any((c) => c.phone == identifier))
                                 ListTile(
                                     leading: const CircleAvatar(child: Icon(Icons.person_add_alt)),
-                                    title: Text('Chat mit $identifier'),
+                                    title: Text(tr('Chat with {0}', [identifier])),
                                     onTap: () => _open(() => _api.createDm(_network!, identifier))),
                               for (final c in list)
                                 ListTile(
@@ -224,9 +225,9 @@ class _NewChatPageState extends State<NewChatPage> {
                                         : Checkbox(value: group.any((x) => x.id == c.id), onChanged: (_) => _tap(c)),
                                     onTap: () => _tap(c)),
                               if (list.isEmpty && identifier == null)
-                                const Padding(
+                                Padding(
                                     padding: EdgeInsets.all(16),
-                                    child: Text('Kein Kontakt gefunden. Du kannst auch eine Nummer eingeben.')),
+                                    child: Text(tr('No contact found. You can also enter a number.'))),
                             ])),
                 ]),
     );

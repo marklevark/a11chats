@@ -1,32 +1,9 @@
-import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'connect_page.dart';
-
-class Network {
-  const Network(this.id, this.name, this.icon, this.color, this.appFlows, this.webFlows, this.hint);
-  final String id, name, hint;
-  final IconData icon;
-  final Color color;
-
-  /// Anmeldewege in bevorzugter Reihenfolge.
-  final List<String> appFlows, webFlows;
-  List<String> get preferred => kIsWeb ? webFlows : appFlows;
-}
-
-const networks = [
-  Network('whatsapp', 'WhatsApp', Icons.phone_in_talk_outlined, Color(0xFF3F7D5B), ['phone', 'qr'], ['qr', 'phone'],
-      kIsWeb ? 'In WhatsApp unter „Verknüpfte Geräte“ den QR-Code scannen.' : 'Mit deiner Telefonnummer verbinden.'),
-  Network('signal', 'Signal', Icons.lock_outline, Color(0xFF4A64B0), ['qr'], ['qr'],
-      kIsWeb ? 'In Signal unter „Gekoppelte Geräte“ den QR-Code scannen.' : 'Am einfachsten in der Web-App am PC verbinden.'),
-  Network('gmessages', 'SMS und RCS', Icons.sms_outlined, Color(0xFF8A6A1F), ['google', 'qr'], ['qr', 'google'],
-      kIsWeb ? 'Bitte in der Android-App verbinden.' : 'Mit deinem Google-Konto, wie in Google Messages.'),
-  Network('instagram', 'Instagram', Icons.photo_camera_outlined, Color(0xFF9B4468), ['instagram-password', 'android'],
-      ['instagram-password', 'android'], 'Mit Benutzername und Passwort.'),
-  Network('linkedin', 'LinkedIn', Icons.work_outline, Color(0xFF3B6E84), ['password'], ['password'],
-      'Mit E-Mail und Passwort.'),
-];
+import 'core/i18n.dart';
+import 'core/networks.dart';
 
 class NetworksPage extends StatefulWidget {
   const NetworksPage({super.key, required this.api, required this.onLogout});
@@ -46,7 +23,7 @@ class _NetworksPageState extends State<NetworksPage> {
     _load();
   }
 
-  Future<void> _load() => Future.wait(networks.map((n) async {
+  Future<void> _load() => Future.wait(networkStyles.values.map((n) async {
         try {
           final a = await widget.api.accounts(n.id);
           if (!mounted) return;
@@ -61,24 +38,25 @@ class _NetworksPageState extends State<NetworksPage> {
         }
       }));
 
-  Future<void> _connect(Network n) async {
+  Future<void> _connect(NetworkStyle n) async {
     final done = await Navigator.of(context)
         .push<bool>(MaterialPageRoute(builder: (_) => ConnectPage(api: widget.api, network: n)));
     if (done == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${n.name} ist verbunden.')));
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('{0} is connected.', [n.name]))));
     }
     await _load();
   }
 
-  Future<void> _disconnect(Network n, Account a) async {
+  Future<void> _disconnect(NetworkStyle n, Account a) async {
     final yes = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-              title: Text('${n.name} trennen?'),
-              content: const Text('Neue Nachrichten kommen dann nicht mehr in a11chats an.'),
+              title: Text(tr('Disconnect {0}?', [n.name])),
+              content: Text(tr(
+                  'New messages will no longer arrive in a11chats. Chats from this network are removed here. They stay on your phone.')),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-                TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Trennen')),
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Disconnect'))),
               ],
             ));
     if (yes != true) return;
@@ -90,19 +68,19 @@ class _NetworksPageState extends State<NetworksPage> {
     await _load();
   }
 
-  Widget _tile(Network n) {
+  Widget _tile(NetworkStyle n) {
     final t = Theme.of(context);
     final accounts = _accounts[n.id];
     final account = accounts?.firstOrNull;
     final error = _errors[n.id];
     final status = error ??
         (accounts == null
-            ? 'Wird geprüft …'
+            ? tr('Checking …')
             : account == null
                 ? n.hint
                 : account.ok
-                    ? 'Verbunden${account.name.isEmpty ? '' : ' als ${account.name}'}'
-                    : 'Verbindung unterbrochen. Bitte neu verbinden.');
+                    ? (account.name.isEmpty ? tr('Connected') : tr('Connected as {0}', [account.name]))
+                    : tr('Connection lost. Please connect again.'));
     final bad = error != null || (account != null && !account.ok);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -110,8 +88,12 @@ class _NetworksPageState extends State<NetworksPage> {
         Container(
             width: 44,
             height: 44,
-            decoration: BoxDecoration(color: n.color, borderRadius: BorderRadius.circular(12)),
-            child: Icon(n.icon, color: Colors.white)),
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+                color: Colors.white,
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: t.colorScheme.outlineVariant)),
+            child: NetworkLogo(n, size: 26)),
         const SizedBox(width: 16),
         Expanded(
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -121,25 +103,25 @@ class _NetworksPageState extends State<NetworksPage> {
         ])),
         const SizedBox(width: 12),
         if (accounts != null && (account == null || !account.ok))
-          FilledButton.tonal(onPressed: () => _connect(n), child: const Text('Verbinden'))
+          FilledButton.tonal(onPressed: () => _connect(n), child: Text(tr('Connect')))
         else if (account != null)
-          TextButton(onPressed: () => _disconnect(n, account), child: const Text('Trennen'))
+          TextButton(onPressed: () => _disconnect(n, account), child: Text(tr('Disconnect')))
         else if (error != null)
-          IconButton(tooltip: 'Erneut versuchen', onPressed: _load, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: tr('Retry'), onPressed: _load, icon: const Icon(Icons.refresh)),
       ]),
     );
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Netzwerke')),
+        appBar: AppBar(title: Text(tr('Networks'))),
         body: RefreshIndicator(
           onRefresh: _load,
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
-              child: ListView(children: [for (final n in networks) _tile(n)]),
+              child: ListView(children: [for (final n in networkStyles.values) _tile(n)]),
             ),
           ),
         ),

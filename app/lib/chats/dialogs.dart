@@ -1,21 +1,24 @@
 import 'package:material_ui/material_ui.dart';
+import '../core/i18n.dart';
 
 /// Fragt Tag und Uhrzeit ab. Termine in der Vergangenheit werden abgelehnt.
 Future<DateTime?> pickMoment(BuildContext context) async {
   final now = DateTime.now();
+  // Vorschlag in einer Stunde, spätabends ist das schon morgen.
+  final later = now.add(const Duration(hours: 1));
   final day = await showDatePicker(
       context: context,
-      initialDate: now,
+      initialDate: later,
       firstDate: now,
       lastDate: now.add(const Duration(days: 360)),
-      helpText: 'Wann soll die Nachricht hinausgehen?');
+      helpText: tr('When should the message be sent?'));
   if (day == null || !context.mounted) return null;
   final time = await showTimePicker(
-      context: context, initialTime: TimeOfDay.fromDateTime(now.add(const Duration(hours: 1))), helpText: 'Uhrzeit');
+      context: context, initialTime: TimeOfDay.fromDateTime(later), helpText: tr('Time'));
   if (time == null || !context.mounted) return null;
   final at = DateTime(day.year, day.month, day.day, time.hour, time.minute);
   if (at.isAfter(DateTime.now())) return at;
-  ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Dieser Zeitpunkt ist schon vorbei.')));
+  ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('This time has already passed.'))));
   return null;
 }
 
@@ -44,7 +47,7 @@ class _PollDialogState extends State<PollDialog> {
     final answers = {for (final a in _answers) if (a.text.trim().isNotEmpty) a.text.trim()}.toList();
     final ok = _question.text.trim().isNotEmpty && answers.length > 1;
     return AlertDialog(
-      title: const Text('Umfrage erstellen'),
+      title: Text(tr('Create a poll')),
       scrollable: true,
       content: SizedBox(
           width: 400,
@@ -53,7 +56,7 @@ class _PollDialogState extends State<PollDialog> {
                 controller: _question,
                 autofocus: true,
                 onChanged: (_) => setState(() {}),
-                decoration: const InputDecoration(labelText: 'Frage')),
+                decoration: InputDecoration(labelText: tr('Question'))),
             for (final (i, a) in _answers.indexed)
               TextField(
                   controller: a,
@@ -62,20 +65,20 @@ class _PollDialogState extends State<PollDialog> {
                           _answers.add(TextEditingController());
                         }
                       }),
-                  decoration: InputDecoration(labelText: 'Antwort ${i + 1}')),
+                  decoration: InputDecoration(labelText: tr('Answer {0}', [i + 1]))),
             SwitchListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('Mehrere Antworten erlauben'),
+                title: Text(tr('Allow multiple answers')),
                 value: _multiple,
                 onChanged: (v) => setState(() => _multiple = v)),
           ])),
       actions: [
-        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Abbrechen')),
+        TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
         TextButton(
             onPressed: ok
                 ? () => Navigator.pop(context, (question: _question.text.trim(), answers: answers, multiple: _multiple))
                 : null,
-            child: const Text('Senden')),
+            child: Text(tr('Send'))),
       ],
     );
   }
@@ -88,5 +91,5 @@ Future<void> showText(BuildContext context, String title, String text) => showDi
           title: Text(title),
           scrollable: true,
           content: SelectableText(text),
-          actions: [TextButton(onPressed: () => Navigator.pop(c), child: const Text('Schließen'))],
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('Close')))],
         ));

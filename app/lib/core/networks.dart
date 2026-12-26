@@ -1,34 +1,99 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path_parsing/path_parsing.dart';
 
-/// Netzwerke mit eigenen Farben und Symbolen, keine Markenzeichen der Anbieter.
+import 'i18n.dart';
+import 'logos.dart';
+
+/// Alles, was die App über ein Netzwerk wissen muss.
 class NetworkStyle {
-  const NetworkStyle(this.id, this.name, this.icon, this.color);
-  final String id, name;
-  final IconData icon;
+  const NetworkStyle(this.id, this.name, this.color, this.appFlows, this.webFlows, this._appHint, [String? webHint])
+      : _webHint = webHint ?? _appHint;
+  final String id, name, _appHint, _webHint;
   final Color color;
+
+  /// Anmeldewege in bevorzugter Reihenfolge.
+  final List<String> appFlows, webFlows;
+  List<String> get preferred => kIsWeb ? webFlows : appFlows;
+  String get hint => tr(kIsWeb ? _webHint : _appHint);
 }
 
 const networkStyles = <String, NetworkStyle>{
-  'whatsapp': NetworkStyle('whatsapp', 'WhatsApp', Icons.phone_in_talk_outlined, Color(0xFF3F7D5B)),
-  'signal': NetworkStyle('signal', 'Signal', Icons.lock_outline, Color(0xFF4A64B0)),
-  'gmessages': NetworkStyle('gmessages', 'SMS und RCS', Icons.sms_outlined, Color(0xFF8A6A1F)),
-  'instagram': NetworkStyle('instagram', 'Instagram', Icons.photo_camera_outlined, Color(0xFF9B4468)),
-  'linkedin': NetworkStyle('linkedin', 'LinkedIn', Icons.work_outline, Color(0xFF3B6E84)),
+  'whatsapp': NetworkStyle('whatsapp', 'WhatsApp', Color(0xFF25D366), ['phone', 'qr'], ['qr', 'phone'],
+      'Connect with your phone number.', 'Scan the QR code in WhatsApp under “Linked devices”.'),
+  'signal': NetworkStyle('signal', 'Signal', Color(0xFF3B45FD), ['qr'], ['qr'],
+      'Easiest to connect in the web app on a computer.', 'Scan the QR code in Signal under “Linked devices”.'),
+  'gmessages': NetworkStyle('gmessages', 'Google Messages', Color(0xFF1A73E8), ['google', 'qr'], ['qr', 'google'],
+      'With your Google account, as in Google Messages.', 'Please connect in the Android app.'),
+  'instagram': NetworkStyle('instagram', 'Instagram', Color(0xFFD62976), ['instagram-password', 'android'],
+      ['instagram-password', 'android'], 'With username and password.'),
+  'linkedin': NetworkStyle(
+      'linkedin', 'LinkedIn', Color(0xFF0A66C2), ['password'], ['password'], 'With email and password.'),
 };
+
+/// Logo eines Netzwerks in seinen Farben.
+class NetworkLogo extends StatelessWidget {
+  const NetworkLogo(this.network, {super.key, required this.size});
+  final NetworkStyle network;
+  final double size;
+  @override
+  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _LogoPainter(network));
+}
+
+final _logos = <String, Path>{};
+
+class _LogoPainter extends CustomPainter {
+  const _LogoPainter(this.network);
+  final NetworkStyle network;
+  static const _gradient = LinearGradient(
+      begin: Alignment.bottomLeft,
+      end: Alignment.topRight,
+      colors: [Color(0xFFFEDA75), Color(0xFFFA7E1E), Color(0xFFD62976), Color(0xFF962FBF), Color(0xFF4F5BD5)]);
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = _logos.putIfAbsent(network.id, () {
+      final p = _PathBuilder();
+      writeSvgPathDataToPath(logoPaths[network.id], p);
+      return p.path;
+    });
+    // Die Vorlagen sind 24 Einheiten breit.
+    canvas.scale(size.width / 24);
+    final paint = Paint()..color = network.color;
+    if (network.id == 'instagram') paint.shader = _gradient.createShader(const Rect.fromLTWH(0, 0, 24, 24));
+    canvas.drawPath(path, paint);
+  }
+
+  @override
+  bool shouldRepaint(_LogoPainter old) => old.network.id != network.id;
+}
+
+class _PathBuilder extends PathProxy {
+  final path = Path();
+  @override
+  void close() => path.close();
+  @override
+  void cubicTo(double x1, double y1, double x2, double y2, double x3, double y3) =>
+      path.cubicTo(x1, y1, x2, y2, x3, y3);
+  @override
+  void lineTo(double x, double y) => path.lineTo(x, y);
+  @override
+  void moveTo(double x, double y) => path.moveTo(x, y);
+}
 
 const labelPrefix = 'u.';
 
-class _German extends MatrixDefaultLocalizations {
-  const _German();
+class _Names extends MatrixDefaultLocalizations {
+  const _Names();
   @override
-  String get emptyChat => 'Leerer Chat';
+  String get emptyChat => tr('Empty chat');
   @override
-  String groupWith(String displayname) => 'Gruppe mit $displayname';
+  String groupWith(String displayname) => tr('Group with {0}', [displayname]);
 }
 
 extension A11Room on Room {
-  String get title => getLocalizedDisplayname(const _German());
+  String get title => getLocalizedDisplayname(const _Names());
 
   /// Netzwerk des Chats laut Bridge, sonst null.
   NetworkStyle? get network {

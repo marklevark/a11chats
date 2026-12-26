@@ -5,6 +5,7 @@ import 'core/account.dart';
 import 'networks_page.dart';
 import 'settings_page.dart';
 import 'theme.dart';
+import 'core/i18n.dart';
 
 class Home extends StatefulWidget {
   const Home({super.key, required this.account, required this.theme});
@@ -20,10 +21,10 @@ class _HomeState extends State<Home> {
 
   @override
   Widget build(BuildContext context) {
-    const items = [
-      (Icons.forum_outlined, Icons.forum, 'Chats'),
-      (Icons.hub_outlined, Icons.hub, 'Netzwerke'),
-      (Icons.tune_outlined, Icons.tune, 'Einstellungen'),
+    final items = [
+      (Icons.forum_outlined, Icons.forum, tr('Chats')),
+      (Icons.hub_outlined, Icons.hub, tr('Networks')),
+      (Icons.tune_outlined, Icons.tune, tr('Settings')),
     ];
     final pages = IndexedStack(index: _tab, children: [
       ChatsPage(account: widget.account, theme: widget.theme, onOpenNetworks: () => setState(() => _tab = 1)),

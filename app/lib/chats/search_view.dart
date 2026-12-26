@@ -7,6 +7,7 @@ import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/search.dart';
 import 'avatar.dart';
+import '../core/i18n.dart';
 
 /// Trefferliste: erst passende Chats, darunter passende Nachrichten.
 class SearchView extends StatefulWidget {
@@ -60,8 +61,8 @@ class _SearchViewState extends State<SearchView> {
     return ListenableBuilder(
       listenable: _search,
       builder: (context, _) => ListView(padding: const EdgeInsets.only(bottom: 88), children: [
-        if (widget.chats.isNotEmpty) ...[head('Chats'), ...widget.chats],
-        head('Nachrichten'),
+        if (widget.chats.isNotEmpty) ...[head(tr('Chats')), ...widget.chats],
+        head(tr('Messages')),
         for (final e in _search.hits.take(300))
           ListTile(
               leading: A11Avatar(
@@ -76,10 +77,10 @@ class _SearchViewState extends State<SearchView> {
               child: Row(children: [
                 const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
                 const SizedBox(width: 12),
-                Text('${_search.done} von ${widget.rooms.length} Chats durchsucht'),
+                Text(tr('{0} of {1} chats searched', [_search.done, widget.rooms.length])),
               ]))
         else if (_search.hits.isEmpty)
-          const Padding(padding: EdgeInsets.all(16), child: Text('Keine Nachricht enthält diesen Text.')),
+          Padding(padding: EdgeInsets.all(16), child: Text(tr('No message contains this text.'))),
       ]),
     );
   }

@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/account.dart';
 import 'media.dart';
+import '../core/i18n.dart';
 
 /// Sticker und GIFs werden als fertiger Nachrichteninhalt gemerkt und beim
 /// Senden nur noch einmal verschickt, ohne sie neu hochzuladen.
@@ -22,7 +23,7 @@ Future<void> rememberSticker(AccountService account, Event e) async {
   final c = e.content;
   final item = <String, dynamic>{
     'kind': isGif(e) ? 'gif' : 'sticker',
-    'body': isGif(e) ? 'GIF' : 'Sticker',
+    'body': isGif(e) ? 'GIF' : tr('Sticker'),
     if (isGif(e)) 'msgtype': MessageTypes.Image,
     'info': c['info'],
     if (c['file'] != null) 'file': c['file'] else 'url': c['url'],
@@ -36,7 +37,7 @@ Future<Map<String, dynamic>> uploadSticker(Client client, MatrixFile file, {requ
   final url = await client.uploadContent(sealed.data, filename: 'crypt', contentType: 'application/octet-stream');
   return {
     'kind': gif ? 'gif' : 'sticker',
-    'body': gif ? 'GIF' : 'Sticker',
+    'body': gif ? 'GIF' : tr('Sticker'),
     if (gif) 'msgtype': MessageTypes.Image,
     'info': file.info,
     'file': {
@@ -91,7 +92,7 @@ class _StickerSheetState extends State<StickerSheet> {
           _found = [for (final g in data) (preview: url(g, 'fixed_width_small'), full: url(g, 'fixed_width'))];
         });
       } catch (_) {
-        if (mounted) setState(() => _error = 'Die GIF-Suche antwortet nicht.');
+        if (mounted) setState(() => _error = tr('The GIF search isn\'t responding.'));
       }
     });
   }
@@ -108,8 +109,8 @@ class _StickerSheetState extends State<StickerSheet> {
       if (f.keep) await widget.account.store.addSticker(item);
       if (mounted) Navigator.pop(context, item);
     } catch (e, s) {
-      Logs().e('Sticker konnte nicht vorbereitet werden', e, s);
-      if (mounted) setState(() => _error = 'Das Bild konnte nicht verwendet werden.');
+      Logs().e('Sticker could not be prepared', e, s);
+      if (mounted) setState(() => _error = tr('The image couldn\'t be used.'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -119,10 +120,10 @@ class _StickerSheetState extends State<StickerSheet> {
     final yes = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-              title: const Text('Aus der Sammlung entfernen?'),
+              title: Text(tr('Remove from collection?')),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-                TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Entfernen')),
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Remove'))),
               ],
             ));
     if (yes != true) return;
@@ -147,8 +148,8 @@ class _StickerSheetState extends State<StickerSheet> {
                   child: TextField(
                       controller: _query,
                       onChanged: _search,
-                      decoration: const InputDecoration(
-                          isDense: true, prefixIcon: Icon(Icons.search), hintText: 'GIFs bei Giphy suchen'))),
+                      decoration: InputDecoration(
+                          isDense: true, prefixIcon: Icon(Icons.search), hintText: tr('Search GIFs on Giphy')))),
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             if (_busy) const LinearProgressIndicator(),
             Expanded(
@@ -178,7 +179,7 @@ class _StickerSheetState extends State<StickerSheet> {
                               final file = MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name);
                               return (file: file, gif: file.mimeType == 'image/gif', keep: true);
                             }),
-                    child: const Text('Eigenes\nBild', textAlign: TextAlign.center)),
+                    child: Text(tr('Your\nimage'), textAlign: TextAlign.center)),
                 for (final i in items)
                   InkWell(
                       onTap: () => Navigator.pop(context, i),
@@ -187,9 +188,9 @@ class _StickerSheetState extends State<StickerSheet> {
               ],
             ])),
             if (items.isEmpty && !searching)
-              const Padding(
+              Padding(
                   padding: EdgeInsets.only(bottom: 24),
-                  child: Text('Halte im Chat einen Sticker oder ein GIF gedrückt, um es hier zu merken.',
+                  child: Text(tr('Long press a sticker or GIF in a chat to save it here.'),
                       textAlign: TextAlign.center)),
           ]),
         ),

@@ -69,7 +69,7 @@ class Store extends ChangeNotifier {
 
   Future<Map<String, Object?>> _seal(Map<String, dynamic> data, String name) async {
     final key = _key;
-    if (key == null) throw StateError('Bitte einmal ab- und wieder anmelden.');
+    if (key == null) throw StateError('Please sign out and in again.');
     final e = await SSSS.encryptAes(jsonEncode(data), key, name);
     return {'iv': e.iv, 'ciphertext': e.ciphertext, 'mac': e.mac};
   }
@@ -93,7 +93,7 @@ class Store extends ChangeNotifier {
       try {
         final content = await _client.getAccountData(user, type);
         final d = await _open(BasicEvent(type: type, content: content), type);
-        if (d == null && content.isNotEmpty) throw StateError('Einstellungen sind auf diesem Gerät nicht lesbar');
+        if (d == null && content.isNotEmpty) throw StateError('Settings cannot be read on this device');
         if (d != null) _data = d;
       } on MatrixException catch (e) {
         if (e.error != MatrixError.M_NOT_FOUND) rethrow;

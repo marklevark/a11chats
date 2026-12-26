@@ -1,4 +1,5 @@
 import 'package:matrix/matrix.dart';
+import 'i18n.dart';
 
 class Planned {
   const Planned(this.id, this.room, this.at, this.text);
@@ -13,7 +14,7 @@ class Planned {
 extension Schedule on Client {
   Future<void> plan(Room room, String text, DateTime at) async {
     final delay = at.difference(DateTime.now()).inMilliseconds;
-    if (delay < 1000) throw ArgumentError('Der Termin liegt in der Vergangenheit.');
+    if (delay < 1000) throw ArgumentError(tr('The scheduled time is in the past.'));
     var type = EventTypes.Message;
     Map<String, dynamic> content = {'msgtype': MessageTypes.Text, 'body': text};
     if (room.encrypted) {
@@ -48,7 +49,7 @@ extension Schedule on Client {
           body = event.type == EventTypes.Encrypted ? null : event.body;
         }
         out.add(Planned(e.delayId, room, DateTime.fromMillisecondsSinceEpoch(e.runningSince + e.delay),
-            body ?? 'Der Text ist auf diesem Gerät nicht lesbar.'));
+            body ?? tr('The text can\'t be read on this device.')));
       }
       from = page.nextBatch;
     } while (from != null);

@@ -13,6 +13,7 @@ Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google M
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
 - Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
 - Farben, Sprechblasen und Hintergründe anpassbar
+- Oberfläche auf Englisch und Deutsch, weitere Sprachen sind je eine Datei in `app/lib/l10n`
 
 ## Aufbau
 
@@ -31,6 +32,8 @@ Voraussetzungen: Linux, Docker mit Compose, `cryptsetup`, `python3`, `openssl` u
 Das Skript fragt nach Adresse, Benutzername und Passwort, richtet die Verschlüsselung ein und startet alles. Danach startet a11chats auch nach Neustarts von selbst. Den angezeigten Notfall-Code gut aufheben.
 
 WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden.
+
+**Alter Verlauf:** Die Netzwerke liefern ältere Nachrichten nur beim Verbinden. Bei WhatsApp wird der volle Verlauf angefragt, wie weit er reicht, entscheidet WhatsApp. Das Handy sollte dabei entsperrt und im WLAN sein. Fotos und Sprachnachrichten, die WhatsApp und das Handy schon gelöscht haben, fehlen. Beim Trennen werden die Chats des Netzwerks aus a11chats entfernt.
 
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft.
 
@@ -70,3 +73,5 @@ a11chats ist ein unabhängiges Projekt und steht in keiner Verbindung zu den gen
 ## Lizenz
 
 [AGPL-3.0](LICENSE)
+
+Die Netzwerk-Logos stammen aus [Simple Icons](https://simpleicons.org) (CC0). Die Marken gehören ihren Inhabern, a11chats steht mit ihnen in keiner Verbindung.

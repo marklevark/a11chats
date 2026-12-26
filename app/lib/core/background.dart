@@ -9,6 +9,7 @@ import 'ai.dart';
 import 'device.dart';
 import 'format.dart';
 import 'networks.dart';
+import 'i18n.dart';
 
 /// Läuft, solange jemand angemeldet ist: Benachrichtigungen, Regeln und
 /// automatische Umwandlung von Sprachnachrichten.
@@ -58,7 +59,7 @@ class Background {
         room: r.id,
         title: r.title,
         sender: e.senderFromMemoryOrFallback.calcDisplayname(),
-        text: e.type == EventTypes.Encrypted ? 'Neue Nachricht' : preview(e),
+        text: e.type == EventTypes.Encrypted ? tr('New message') : preview(e),
         at: e.originServerTs,
         group: r.isGroup);
   }
@@ -106,7 +107,7 @@ class Background {
         account.store.touch();
       }
     } catch (e) {
-      Logs().w('Vorschau konnte nicht entschlüsselt werden', e);
+      Logs().w('Preview could not be decrypted', e);
     } finally {
       _decrypting = false;
     }
@@ -137,7 +138,7 @@ class Background {
         await transcribe(account, e);
       }
     } catch (x) {
-      Logs().w('Automatik fehlgeschlagen', x);
+      Logs().w('Automation failed', x);
     }
   }
 

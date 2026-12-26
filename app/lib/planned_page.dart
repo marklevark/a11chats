@@ -5,6 +5,7 @@ import 'core/account.dart';
 import 'core/format.dart';
 import 'core/networks.dart';
 import 'core/schedule.dart';
+import 'core/i18n.dart';
 
 /// Alle Nachrichten, die später hinausgehen.
 class PlannedPage extends StatefulWidget {
@@ -23,7 +24,7 @@ class _PlannedPageState extends State<PlannedPage> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Das hat nicht geklappt. Bitte erneut versuchen.')));
+            .showSnackBar(SnackBar(content: Text(tr('That didn\'t work. Please try again.'))));
       }
     }
     if (mounted) setState(() => _list = widget.account.client.planned());
@@ -40,11 +41,11 @@ class _PlannedPageState extends State<PlannedPage> {
     final ok = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-              title: const Text('Nachricht ändern'),
+              title: Text(tr('Edit message')),
               content: TextField(controller: input, minLines: 2, maxLines: 8, autofocus: true),
               actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: const Text('Abbrechen')),
-                TextButton(onPressed: () => Navigator.pop(c, true), child: const Text('Speichern')),
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Save'))),
               ],
             ));
     if (ok == true && input.text.trim().isNotEmpty) await _replace(p, text: input.text.trim());
@@ -52,44 +53,44 @@ class _PlannedPageState extends State<PlannedPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: const Text('Geplante Nachrichten')),
+        appBar: AppBar(title: Text(tr('Scheduled messages'))),
         body: FutureBuilder(
           future: _list,
           builder: (context, d) {
-            if (d.hasError) return const Center(child: Text('Die geplanten Nachrichten konnten nicht geladen werden.'));
+            if (d.hasError) return Center(child: Text(tr('The scheduled messages couldn\'t be loaded.')));
             final list = d.data;
             if (list == null) return const Center(child: CircularProgressIndicator());
             if (list.isEmpty) {
-              return const Center(
+              return Center(
                   child: Padding(
                       padding: EdgeInsets.all(32),
-                      child: Text('Nichts geplant. Schreibe eine Nachricht und halte den Senden-Knopf gedrückt.',
+                      child: Text(tr('Nothing scheduled. Write a message and long press the send button.'),
                           textAlign: TextAlign.center)));
             }
             return ListView(children: [
               for (final p in list)
                 ListTile(
                     title: Text(p.text, maxLines: 3, overflow: TextOverflow.ellipsis),
-                    subtitle: Text('${p.room?.title ?? 'Unbekannter Chat'}, ${futureDay(p.at)} um ${clock(p.at)} Uhr'),
+                    subtitle: Text('${p.room?.title ?? tr('Unknown chat')}, ${tr('{0} at {1}', [futureDay(p.at), clock(p.at)])}'),
                     trailing: PopupMenuButton<Future<void> Function()>(
-                        tooltip: 'Mehr',
+                        tooltip: tr('More'),
                         onSelected: (f) => f(),
                         itemBuilder: (_) => [
                               PopupMenuItem(
                                   value: () => _do(() => widget.account.client.sendPlannedNow(p)),
-                                  child: const Text('Jetzt senden')),
+                                  child: Text(tr('Send now'))),
                               if (p.room != null) ...[
-                                PopupMenuItem(value: () => _edit(p), child: const Text('Text ändern')),
+                                PopupMenuItem(value: () => _edit(p), child: Text(tr('Change text'))),
                                 PopupMenuItem(
                                     value: () async {
                                       final at = await pickMoment(context);
                                       if (at != null) await _replace(p, at: at);
                                     },
-                                    child: const Text('Termin ändern')),
+                                    child: Text(tr('Change time'))),
                               ],
                               PopupMenuItem(
                                   value: () => _do(() => widget.account.client.cancelPlanned(p)),
-                                  child: const Text('Löschen')),
+                                  child: Text(tr('Delete'))),
                             ])),
             ]);
           },
