@@ -44,7 +44,8 @@ patterns=
 for abi in arm64-v8a armeabi-v7a x86_64; do
   apk=$out/a11chats-$version-$abi.apk
   cp "$out/app/build/app/outputs/flutter-apk/app-$abi-release.apk" "$apk"
-  if [ -n "$patterns" ] && unzip -p "$apk" | grep -aqiF -f <(printf '%s\n' "$patterns"); then
+  # Ohne Pipe: grep hört beim ersten Fund auf, unzip scheitert dann, und pipefail machte daraus „nichts gefunden“
+  if [ -n "$patterns" ] && grep -aqiF -f <(printf '%s\n' "$patterns") < <(unzip -p "$apk"); then
     die "Persönliche Daten in $(basename "$apk") gefunden (Muster aus .private-patterns)"
   fi
 done
