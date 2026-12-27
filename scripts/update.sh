@@ -55,8 +55,8 @@ healthy() {
       [[ " $broken " != *" $s "* ]] || continue
       id=$(docker compose ps -q "$s")
       [ -n "$id" ] && [ "$(docker inspect -f '{{.State.Running}} {{.State.Restarting}}' "$id")" = "true false" ] ||
-        { echo "$s läuft nicht"; return 1; }
-      [ "$s" = postgres ] || [ "$(docker inspect -f '{{.RestartCount}}' "$id")" = 0 ] || { echo "$s startet ständig neu"; return 1; }
+        { msg "$s is not running" "$s läuft nicht"; return 1; }
+      [ "$s" = postgres ] || [ "$(docker inspect -f '{{.RestartCount}}' "$id")" = 0 ] || { msg "$s keeps restarting" "$s startet ständig neu"; return 1; }
     done
   done
 }
@@ -71,8 +71,8 @@ import json, sys
 files = {f["name"]: f["browser_download_url"] for f in json.load(sys.stdin)["assets"]}
 name = next((n for n in files if n.endswith("-server.tar.gz")), None)
 if name is None or name + ".sig" not in files:
-    sys.exit("In der neuesten Version ist kein Paket für den Server")
-print(files[name], files[name + ".sig"])') || return 1
+    sys.exit(sys.argv[1])
+print(files[name], files[name + ".sig"])' "$(msg "The latest version has no server package" "In der neuesten Version ist kein Paket für den Server")") || return 1
   read -r tar_url sig_url <<<"$info"
   curl -fsSL --max-time 900 --max-filesize 500M -o "$work/download/server.tar.gz" "$tar_url" &&
     curl -fsSL --max-time 30 --max-filesize 100K -o "$work/download/server.sig" "$sig_url"
@@ -131,7 +131,7 @@ swap() {
 # was seit dem Neustart angekommen ist.
 undo() {
   local f db
-  echo "Der vorherige Stand wird zurückgeholt"
+  msg "Restoring the previous version" "Der vorherige Stand wird zurückgeholt"
   for f in "${parts[@]}"; do
     rm -rf "${work:?}/back"
     [ ! -e "$work/old/$f" ] || cp -a "$work/old/$f" "$work/back" || return 1
@@ -141,7 +141,7 @@ undo() {
   stop_others || true
   tar -xpf "$keep/config.tar" -C "$DATA_DIR" || return 1
   if setup && healthy; then return 0; fi
-  echo "Die Datenbanken von vor dem Update werden zurückgeholt"
+  msg "Restoring the databases from before the update" "Die Datenbanken von vor dem Update werden zurückgeholt"
   stop_others || true
   docker compose up -d --wait postgres || return 1
   for f in "$keep"/*.dump; do
@@ -160,7 +160,8 @@ finish_undo() {
     fail "$1"
   else
     mv -f "$work/active" "$work/broken"
-    echo "Der alte Stand liegt noch in $(pwd)/$work/old und $keep. Danach $(pwd)/$work/broken löschen."
+    msg "The previous version is still in $(pwd)/$work/old and $keep. Once it is restored, delete $(pwd)/$work/broken." \
+      "Der alte Stand liegt noch in $(pwd)/$work/old und $keep. Danach $(pwd)/$work/broken löschen."
     fail broken
   fi
 }
@@ -227,29 +228,29 @@ main() {
   local t
   case "${1:-status}" in
     on)
-      [ -d "$DATA_DIR/synapse" ] || die "Zuerst install.sh ausführen"
-      for t in crontab curl ssh-keygen flock python3; do command -v "$t" >/dev/null || die "$t fehlt"; done
-      backup_ready || die "Ohne Backup kein Update per App. Zuerst: scripts/backup.sh install"
+      [ -d "$DATA_DIR/synapse" ] || die "Run install.sh first" "Zuerst install.sh ausführen"
+      for t in crontab curl ssh-keygen flock python3; do command -v "$t" >/dev/null || die "$t is missing" "$t fehlt"; done
+      backup_ready || die "Updating from the app needs a backup. First run: scripts/backup.sh install" "Ohne Backup kein Update per App. Zuerst: scripts/backup.sh install"
       touch "$DATA_DIR/update.on"
       cron "$(line)"
       setup
-      echo "In der App gibt es jetzt unter „Einstellungen“ den Punkt „Server-Update“."
+      msg "The app now shows “Server update” under “Settings”." "In der App gibt es jetzt unter „Einstellungen“ den Punkt „Server-Update“."
       ;;
     off)
       rm -f "$DATA_DIR/update.on" "$request"
       cron
       setup
-      echo "Der Server lässt sich nur noch von Hand aktualisieren."
+      msg "The server can now only be updated by hand." "Der Server lässt sich nur noch von Hand aktualisieren."
       ;;
     now)
-      [ -d "$DATA_DIR/synapse" ] || die "Zuerst install.sh ausführen"
-      lock || die "Es läuft schon ein Update"
-      [ ! -e "$work/active" ] || die "Ein unterbrochenes Update muss erst zurückgenommen werden: scripts/update.sh poll"
+      [ -d "$DATA_DIR/synapse" ] || die "Run install.sh first" "Zuerst install.sh ausführen"
+      lock || die "An update is already running" "Es läuft schon ein Update"
+      [ ! -e "$work/active" ] || die "An interrupted update has to be undone first: scripts/update.sh poll" "Ein unterbrochenes Update muss erst zurückgenommen werden: scripts/update.sh poll"
       update
       ;;
     poll) poll ;;
-    status) echo "Version $(current), Knopf in der App $([ -e "$DATA_DIR/update.on" ] && echo an || echo aus)"; [ ! -f "$state" ] || cat "$state" ;;
-    *) die "Aufruf: scripts/update.sh on|off|now|status" ;;
+    status) echo "Version $(current), $(msg "button in the app" "Knopf in der App") $([ -e "$DATA_DIR/update.on" ] && msg on an || msg off aus)"; [ ! -f "$state" ] || cat "$state" ;;
+    *) die "Usage: scripts/update.sh on|off|now|status" "Aufruf: scripts/update.sh on|off|now|status" ;;
   esac
 }
 # In einer Zeile, weil das Update auch diese Datei austauscht, während sie läuft
