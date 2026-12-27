@@ -53,3 +53,8 @@ kotlin {
 flutter {
     source = "../.."
 }
+
+dependencies {
+    // Nur für das Wecksignal, siehe Push.kt. Bewusst ohne Analytics und ohne google-services.json.
+    implementation("com.google.firebase:firebase-messaging:26.0.3")
+}

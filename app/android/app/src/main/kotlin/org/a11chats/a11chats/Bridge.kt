@@ -3,6 +3,7 @@ package org.a11chats.a11chats
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
@@ -35,6 +36,9 @@ object Bridge {
     private var pending: MethodChannel.Result? = null
     private var startRoom: String? = null
     private var ready = false
+
+    /** Aufträge, die warten, bis die App nach dem Start wieder angemeldet ist. */
+    private var early: MutableList<() -> Unit>? = mutableListOf()
     private val main = Handler(Looper.getMainLooper())
 
     fun engine(context: Context): FlutterEngine = engine ?: run {
@@ -55,6 +59,47 @@ object Bridge {
             override fun error(code: String, message: String?, details: Any?) = done()
             override fun notImplemented() = done()
         })
+    }
+
+    /**
+     * Lässt die App im Hintergrund etwas erledigen und startet sie dafür, falls nötig.
+     * [done] bekommt true, wenn es geklappt hat.
+     */
+    fun work(c: Context, method: String, args: Map<String, Any?>, done: (Boolean) -> Unit) {
+        val holder = Any()
+        SyncService.hold(c, holder)
+        var open = true
+        val finish = { ok: Boolean ->
+            if (open) {
+                open = false
+                done(ok)
+                SyncService.release(c, holder)
+            }
+        }
+        main.postDelayed({ finish(false) }, 90_000)
+        engine(c)
+        val run = {
+            channel.invokeMethod(method, args, object : MethodChannel.Result {
+                override fun success(result: Any?) = finish(result != false)
+                override fun error(code: String, message: String?, details: Any?) = finish(false)
+                override fun notImplemented() = finish(false)
+            })
+        }
+        early?.add(run) ?: run()
+    }
+
+    /** Wie [work] für Empfänger. Die dürfen nur kurz arbeiten, danach hält SyncService die App am Laufen. */
+    fun work(c: Context, method: String, args: Map<String, Any?>, wait: BroadcastReceiver.PendingResult) {
+        var open = true
+        val finish = { if (open) { open = false; wait.finish() } }
+        main.postDelayed(finish, 8_000)
+        work(c, method, args) { _ -> finish() }
+    }
+
+    /** Holt neue Nachrichten ab. [urgent] heißt, dass es etwas zu melden gibt. */
+    fun wake(c: Context, urgent: Boolean, done: () -> Unit) = work(c, "wake", emptyMap()) { ok ->
+        if (ok) Notifications.cancelUnknown(c) else if (urgent) Notifications.unknown(c)
+        done()
     }
 
     fun openFrom(intent: Intent?, resolver: ContentResolver) {
@@ -83,11 +128,16 @@ object Bridge {
                 else ask(result, ASK_NOTIFICATIONS, Manifest.permission.POST_NOTIFICATIONS)
             "askContacts" -> ask(result, ASK_CONTACTS, Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
             "askMicrophone" -> ask(result, ASK_MICROPHONE, Manifest.permission.RECORD_AUDIO)
+            "ready" -> {
+                early?.also { early = null }?.forEach { it() }
+                result.success(null)
+            }
             "permissions" -> result.success(mapOf(
                 "notifications" to Notifications.allowed(app),
-                "battery" to batteryExempt(),
                 "contacts" to granted(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)),
-                "microphone" to granted(arrayOf(Manifest.permission.RECORD_AUDIO))))
+                "microphone" to granted(arrayOf(Manifest.permission.RECORD_AUDIO)))
+                // Mit Push über Google ist diese Ausnahme nicht nötig.
+                + if (SyncService.wanted(app)) mapOf("battery" to batteryExempt()) else emptyMap())
             "openSettings" -> {
                 val i = if (call.argument<String>("page") == "notifications" && Build.VERSION.SDK_INT >= 26)
                     Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
@@ -114,6 +164,16 @@ object Bridge {
             "appInfo" -> result.success(Updater.info(app))
             "installUpdate" -> work(result) { Updater.install(app, call.argument<String>("path")!!, call.argument<String>("sha256")) }
             "startBackground" -> { SyncService.start(app); result.success(null) }
+            // Mit Push über Google braucht es die dauerhafte Verbindung nicht.
+            "pauseBackground" -> { SyncService.stop(app); result.success(null) }
+            "hold" -> {
+                if (call.argument<Boolean>("on") == true) SyncService.hold(app, this) else SyncService.release(app, this)
+                result.success(null)
+            }
+            "registerPush" -> Push.register(app, call.argument<Map<String, String>>("config")!!, result::success)
+            "unregisterPush" -> { Push.unregister(app); result.success(null) }
+            "alarm" -> { Push.alarm(app, call.argument<Number>("at")?.toLong()); result.success(null) }
+            "shown" -> result.success(Notifications.rooms(app))
             "stopBackground" -> {
                 SyncService.stop(app)
                 Notifications.clear(app)

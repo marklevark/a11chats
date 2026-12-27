@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:ui' as ui;
 
+import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/share_page.dart';
 import 'package:a11chats/core/device.dart';
 import 'package:a11chats/core/networks.dart';
@@ -102,6 +103,28 @@ void main() {
     expect(r.canCaption('m.file', 1), isFalse);
     expect(r.canCaption('m.audio', 1), isFalse);
     expect(r.canCaption('m.video', 1), isFalse);
+  });
+
+  test('Eine weitergeleitete Sprachnachricht behält ihre Lautstärken und bleibt eine, wo es geht', () {
+    const voice = 'org.matrix.msc3245.voice', audio = 'org.matrix.msc1767.audio';
+    final from = room('a', 'A', 'signal');
+    final e = Event(
+        content: {
+          'msgtype': 'm.audio',
+          'body': 'Sprachnachricht.ogg',
+          'url': 'mxc://example.org/a',
+          voice: <String, Object?>{},
+          audio: {'duration': 1000, 'waveform': [1, 2, 3]},
+        },
+        type: EventTypes.Message,
+        eventId: EventId('a'),
+        senderId: UserId('@x:example.org'),
+        originServerTs: DateTime(2026),
+        room: from);
+    expect(forwardContent(e, from), e.content);
+    final plain = forwardContent(e, room('b', 'B', 'signal', files: {'m.audio': <String, Object?>{}}));
+    expect(plain.containsKey(voice), isFalse);
+    expect(plain[audio], e.content[audio]);
   });
 
   group('Senden', () {

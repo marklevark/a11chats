@@ -141,6 +141,22 @@ class Api {
     return j['mxid'] as String? ?? '';
   }
 
+  /// Firebase-Angaben des Servers, oder null, wenn er kein Push über Google anbietet.
+  Future<Map<String, String>?> pushOffer() async {
+    try {
+      return (await _push('GET')).cast<String, String>();
+    } on ApiException catch (e) {
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  /// Lässt den Server ein Testsignal an dieses Gerät schicken.
+  Future<void> testPush(String device) => _push('POST', {'device': device});
+
+  Future<Map<String, dynamic>> _push(String method, [Map<String, dynamic>? body]) =>
+      _send(_http, method, session.server.replace(path: '/_synapse/client/a11chats/push'), token: session.token, body: body);
+
   Future<Map<String, dynamic>> _bridge(String method, String network, List<String> path,
           [Map<String, dynamic>? body, Duration timeout = const Duration(seconds: 30)]) =>
       _send(

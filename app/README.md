@@ -35,4 +35,4 @@ Wer eine eigene Variante verteilt, baut mit `--dart-define=UPDATE_URL=https://ap
 |---|---|
 | `lib/core` | Anmeldung, Verschlüsselung, Suche, geplante Nachrichten, KI, Regeln, Geräteanbindung |
 | `lib/chats` | Chatliste, Chatansicht, Eingabe, Medien, Sticker, neuer Chat |
-| `android/.../kotlin` | Hintergrundverbindung, Benachrichtigungen, Telefonbuch, Anrufe, Anmeldefenster |
+| `android/.../kotlin` | Hintergrundverbindung, Wecksignal, Benachrichtigungen, Telefonbuch, Anrufe, Anmeldefenster |

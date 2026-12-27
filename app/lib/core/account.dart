@@ -16,6 +16,7 @@ import 'background.dart';
 import 'contacts.dart';
 import 'device.dart';
 import 'imports.dart';
+import 'push.dart';
 import 'share.dart';
 import 'store.dart';
 import 'i18n.dart';
@@ -62,6 +63,10 @@ class AccountService extends ChangeNotifier {
   final Store store;
   final Usage usage;
   Background? _background;
+  Connection? _connection;
+
+  /// Wie die App von neuen Nachrichten erfährt. Null vor der Anmeldung.
+  Connection? get connection => _connection;
   Contacts? _contacts;
   Api? _api;
   Api get api => _api ??= Api(session);
@@ -94,14 +99,22 @@ class AccountService extends ChangeNotifier {
         shareKeysWith: ShareKeysWith.all,
         logLevel: kReleaseMode ? Level.warning : Level.info);
     final service = AccountService(client, prefs);
+    // Kann schon beim ersten Abholen etwas zu melden sein, bevor [Background] zuhört.
+    final missed = <Event>[];
+    final listening = client.onNotification.stream.listen(missed.add);
+    // Weckt Google die App, holt sie einmal ab und bleibt nicht verbunden.
+    if (Connection.isReady(prefs)) client.backgroundSync = false;
     await client.init(waitForFirstSync: false, waitUntilLoadCompletedLoaded: false);
     service._watchInvites();
     if (service.loggedIn) {
-      await service._begin();
+      await service._begin(missed);
       unawaited(service._resumeSetup());
     } else {
+      client.backgroundSync = true;
       await prefs.remove(_pendingKey);
     }
+    unawaited(listening.cancel());
+    unawaited(Device.instance.ready());
     return service;
   }
 
@@ -163,10 +176,10 @@ class AccountService extends ChangeNotifier {
     }
   }
 
-  Future<void> _begin() async {
+  Future<void> _begin([List<Event> missed = const []]) async {
     await store.reload();
-    _background ??= Background(this);
-    unawaited(Device.instance.startBackground());
+    final background = _background ??= Background(this, _prefs, missed: missed);
+    unawaited((_connection ??= Connection(client, _prefs, api, background)).start());
   }
 
   Future<void> _login(String user, String password) => client.login(LoginType.mLoginPassword,
@@ -216,6 +229,8 @@ class AccountService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    await _connection?.stop();
+    _connection = null;
     _background?.dispose();
     _background = null;
     _api = null;

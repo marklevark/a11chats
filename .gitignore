@@ -26,3 +26,11 @@ build/
 
 # Gebaute Web-App
 /web/
+
+# Firebase-Zugang
+google-services.json
+*firebase-adminsdk*.json
+dienstkonto*.json
+
+# Python-Zwischenspeicher, enthält Pfade des Rechners
+__pycache__/

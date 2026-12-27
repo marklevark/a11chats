@@ -55,6 +55,31 @@ List<T> mergeTimelines<T>(List<({List<T> events, bool complete})> parts, DateTim
   ]..sort((a, b) => time(b).compareTo(time(a)));
 }
 
+/// Lädt Verlauf nach, bis [want] weitere Nachrichten zu sehen sind oder nichts mehr kommt.
+///
+/// Eine einzelne Seite reicht nicht: Bearbeitungen, Reaktionen und nachgereichte
+/// Medien haben keine eigene Zeile und können in großen Chats Hunderte Einträge
+/// am Stück füllen. Nach einem Neustart kommt zudem erst schon Bekanntes noch einmal.
+Future<void> loadOlder(Iterable<Timeline> Function() shown, int Function() visible,
+    {int want = 20, bool Function()? stopped}) async {
+  final target = visible() + want;
+  final stuck = <Timeline>{};
+  var count = 50;
+  while (visible() < target && !(stopped?.call() ?? false)) {
+    final open = shown().where((t) => t.canRequestHistory && !stuck.contains(t)).toList();
+    if (open.isEmpty) return;
+    // Zuerst der Verlauf, der am wenigsten weit zurückreicht. Ein leerer kommt vor allen anderen.
+    final t = open.reduce((a, b) =>
+        a.events.isEmpty || (b.events.isNotEmpty && !b.events.last.originServerTs.isAfter(a.events.last.originServerTs))
+            ? a
+            : b);
+    final before = (t.events.length, t.room.prev_batch, visible());
+    await t.requestHistory(historyCount: count);
+    if (t.events.length == before.$1 && t.room.prev_batch == before.$2) stuck.add(t);
+    count = visible() == before.$3 ? 200 : 50;
+  }
+}
+
 class ChatPage extends StatefulWidget {
   const ChatPage(
       {super.key, required this.rooms, required this.account, required this.theme, this.embedded = false, this.focus});
@@ -83,6 +108,9 @@ class _ChatPageState extends State<ChatPage> {
   Event? _reply;
   Event? _edit;
   bool _loadingMore = false;
+
+  /// Älteres ließ sich nicht laden, etwa ohne Verbindung.
+  bool _moreFailed = false;
   bool _atEnd = true;
 
   /// Netzwerk zum Senden selbst gewählt, dann wechselt es nicht mehr von allein.
@@ -120,6 +148,8 @@ class _ChatPageState extends State<ChatPage> {
       if (mine.isEmpty) return;
       setState(() {});
       if (mine.any((r) => r.accountData?.isNotEmpty ?? false)) _loadTranscripts();
+      // Nach einer Lücke beginnt der Verlauf mit wenigen Einträgen neu.
+      if (_found == null && mine.any((r) => r.timeline?.limited ?? false)) _refill();
     });
   }
 
@@ -229,17 +259,29 @@ class _ChatPageState extends State<ChatPage> {
       ], (e) => e.originServerTs);
 
   Future<void> _more() async {
-    if (_loadingMore) return;
-    final open = _shown.where((t) => t.canRequestHistory && t.events.isNotEmpty).toList()
-      ..sort((a, b) => b.events.last.originServerTs.compareTo(a.events.last.originServerTs));
-    if (open.isEmpty) return;
-    setState(() => _loadingMore = true);
+    if (_loadingMore || !_shown.any((t) => t.canRequestHistory)) return;
+    setState(() {
+      _loadingMore = true;
+      _moreFailed = false;
+    });
+    var failed = false;
     try {
-      await open.first.requestHistory(historyCount: 50);
-    } catch (_) {
-      // Beim nächsten Scrollen erneut versuchen.
+      await loadOlder(() => _shown, () => _events.length, stopped: () => !mounted);
+    } catch (e) {
+      Logs().w('Loading older messages failed', e);
+      failed = true;
     }
-    if (mounted) setState(() => _loadingMore = false);
+    if (!mounted) return;
+    setState(() {
+      _loadingMore = false;
+      _moreFailed = failed;
+    });
+  }
+
+  Future<void> _refill() async {
+    // Erst räumt der Verlauf selbst auf.
+    await Future<void>.delayed(Duration.zero);
+    if (mounted && _found == null && _events.length < 20) await _more();
   }
 
   bool _loadingNewer = false;
@@ -397,7 +439,7 @@ class _ChatPageState extends State<ChatPage> {
         await Future<void>.delayed(const Duration(milliseconds: 200));
         continue;
       }
-      if (!_shown.any((t) => t.canRequestHistory && t.events.isNotEmpty)) break;
+      if (!_shown.any((t) => t.canRequestHistory)) break;
       await _more();
       // Ohne Verbindung kommt nichts dazu, dann beim nächsten Wischen erneut.
       if (loaded() == before && _shown.any((t) => t.canRequestHistory)) throw TimeoutException('No older messages');
@@ -430,7 +472,7 @@ class _ChatPageState extends State<ChatPage> {
     if (rooms == null) return;
     await _try(() async {
       for (final r in rooms) {
-        await r.sendEvent(forwardContent(d));
+        await r.sendEvent(forwardContent(d, r));
       }
       _say(tr('Forwarded.'));
     });
@@ -724,6 +766,11 @@ class _ChatPageState extends State<ChatPage> {
             ])));
   }
 
+  Widget _retryMore() => Column(mainAxisSize: MainAxisSize.min, children: [
+        Text(tr('Older messages couldn\'t be loaded.')),
+        TextButton(onPressed: _more, child: Text(tr('Try again'))),
+      ]);
+
   Widget _messages() {
     if (_timelines.isEmpty) return const Center(child: CircularProgressIndicator());
     final events = _events;
@@ -733,7 +780,14 @@ class _ChatPageState extends State<ChatPage> {
       final f when events.any((e) => e.eventId == f.eventId) => f.eventId,
       final f => events.where((e) => !e.originServerTs.isBefore(f.originServerTs)).lastOrNull?.eventId,
     };
-    if (events.isEmpty && !_loadingMore) return Center(child: Text(tr('No messages yet.')));
+    if (events.isEmpty) {
+      return Center(
+          child: _loadingMore
+              ? const CircularProgressIndicator()
+              : _moreFailed
+                  ? _retryMore()
+                  : Text(tr('No messages yet.')));
+    }
     final many = widget.rooms.length > 1 && _only == null;
     final store = widget.account.store;
     final marks = {for (final b in store.bookmarks) b.event};
@@ -748,10 +802,12 @@ class _ChatPageState extends State<ChatPage> {
       // Sonst etwas mehr als üblich im Voraus, damit Bilder schon geladen sind,
       // wenn sie ins Bild kommen.
       scrollCacheExtent: ScrollCacheExtent.pixels(_found == null ? 1000 : 20000),
-      itemCount: rows.length + (_loadingMore ? 1 : 0),
+      itemCount: rows.length + (_loadingMore || _moreFailed ? 1 : 0),
       itemBuilder: (context, i) {
         if (i == rows.length) {
-          return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
+          return Padding(
+              padding: const EdgeInsets.all(16),
+              child: Center(child: _loadingMore ? const CircularProgressIndicator() : _retryMore()));
         }
         final row = rows[i];
         // Ein Stapel steht für sein ältestes Bild, das liegt auch vorn.

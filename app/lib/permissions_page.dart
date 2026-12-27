@@ -14,10 +14,12 @@ class PermissionsPage extends StatefulWidget {
 
   static const _seen = 'permissionsSeen';
 
-  static Future<void> showOnce(BuildContext context) async {
+  /// [settled] ist fertig, sobald feststeht, ob Push über Google genutzt wird.
+  static Future<void> showOnce(BuildContext context, [Future<void>? settled]) async {
     if (!Device.android) return;
     final prefs = await SharedPreferences.getInstance();
     if (prefs.getBool(_seen) ?? false) return;
+    await settled?.timeout(const Duration(seconds: 8), onTimeout: () {});
     final have = await Device.instance.permissions();
     if (!context.mounted) return;
     if (have.values.any((v) => !v)) {
@@ -107,24 +109,26 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                   tr('To copy your chat contacts to the address book when you tap for it, and to start calls in WhatsApp or Signal. Your address book is not uploaded.')),
               ('microphone', Icons.mic_none_outlined, tr('Microphone'), tr('To record voice messages. It is only on while you record.')),
             ])
-              Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                  child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Icon(icon, color: t.colorScheme.primary),
-                    const SizedBox(width: 16),
-                    Expanded(
-                        child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-                      Text(title, style: t.textTheme.titleMedium),
-                      Text(why, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+              // Mit Push über Google braucht es keine Ausnahme vom Akkusparen.
+              if (id != 'battery' || have == null || have.containsKey(id))
+                Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+                    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Icon(icon, color: t.colorScheme.primary),
+                      const SizedBox(width: 16),
+                      Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
+                        Text(title, style: t.textTheme.titleMedium),
+                        Text(why, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                      ])),
+                      const SizedBox(width: 12),
+                      if (have?[id] ?? false)
+                        Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Icon(Icons.check_circle, color: t.colorScheme.primary, semanticLabel: tr('Allowed')))
+                      else
+                        FilledButton.tonal(onPressed: have == null ? null : () => _allow(id), child: Text(tr('Allow'))),
                     ])),
-                    const SizedBox(width: 12),
-                    if (have?[id] ?? false)
-                      Padding(
-                          padding: const EdgeInsets.all(10),
-                          child: Icon(Icons.check_circle, color: t.colorScheme.primary, semanticLabel: tr('Allowed')))
-                    else
-                      FilledButton.tonal(onPressed: have == null ? null : () => _allow(id), child: Text(tr('Allow'))),
-                  ])),
           ]),
         ),
       ),

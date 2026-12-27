@@ -7,12 +7,14 @@ import 'package:a11chats/chats/chat_actions.dart';
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/chats_page.dart';
 import 'package:a11chats/chats/link_preview.dart';
+import 'package:a11chats/chats/links.dart';
 import 'package:a11chats/core/ai.dart';
 import 'package:a11chats/core/contacts.dart';
 import 'package:a11chats/core/format.dart';
 import 'package:a11chats/core/fuzzy.dart';
 import 'package:a11chats/core/i18n.dart';
 import 'package:a11chats/core/networks.dart';
+import 'package:a11chats/core/search.dart' show linkPattern;
 import 'package:a11chats/l10n/de.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:flutter/foundation.dart';
@@ -62,6 +64,54 @@ void main() {
           (events: [80, 20], complete: true),
         ], at),
         [90, 80, 50, 20]);
+  });
+
+  group('Älterer Verlauf', () {
+    late Room room;
+    setUp(() => room = Room(id: RoomId('!a:example.org'), client: Client('test', database: _NoDatabase())));
+    List<Event> make(int from, int count, {bool edit = false}) => [
+          for (var i = from; i < from + count; i++)
+            Event(
+                content: {
+                  'msgtype': 'm.text',
+                  'body': '$i',
+                  if (edit) 'm.relates_to': {'rel_type': 'm.replace', 'event_id': '\$x'},
+                },
+                type: EventTypes.Message,
+                eventId: EventId('\$$i'),
+                senderId: UserId('@whatsapp_1:example.org'),
+                originServerTs: DateTime(2026, 12, 27).subtract(Duration(minutes: i)),
+                room: room),
+        ];
+    int visible(Timeline t) => t.events.where(isVisible).length;
+
+    test('wird auch hinter vielen unsichtbaren Einträgen gefunden', () async {
+      final t = _Server(room, make(0, 10, edit: true), [...make(10, 900, edit: true), ...make(910, 100)]);
+      await loadOlder(() => [t], () => visible(t));
+      expect(visible(t), greaterThanOrEqualTo(20));
+      expect(t.requests, lessThan(10));
+      t.cancelSubscriptions();
+    });
+
+    test('wird auch ohne gespeicherte Nachrichten geladen', () async {
+      final t = _Server(room, [], make(0, 100));
+      await loadOlder(() => [t], () => visible(t));
+      expect(visible(t), 50);
+      t.cancelSubscriptions();
+    });
+
+    test('endet, wenn nichts mehr kommt', () async {
+      final t = _Server(room, [], []);
+      await loadOlder(() => [t], () => visible(t));
+      expect((visible(t), t.requests), (0, 1));
+      t.cancelSubscriptions();
+    });
+
+    test('meldet einen Fehler weiter', () async {
+      final t = _Server(room, [], make(0, 10), broken: true);
+      await expectLater(loadOlder(() => [t], () => visible(t)), throwsException);
+      t.cancelSubscriptions();
+    });
   });
 
   test('Regeln prüfen Text und Netzwerk', () {
@@ -262,6 +312,48 @@ void main() {
     expect(of('kaputt'), isNull);
   });
 
+  test('Links enden vor Klammern, die nicht zu ihnen gehören', () {
+    List<String> links(String s) => [for (final m in linkPattern.allMatches(s)) m[0]!];
+    expect(links('[https://a.org/x/](https://a.org/x/?id=1)'), ['https://a.org/x/', 'https://a.org/x/?id=1']);
+    expect(links('(siehe https://a.org/x)'), ['https://a.org/x']);
+    expect(links('https://de.wikipedia.org/wiki/Bank_(Möbel) und https://a.org/?a[]=1'),
+        ['https://de.wikipedia.org/wiki/Bank_(Möbel)', 'https://a.org/?a[]=1']);
+  });
+
+  test('Geteilte Beiträge: Link wird zum Knopf, der übrige Text bleibt', () {
+    final room = Room(id: RoomId('!a:example.org'), client: Client('test', database: _NoDatabase()));
+    (String, String, String)? of(String body, {bool image = true, String? external}) {
+      final p = SharedPost.of(Event(
+          content: {
+            'msgtype': image ? 'm.image' : 'm.text',
+            'body': body,
+            if (image) ...{'filename': 'a.jpg', 'url': 'mxc://a/b'},
+            'external_url': ?external,
+          },
+          type: EventTypes.Message,
+          eventId: EventId('\$1'),
+          senderId: UserId('@a:example.org'),
+          originServerTs: DateTime(2026),
+          room: room));
+      return p == null ? null : ('${p.url}', p.label, p.rest);
+    }
+
+    const reel = 'https://www.instagram.com/reel/Abc/', full = '$reel?id=1_2&is_sponsored=false';
+    expect(of('[$reel]($full)'), (full, 'View reel', ''));
+    expect(of('[$reel]($full)', image: false), (full, 'View reel', ''));
+    expect(of('Titel\n\n[$reel]($full)\n\nMehr'), (full, 'View reel', 'Titel\n\nMehr'));
+    expect(of('[https://www.instagram.com/p/A/](https://www.instagram.com/p/A/?x=1)')!.$2, 'View post');
+    expect(of('[https://www.instagram.com/stories/a/1](https://www.instagram.com/stories/a/1?x=1)')!.$2, 'View story');
+    expect(of('[https://example.org/a](https://example.org/a?x=1)')!.$2, 'Open example.org');
+    expect(of('Text\n\nhttps://www.facebook.com/reel/1', external: 'https://www.facebook.com/reel/1'),
+        ('https://www.facebook.com/reel/1', 'View reel', 'Text'));
+
+    expect(of('[$reel](https://example.org/reel/Abc/)'), isNull, reason: 'der Link führt woanders hin');
+    expect(of('[https://example.org/a](https://example.org/a?x=1)', image: false), isNull);
+    expect(of('Schau mal $reel', external: reel), isNull, reason: 'mitten im Satz bleibt der Link stehen');
+    expect(of('Hallo', external: 'https://example.org/1'), isNull);
+  });
+
   test('Zurückstellen: Vorschläge liegen immer in der Zukunft', () {
     for (var h = 0; h < 24 * 7; h++) {
       final now = DateTime(2026, 12, 21, h, 30);
@@ -283,4 +375,25 @@ void main() {
 class _NoDatabase implements DatabaseApi {
   @override
   dynamic noSuchMethod(Invocation i) => null;
+}
+
+/// Verlauf, dessen älterer Teil erst auf Anfrage kommt.
+class _Server extends Timeline {
+  _Server(Room room, List<Event> known, this.older, {this.broken = false})
+      : super(room: room, chunk: TimelineChunk(events: known));
+  final List<Event> older;
+  final bool broken;
+  int requests = 0;
+
+  @override
+  bool get canRequestHistory => events.isEmpty || older.isNotEmpty;
+
+  @override
+  Future<void> requestHistory({int historyCount = 30, StateFilter? filter}) async {
+    requests++;
+    if (broken) throw Exception('offline');
+    final page = older.take(historyCount).toList();
+    older.removeRange(0, page.length);
+    events.addAll(page);
+  }
 }

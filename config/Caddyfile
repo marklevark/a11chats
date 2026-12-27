@@ -11,7 +11,11 @@
 
 	# TLS endet am vorgelagerten Tunnel oder Reverse Proxy.
 	# Die Verwaltungs-API von Synapse wird bewusst nicht weitergeleitet.
-	@matrix path /_matrix/* /_synapse/client/*
+	# Die Push-Meldungen ruft nur Synapse selbst auf.
+	@matrix {
+		path /_matrix/* /_synapse/client/*
+		not path /_matrix/push/*
+	}
 	handle @matrix {
 		reverse_proxy synapse:8008
 	}

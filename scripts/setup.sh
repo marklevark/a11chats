@@ -8,7 +8,7 @@ if ! mountpoint -q "$DATA_DIR" && [ "${1:-}" != "--unencrypted" ]; then
 fi
 
 BRIDGES=(whatsapp signal gmessages instagram linkedin)
-whatsapp_history=20000   # so viele alte Nachrichten je Chat
+whatsapp_history=50000   # so viele alte Nachrichten je Chat
 uid=${A11_UID:-1000}; gid=${A11_GID:-1000}
 umask 077
 mkdir -p "$DATA_DIR"/{secrets,postgres,synapse/media}
@@ -94,6 +94,13 @@ for b in "${BRIDGES[@]}"; do
   cp "$dir/registration.yaml" "$DATA_DIR/synapse/$b.yaml"
 done
 
+# Wecksignal über Google, nur wenn scripts/push.sh einen Firebase-Zugang hinterlegt hat.
+# Synapse ruft die Erweiterung über die eigene Adresse auf und sperrt solche sonst.
+push=
+[ ! -s "$DATA_DIR/synapse/push.json" ] || push="  - module: a11_push.Push
+    config: { file: /data/push.json, gateway: 'http://127.0.0.1:8008/_matrix/push/v1/notify' }
+ip_range_whitelist: ['127.0.0.1/32']"
+
 { cat <<Y
 server_name: $SERVER_NAME
 public_baseurl: https://$SERVER_NAME/
@@ -146,6 +153,7 @@ modules:
   # Fortschritt beim Laden alter Nachrichten für die App
   - module: a11_import_status.ImportStatus
     config: { networks: [$(IFS=,; echo "${BRIDGES[*]}")], limit: $whatsapp_history }
+$push
 app_service_config_files:
   - /data/doublepuppet.yaml
 Y

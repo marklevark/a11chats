@@ -25,7 +25,7 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
 |---|---|---|
 | Matrix-Server | Synapse + PostgreSQL | ausgereift, kann verschlüsselte Nachrichten bis zu einem Termin zurückhalten |
 | Bridges | mautrix: whatsapp, signal, gmessages, meta, linkedin | alle aktiv gepflegt, gemeinsame API für Login, Kontakte und neue Chats |
-| Push | eigene Verbindung der App zum Server | keine Zusatz-App, kein Firebase |
+| Push | eigene Verbindung der App zum Server, freiwillig ein leeres Wecksignal über Google (FCM) | keine Zusatz-App, Firebase nur mit eigenem Projekt des Betreibers |
 | App | Flutter + Matrix Dart SDK | eine Codebasis für Android und Web |
 | Suche, KI, Regeln, geplante Nachrichten | in der App | auf dem Server liest kein Dienst mit |
 | Zugriff | HTTPS über Tunnel oder Reverse Proxy | auf dem Handy ist nichts einzurichten |
@@ -55,6 +55,7 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
 - Ohne Sicherheitschip liegt der Schlüssel auf der Systemplatte. Das Setup warnt in diesem Fall.
 - Zugangsdaten beim Verbinden von Instagram, LinkedIn und Google laufen durch den Tunnel und sind dort technisch sichtbar.
 - Metadaten wie Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen sind in Matrix nicht Ende-zu-Ende verschlüsselt. Ein Tunnel-Anbieter, bei dem TLS endet, kann sie technisch sehen.
+- Mit Push über Google sieht Google, wann ein Signal kommt, aber weder Inhalt noch Absender oder Chat.
 - Der Auslagerungsspeicher des Servers liegt außerhalb des verschlüsselten Speichers und sollte ebenfalls verschlüsselt werden.
 
 ### 2.2 Anmeldung in der App
@@ -166,6 +167,7 @@ Barrierefreiheit: ausreichender Kontrast auch bei eigenen Farben, große Tippfl�
 | Backup und Wiederherstellung | mit Testdaten geprüft |
 | Android: Hintergrundverbindung, Benachrichtigungen, Telefonbuch, Anrufe, Google-Anmeldung | gebaut, Praxistest offen |
 | Netzwerke mit echten Konten, Funktionstabelle aus Abschnitt 3 | offen |
+| Push über Google | gebaut, mit nachgebautem Google geprüft, Test mit echtem Firebase-Projekt offen |
 | Transkription und KI mit echtem Groq-Schlüssel | offen |
 
 ## 6. Risiken
@@ -178,7 +180,7 @@ Barrierefreiheit: ausreichender Kontrast auch bei eigenen Farben, große Tippfl�
 | Update macht etwas kaputt | feste Versionen, Backup vor jedem Update |
 | Festplatte fällt aus | Backup auf einer zweiten Festplatte |
 | Ganzes Gerät fällt aus oder wird gestohlen | durch ein Backup im selben Gerät nicht abgedeckt; zusätzliche Kopie außerhalb empfohlen |
-| Android beendet die Verbindung im Hintergrund | App fragt beim ersten Start einmal nach der Ausnahme von der Akku-Optimierung |
+| Android beendet die Verbindung im Hintergrund | App fragt beim ersten Start einmal nach der Ausnahme von der Akku-Optimierung; zuverlässiger ist Push über Google |
 | Mainboard oder Sicherheitschip defekt | Notfall-Code öffnet den Speicher; bei der Installation außerhalb des Servers aufheben |
 | Anmeldung ist aus dem Internet erreichbar | Registrierung aus, Verwaltungs-API gesperrt, Anmeldeversuche begrenzt, langes Passwort |
 | Zugangsdaten gelangen in Git oder Chat | `.env` nur auf dem Server, von Git ausgeschlossen |

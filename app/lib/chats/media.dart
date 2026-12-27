@@ -1,14 +1,12 @@
-import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
-import 'package:just_audio/just_audio.dart';
 import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
-import '../core/format.dart' as f show duration;
 import '../core/i18n.dart';
+import 'voice.dart';
 
 final _files = <String, Future<MatrixFile>>{};
 
@@ -86,18 +84,11 @@ class MediaContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final type = event.messageType;
-    final media = switch (type) {
+    return switch (type) {
       MessageTypes.Image || MessageTypes.Sticker => _StickerView(event),
-      MessageTypes.Audio => _AudioView(event, color),
+      MessageTypes.Audio => VoiceView(event, color),
       _ => _FileView(event, color, video: type == MessageTypes.Video),
     };
-    final caption = captionOf(event);
-    if (caption == null) return media;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      media,
-      const SizedBox(height: 6),
-      Text(caption, style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: color)),
-    ]);
   }
 }
 
@@ -221,93 +212,6 @@ class _FileView extends StatelessWidget {
         ]),
       ),
     );
-  }
-}
-
-class _AudioView extends StatefulWidget {
-  const _AudioView(this.event, this.color);
-  final Event event;
-  final Color color;
-  @override
-  State<_AudioView> createState() => _AudioViewState();
-}
-
-class _AudioViewState extends State<_AudioView> {
-  static AudioPlayer? _current;
-  AudioPlayer? _player;
-  bool _loading = false;
-
-  @override
-  void dispose() {
-    if (_current == _player) _current = null;
-    _player?.dispose();
-    super.dispose();
-  }
-
-  Future<void> _toggle() async {
-    if (_loading) return;
-    var p = _player;
-    if (p == null) {
-      setState(() => _loading = true);
-      final fresh = AudioPlayer();
-      try {
-        final f = await loadAttachment(widget.event);
-        // Als Daten-Adresse, damit die entschlüsselte Datei nicht auf der Platte landet.
-        await fresh.setUrl(Uri.dataFromBytes(f.bytes, mimeType: f.mimeType).toString());
-        p = fresh;
-      } catch (_) {
-        await fresh.dispose();
-        if (mounted) {
-          setState(() => _loading = false);
-          ScaffoldMessenger.of(context)
-              .showSnackBar(SnackBar(content: Text(tr('The voice message can\'t be played.'))));
-        }
-        return;
-      }
-      if (!mounted) return unawaited(p.dispose());
-      setState(() {
-        _player = p;
-        _loading = false;
-      });
-    }
-    if (p.playing && p.processingState != ProcessingState.completed) return p.pause();
-    if (_current != p) await _current?.pause();
-    _current = p;
-    if (p.processingState == ProcessingState.completed) await p.seek(Duration.zero);
-    unawaited(p.play());
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final p = _player;
-    final info = Duration(milliseconds: widget.event.infoMap.tryGet<int>('duration') ?? 0);
-    return StreamBuilder(
-        stream: p?.positionStream,
-        builder: (context, pos) => StreamBuilder(
-            stream: p?.playerStateStream,
-            builder: (context, state) {
-              final total = p?.duration ?? info;
-              final at = pos.data ?? Duration.zero;
-              final playing = (state.data?.playing ?? false) && state.data?.processingState != ProcessingState.completed;
-              return Row(mainAxisSize: MainAxisSize.min, children: [
-                IconButton(
-                    tooltip: playing ? tr('Pause') : tr('Play'),
-                    color: widget.color,
-                    onPressed: _toggle,
-                    icon: _loading
-                        ? const SizedBox.square(dimension: 20, child: CircularProgressIndicator(strokeWidth: 2))
-                        : Icon(playing ? Icons.pause : Icons.play_arrow)),
-                SizedBox(
-                    width: 150,
-                    child: Slider(
-                        value: total.inMilliseconds == 0
-                            ? 0
-                            : (at.inMilliseconds / total.inMilliseconds).clamp(0, 1).toDouble(),
-                        onChanged: p == null ? null : (v) => p.seek(total * v))),
-                Text(f.duration(at > Duration.zero ? at : total),
-                    style: Theme.of(context).textTheme.labelMedium?.copyWith(color: widget.color)),
-              ]);
-            }));
   }
 }
 

@@ -6,11 +6,15 @@ import '../core/networks.dart';
 import 'avatar.dart';
 import 'chats_page.dart' show filterRooms;
 
+const _voice = 'org.matrix.msc3245.voice';
+
 /// Inhalt zum Weiterleiten. Die Datei wird nicht neu hochgeladen, und was nur
 /// zum ursprünglichen Chat gehört, etwa ein Zitat, bleibt weg.
-Map<String, Object?> forwardContent(Event e) => {
-      for (final k in const ['msgtype', 'body', 'filename', 'format', 'formatted_body', 'info', 'url', 'file'])
+Map<String, Object?> forwardContent(Event e, Room to) => {
+      for (final k in const ['msgtype', 'body', 'filename', 'format', 'formatted_body', 'info', 'url', 'file', 'org.matrix.msc1767.audio'])
         k: ?e.content[k],
+      // Nimmt das Netzwerk keine Sprachnachrichten an, kommt sie als Tondatei an.
+      if (to.canSendType(_voice)) _voice: ?e.content[_voice],
     };
 
 /// Auswahl der Chats, an die etwas weitergeleitet oder geteilt wird.

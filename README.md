@@ -12,7 +12,7 @@ Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google M
 - Infos zu Chats und Gruppen mit Mitgliedern, Medien, Lesezeichen und selbstlöschenden Nachrichten
 - Linkvorschauen, soweit das Netzwerk sie mitschickt. Die App ruft dafür keine Seiten auf
 - Geplante Nachrichten, Chats derselben Person zusammenfassen
-- Benachrichtigungen ohne Google oder andere Push-Dienste
+- Benachrichtigungen ohne Google oder andere Push-Dienste, auf Wunsch akkusparend über ein leeres Wecksignal von Google
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
 - Text, Links, Fotos und Dateien aus anderen Apps teilen. Die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
 - Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
@@ -42,6 +42,23 @@ WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden.
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft.
 
 **Verschlüsselung:** Alle Daten liegen in einem verschlüsselten Speicher (LUKS2), Nachrichten sind zusätzlich zwischen App und Bridge verschlüsselt. Was das nicht abdeckt, steht in [PLAN.md](PLAN.md) unter 2.1.
+
+## Push über Google (freiwillig)
+
+Ohne weiteres Zutun hält die Android-App selbst eine Verbindung zum Server. Das kommt ohne Google aus, braucht aber mehr Akku, und manche Handys beenden die Verbindung trotzdem. Mit einem eigenen, kostenlosen Firebase-Projekt weckt stattdessen Google die App, sobald etwas ankommt.
+
+**Was Google erfährt:** dass A11Chats auf dem Gerät installiert ist, wann ein Signal kommt und die IP-Adressen von Handy und Server. Text, Absender, Netzwerk und Chat stehen nicht im Signal. Die App holt die Nachricht danach direkt vom eigenen Server. Firebase Analytics ist nicht eingebaut.
+
+1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen, Google Analytics dabei ausschalten.
+2. Eine Android-App mit dem Paketnamen `org.a11chats.a11chats` hinzufügen und die `google-services.json` herunterladen. Die weiteren Schritte dort überspringen.
+3. Unter „Projekteinstellungen → Dienstkonten“ einen neuen privaten Schlüssel erzeugen. Diese Datei ist geheim.
+4. Beide Dateien auf den Server kopieren und dort einschalten:
+
+```sh
+scripts/push.sh on google-services.json dienstkonto.json
+```
+
+Danach die Schlüsseldatei löschen, eine Kopie liegt im verschlüsselten Speicher. Am Handy ist nichts einzurichten: Die App stellt sich beim nächsten Öffnen um, sobald ein Testsignal angekommen ist. Klappt das nicht oder fehlen die Google-Dienste, bleibt sie bei der eigenen Verbindung. Abschalten lässt es sich je Gerät unter „Einstellungen → Benachrichtigungen“ oder für alle mit `scripts/push.sh off`.
 
 ## Backup
 

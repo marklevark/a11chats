@@ -23,6 +23,11 @@ class MainActivity : FlutterActivity() {
         Bridge.openFrom(intent, contentResolver)
     }
 
+    override fun onStart() {
+        super.onStart()
+        Notifications.cancelUnknown(this)
+    }
+
     override fun onDestroy() {
         if (Bridge.activity === this) Bridge.activity = null
         super.onDestroy()

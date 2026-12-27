@@ -16,6 +16,7 @@ import io.flutter.plugin.common.MethodCall
 
 object Notifications {
     const val CONNECTION_ID = 1
+    private const val UNKNOWN_ID = 3
     private const val MESSAGES = "nachrichten"
     private const val CONNECTION = "verbindung"
 
@@ -47,11 +48,31 @@ object Notifications {
 
     fun show(c: Context, call: MethodCall) {
         val room = call.argument<String>("room")!!
-        val lines = open.getOrPut(room) { mutableListOf() }
+        val lines = open.getOrPut(room) { shownLines(c, room) }
         lines += Line(call.argument<String>("sender")!!, call.argument<String>("text")!!, call.argument<Number>("time")!!.toLong())
         while (lines.size > 8) lines.removeAt(0)
         post(c, room, call.argument<String>("title")!!, call.argument<Boolean>("group") == true, lines)
     }
+
+    /** Chats, die gerade eine Benachrichtigung haben. */
+    fun rooms(c: Context) = manager(c).activeNotifications.filter { it.id == 2 }.mapNotNull { it.tag }
+
+    /** Wurde die App inzwischen beendet, stehen die bisherigen Zeilen nur noch in der Benachrichtigung. */
+    private fun shownLines(c: Context, room: String): MutableList<Line> {
+        if (Build.VERSION.SDK_INT < 28) return mutableListOf()
+        val old = manager(c).activeNotifications.firstOrNull { it.id == 2 && it.tag == room }?.notification
+        @Suppress("DEPRECATION")
+        val messages = old?.extras?.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return mutableListOf()
+        return Notification.MessagingStyle.Message.getMessagesFromBundleArray(messages)
+            .map { Line(it.senderPerson?.name?.toString().orEmpty(), it.text?.toString().orEmpty(), it.timestamp) }.toMutableList()
+    }
+
+    /** Es ist etwas da, aber der Server war nicht erreichbar. Besser so als gar kein Hinweis. */
+    fun unknown(c: Context) = manager(c).notify(UNKNOWN_ID, Notification.Builder(c, MESSAGES).setSmallIcon(R.drawable.ic_notification)
+        .setContentTitle("A11Chats").setContentText(c.getString(R.string.new_message))
+        .setContentIntent(openIntent(c, null)).setAutoCancel(true).build())
+
+    fun cancelUnknown(c: Context) = manager(c).cancel(UNKNOWN_ID)
 
     private fun post(c: Context, room: String, title: String, group: Boolean, lines: List<Line>) {
         val icon = Icon.createWithResource(c, R.drawable.ic_notification)
@@ -77,7 +98,8 @@ object Notifications {
     }
 
     fun clear(c: Context) {
-        for (room in open.keys.toList()) cancel(c, room)
+        for (room in open.keys + rooms(c)) cancel(c, room)
+        cancelUnknown(c)
     }
 }
 
@@ -87,8 +109,7 @@ class NotificationReceiver : BroadcastReceiver() {
         val text = RemoteInput.getResultsFromIntent(intent)?.getCharSequence("text")?.toString()
         if (intent.action == "reply" && text.isNullOrBlank()) return
         val wait = goAsync()
-        Bridge.engine(context)
-        Bridge.send(intent.action!!, mapOf("room" to room, "text" to text)) { wait.finish() }
+        Bridge.work(context.applicationContext, intent.action!!, mapOf("room" to room, "text" to text), wait)
         Notifications.cancel(context, room)
     }
 }

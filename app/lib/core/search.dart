@@ -9,7 +9,9 @@ import 'fuzzy.dart';
 
 enum Kind { any, media, files, links }
 
-final linkPattern = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
+/// Klammern gehören nur zum Link, wenn sie darin auch wieder zugehen.
+final linkPattern =
+    RegExp(r'https?://(?:[^\s<>"()\[\]]|\([^\s<>"()\[\]]*\)|\[[^\s<>"()\[\]]*\])+', caseSensitive: false);
 
 bool isKind(Event e, Kind kind) => switch (kind) {
       Kind.any => true,

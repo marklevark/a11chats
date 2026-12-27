@@ -52,6 +52,8 @@ class Device {
           await onReply?.call(a['room'] as String, a['text'] as String);
         case 'read':
           await onRead?.call(a['room'] as String);
+        case 'wake':
+          return await onWake?.call() ?? true;
         case 'update':
           onUpdate?.call(a['state'] as String);
       }
@@ -74,6 +76,9 @@ class Device {
   Stream<void> get shared => _shared.stream;
   Future<void> Function(String room, String text)? onReply;
   Future<void> Function(String room)? onRead;
+
+  /// Wecksignal über Google oder ein fälliger zurückgestellter Chat.
+  Future<bool> Function()? onWake;
 
   /// Rückmeldung zur Installation: confirm, aborted, conflict, storage oder failed.
   void Function(String state)? onUpdate;
@@ -140,6 +145,24 @@ class Device {
 
   Future<void> startBackground() => _call('startBackground');
   Future<void> stopBackground() => _call('stopBackground');
+
+  /// Beendet die dauerhafte Verbindung, die Anmeldung bleibt.
+  Future<void> pauseBackground() => _call('pauseBackground');
+
+  /// Hält die App im Hintergrund vorübergehend am Laufen.
+  Future<void> hold(bool on) => _call('hold', {'on': on});
+
+  /// Ab jetzt nimmt die App Aufträge aus dem Hintergrund an.
+  Future<void> ready() => _call('ready');
+
+  /// Meldet das Gerät bei Google an. Liefert null ohne Google-Dienste.
+  Future<String?> registerPush(Map<String, String> config) => _call('registerPush', {'config': config});
+  Future<void> unregisterPush() => _call('unregisterPush');
+  Future<void> setAlarm(DateTime? at) => _call('alarm', {'at': at?.millisecondsSinceEpoch});
+
+  /// Chats, deren Benachrichtigung noch zu sehen ist.
+  Future<List<String>> shownNotifications() async => (await _call<List<Object?>>('shown'))?.cast<String>() ?? const [];
+
   Future<bool> batteryExempt() async => await _call<bool>('batteryExempt') ?? true;
   Future<void> askBatteryExempt() => _call('askBatteryExempt');
 

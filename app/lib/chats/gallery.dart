@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/i18n.dart';
+import 'links.dart';
 import 'media.dart';
 
 // Fotos und Videos im Verlauf: einzeln, als Stapel und im Vollbild.
@@ -41,8 +42,8 @@ List<List<Event>> groupMedia(List<Event> events, Event Function(Event) display) 
 
   for (final e in events) {
     final d = display(e);
-    // Antworten zeigen ihr Zitat, Fehlgeschlagenes muss sich einzeln erneut senden lassen.
-    if (!isVisual(d) || e.status.isError || e.inReplyToEventId() != null) {
+    // Antworten zeigen ihr Zitat, geteilte Beiträge ihren Knopf, Fehlgeschlagenes muss sich einzeln erneut senden lassen.
+    if (!isVisual(d) || e.status.isError || e.inReplyToEventId() != null || SharedPost.of(d) != null) {
       close();
       rows.add([e]);
       continue;
@@ -432,7 +433,9 @@ class _MediaViewerState extends State<MediaViewer> {
   @override
   Widget build(BuildContext context) {
     final event = _events[_at];
-    final caption = captionOf(widget.display(event));
+    final shown = widget.display(event);
+    final post = SharedPost.of(shown);
+    final caption = post == null ? captionOf(shown) : post.rest.isEmpty ? null : post.rest;
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: CallbackShortcuts(
@@ -482,7 +485,7 @@ class _MediaViewerState extends State<MediaViewer> {
               ),
               if (_bars) ...[
                 Positioned(left: 0, right: 0, top: 0, child: _top(context, event)),
-                Positioned(left: 0, right: 0, bottom: 0, child: _bottom(context, event, caption)),
+                Positioned(left: 0, right: 0, bottom: 0, child: _bottom(context, event, caption, post)),
               ],
             ]),
           ),
@@ -546,10 +549,10 @@ class _MediaViewerState extends State<MediaViewer> {
     );
   }
 
-  Widget _bottom(BuildContext context, Event e, String? caption) {
+  Widget _bottom(BuildContext context, Event e, String? caption, SharedPost? post) {
     final style = Theme.of(context).textTheme.bodyLarge?.copyWith(color: Colors.white);
     final reply = widget.canReply(e), react = widget.canReact(e);
-    if (caption == null && !reply && !react) return const SizedBox();
+    if (caption == null && post == null && !reply && !react) return const SizedBox();
     final mine = react ? widget.reactions(e) : const <String>{};
     return Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -562,7 +565,12 @@ class _MediaViewerState extends State<MediaViewer> {
                     ConstrainedBox(
                         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.25),
                         child: SingleChildScrollView(
-                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Text(caption, style: style))),
+                            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8), child: Text.rich(TextSpan(children: linkSpans(caption, style)), style: style))),
+                  if (post != null)
+                    Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                        child: Align(
+                            alignment: Alignment.centerLeft, child: PostButton(post, color: Colors.white))),
                   if (reply || react)
                     Padding(
                         padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),

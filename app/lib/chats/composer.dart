@@ -16,6 +16,7 @@ import '../core/networks.dart';
 import '../core/schedule.dart';
 import 'dialogs.dart';
 import 'stickers.dart';
+import 'voice.dart';
 import '../core/i18n.dart';
 
 /// Eingabezeile: Text, Anhänge, Sticker, Sprachnachricht und Termin.
@@ -57,6 +58,9 @@ class _ComposerState extends State<Composer> {
   DateTime? _since;
   Timer? _tick;
   String _mime = '';
+
+  /// Lautstärke der laufenden Aufnahme in Dezibel.
+  List<double> _levels = [];
 
   Room get _room => widget.room;
 
@@ -193,6 +197,9 @@ class _ComposerState extends State<Composer> {
         await r.start(RecordConfig(encoder: encoder, numChannels: 1, sampleRate: 48000, bitRate: 32000),
             path: kIsWeb ? '' : await tempPath('aufnahme'));
         if (!mounted) return r.dispose();
+        final levels = _levels = [];
+        // Endet von selbst, wenn der Rekorder aufgeräumt wird.
+        r.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) => levels.add(a.current), onError: (_) {});
         widget.onRecording?.call(true);
         setState(() {
           _recorder = r;
@@ -220,7 +227,7 @@ class _ComposerState extends State<Composer> {
             inReplyTo: widget.reply,
             extraContent: {
               'org.matrix.msc3245.voice': <String, Object?>{},
-              'org.matrix.msc1767.audio': {'duration': length},
+              'org.matrix.msc1767.audio': {'duration': length, 'waveform': voiceWaveform(_levels)},
             });
         widget.onDone();
       } finally {

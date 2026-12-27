@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chats/media.dart';
 import 'account.dart';
@@ -16,14 +17,23 @@ import 'i18n.dart';
 /// Läuft, solange jemand angemeldet ist: Benachrichtigungen, Regeln und
 /// automatische Umwandlung von Sprachnachrichten.
 class Background {
-  Background(this.account) {
+  /// [missed] kam an, während die App noch startete.
+  Background(this.account, this._prefs, {List<Event> missed = const []}) {
+    _since = switch (_prefs.getInt(_sinceKey)) { final ms? => DateTime.fromMillisecondsSinceEpoch(ms), null => null };
     _subs = [
-      account.client.onNotification.stream.listen(_notify),
-      account.client.onTimelineEvent.stream.listen(_incoming),
+      account.client.onNotification.stream.listen((e) => _track(_notify(e))),
+      account.client.onTimelineEvent.stream.listen((e) => _track(_incoming(e))),
       account.client.onTimelineEvent.stream.listen(_targets.count),
       account.client.onSync.stream.listen(_clear),
+      account.client.onSync.stream.listen((_) => _seen()),
       account.client.onSync.stream.listen((_) => _previews()),
     ];
+    for (final e in missed) {
+      _track(_notify(e));
+    }
+    _track(_restoreShown());
+    account.store.addListener(_setAlarm);
+    _setAlarm();
     _previews();
     _targets.refresh();
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -32,21 +42,73 @@ class Background {
     });
     Device.instance
       ..onReply = (room, text) async {
+        await account.client.roomsLoading;
         final r = account.client.getRoomById(RoomId(room));
         await r?.sendTextEvent(text, parseCommands: false);
         if (r != null) await _markRead(r);
       }
       ..onRead = (room) async {
+        await account.client.roomsLoading;
         final r = account.client.getRoomById(RoomId(room));
         if (r != null) await _markRead(r);
       };
   }
   final AccountService account;
+  final SharedPreferences _prefs;
   late final _targets = ShareTargets(account.client, account.store, account.usage);
   late final List<StreamSubscription<Object?>> _subs;
   final _shown = <String>{};
   late final Timer _clock;
   bool _waking = false;
+
+  static const _sinceKey = 'lastSync';
+
+  /// Wann zuletzt Nachrichten abgeholt wurden, auch vor einem Neustart der App.
+  DateTime? _since;
+  int _saved = 0;
+
+  void _seen() {
+    final now = DateTime.now();
+    _since = now;
+    if (now.millisecondsSinceEpoch - _saved < 30000) return;
+    _saved = now.millisecondsSinceEpoch;
+    _prefs.setInt(_sinceKey, _saved).ignore();
+  }
+
+  final _open = <Future<void>>{};
+  void _track(Future<void> work) {
+    final done = work.catchError((Object e) => Logs().w('Background work failed', e));
+    _open.add(done);
+    done.whenComplete(() => _open.remove(done));
+  }
+
+  /// Wartet, bis alles gemeldet und verarbeitet ist. Danach darf Android die App anhalten.
+  Future<void> settle() async {
+    await _wake();
+    final end = DateTime.now().add(const Duration(seconds: 40));
+    // Neue Ereignisse liefern die Streams erst nach dem laufenden Schritt.
+    await Future<void>.delayed(Duration.zero);
+    while (_open.isNotEmpty && DateTime.now().isBefore(end)) {
+      await Future.wait([..._open]).timeout(end.difference(DateTime.now()), onTimeout: () => const []);
+    }
+  }
+
+  DateTime? _alarm;
+
+  /// Stellt den Wecker für den nächsten zurückgestellten Chat, falls die App dann nicht läuft.
+  void _setAlarm() {
+    final next = account.store.snoozed.values.fold<DateTime?>(null, (a, b) => a == null || b.isBefore(a) ? b : a);
+    if (next == _alarm) return;
+    _alarm = next;
+    Device.instance.setAlarm(next).ignore();
+  }
+
+  /// Benachrichtigungen von vor einem Neustart verschwinden sonst nicht, wenn der Chat woanders gelesen wird.
+  Future<void> _restoreShown() async {
+    _shown.addAll(await Device.instance.shownNotifications());
+    await account.client.roomsLoading;
+    _clearRead();
+  }
 
   /// Holt zurückgestellte Chats zurück, sobald ihre Zeit gekommen ist.
   Future<void> _wake() async {
@@ -78,12 +140,13 @@ class Background {
       };
 
   /// Beim ersten Verbinden kommen alte Nachrichten an, die niemand mehr melden will.
-  static bool isFresh(Event e, [DateTime? now]) =>
-      (now ?? DateTime.now()).difference(e.originServerTs) < const Duration(minutes: 10);
+  /// War das Gerät länger offline, zählt alles seit dem letzten Abholen als neu.
+  static bool isFresh(Event e, {DateTime? since}) =>
+      e.originServerTs.isAfter((since ?? DateTime.now()).subtract(const Duration(minutes: 10)));
 
   Future<void> _notify(Event e) async {
     final r = e.room;
-    if (r.isBridgeControl || r.archived || !isFresh(e)) return;
+    if (r.isBridgeControl || r.archived || !isFresh(e, since: _since)) return;
     if (e.relationshipType == RelationshipTypes.edit || preview(e).isEmpty) return;
     if (_inFront && visible.contains(r.id) || account.store.isSnoozed(r.id)) return;
     await _show(r, e, e.originServerTs);
@@ -100,7 +163,9 @@ class Background {
         group: r.isGroup);
   }
 
-  void _clear(SyncUpdate _) {
+  void _clear(SyncUpdate _) => _clearRead();
+
+  void _clearRead() {
     for (final id in [..._shown]) {
       if ((account.client.getRoomById(RoomId(id))?.notificationCount ?? 0) > 0) continue;
       _shown.remove(id);
@@ -190,7 +255,7 @@ class Background {
 
   Future<void> _incoming(Event e) async {
     final r = e.room;
-    if (e.type != EventTypes.Message || e.senderId == account.client.userID || r.isBridgeControl || !isFresh(e)) return;
+    if (e.type != EventTypes.Message || e.senderId == account.client.userID || r.isBridgeControl || !isFresh(e, since: _since)) return;
     if (e.relationshipType == RelationshipTypes.edit) return;
     try {
       for (final rule in account.store.rules) {
@@ -214,6 +279,8 @@ class Background {
 
   void dispose() {
     _clock.cancel();
+    account.store.removeListener(_setAlarm);
+    _prefs.remove(_sinceKey).ignore();
     _targets.dispose();
     for (final s in _subs) {
       s.cancel();

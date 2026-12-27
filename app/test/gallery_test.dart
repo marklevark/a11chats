@@ -5,6 +5,7 @@ import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/gallery.dart';
 import 'package:a11chats/chats/image_editor.dart';
+import 'package:a11chats/chats/links.dart';
 import 'package:a11chats/theme.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
@@ -196,6 +197,72 @@ void main() {
     expect(find.textContaining('Drei Bilder mit Text'), findsOneWidget);
   });
 
+  testWidgets('Geteilter Beitrag: Knopf statt Link, auch bei schmalem Bild und im Vollbild', (t) async {
+    phone(t);
+    SharedPreferences.setMockInitialValues({'look': 'black'});
+    final theme = ThemeSettings(await SharedPreferences.getInstance());
+    const reel = 'https://www.instagram.com/reel/Abc/', link = '[$reel]($reel?id=1&is_sponsored=false)';
+    final all = [
+      photo('r1', w: 300, h: 500, from: '@x:example.org', caption: link),
+      photo('r2', w: 100, h: 900, caption: link),
+      photo('r3', w: 400, h: 200, from: '@x:example.org', caption: 'Ein Titel\n\n$link'),
+      message('r4', {'msgtype': 'm.text', 'body': link}, from: '@x:example.org'),
+    ];
+    expect(ids(all.sublist(0, 3)), [['r1'], ['r2'], ['r3']]);
+    await t.runAsync(() async {
+      for (final (i, e) in all.take(3).indexed) {
+        await paint(e.eventId, e.infoMap['w']! as int, e.infoMap['h']! as int, Colors.primaries[i * 4]);
+      }
+    });
+    final timeline = Timeline(room: room, chunk: TimelineChunk(events: all));
+    addTearDown(timeline.cancelSubscriptions);
+    Widget app(Widget home) => RepaintBoundary(
+        key: shot,
+        child: MaterialApp(debugShowCheckedModeBanner: false, theme: theme.theme(Brightness.dark), home: home));
+    await t.pumpWidget(app(Scaffold(
+        body: SingleChildScrollView(
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+      for (final e in all)
+        MessageBubble(
+            event: e,
+            timeline: timeline,
+            receipts: ReadReceipts(timeline),
+            theme: theme,
+            first: true,
+            showName: false,
+            onReply: null,
+            onActions: () {},
+            onOpen: () {},
+            onReact: (_, _) {}),
+    ])))));
+    await settle(t);
+    await save(t, 'post');
+    expect(find.text('View reel'), findsNWidgets(4));
+    expect(find.textContaining('instagram.com', findRichText: true), findsNothing);
+    expect(find.textContaining('Ein Titel', findRichText: true), findsOneWidget);
+    await t.drag(find.byType(SingleChildScrollView), const Offset(0, -900));
+    await settle(t);
+    await save(t, 'post_more');
+
+    await t.pumpWidget(app(MediaViewer(
+        events: [all.first],
+        start: 0,
+        display: (e) => e,
+        actions: (_) => const [],
+        onForward: (_) async {},
+        canReply: (_) => false,
+        onReply: (_, _) async => true,
+        canReact: (_) => false,
+        reactions: (_) => const {},
+        onReact: (_, _) async {},
+        older: (_) async => const [])));
+    await settle(t);
+    await t.tapAt(t.getCenter(find.byType(PageView)));
+    await settle(t);
+    await save(t, 'post_viewer');
+    expect(find.byType(PostButton), findsOneWidget);
+  });
+
   testWidgets('Vollbild: nur das Bild, Tippen zeigt die Leiste, Wischen blättert und lädt nach', (t) async {
     phone(t);
     final all = [
@@ -322,7 +389,7 @@ void main() {
   });
 
   test('Weiterleiten nimmt nur mit, was zum Bild gehört', () {
-    final c = forwardContent(photo('a', caption: 'Text', replyTo: 'x'));
+    final c = forwardContent(photo('a', caption: 'Text', replyTo: 'x'), room);
     expect(c.keys, unorderedEquals(['msgtype', 'body', 'filename', 'info', 'url']));
   });
 

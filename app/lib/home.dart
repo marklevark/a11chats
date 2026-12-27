@@ -27,7 +27,7 @@ class _HomeState extends State<Home> {
   void initState() {
     super.initState();
     Updates.instance.start();
-    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? PermissionsPage.showOnce(context) : null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? PermissionsPage.showOnce(context, widget.account.connection?.settled) : null);
   }
 
   @override

@@ -1,13 +1,12 @@
 import 'package:matrix/matrix.dart' hide Visibility;
 import 'package:material_ui/material_ui.dart';
-import 'package:url_launcher/url_launcher.dart';
 
 import '../core/format.dart';
 import '../core/networks.dart';
-import '../core/search.dart' show linkPattern;
 import '../theme.dart';
 import 'gallery.dart';
 import 'link_preview.dart';
+import 'links.dart';
 import 'media.dart';
 import 'swipe.dart';
 import '../core/i18n.dart';
@@ -141,6 +140,7 @@ class MessageBubble extends StatelessWidget {
     final sticker = display.hasAttachment && isStickerImage(display) && !event.redacted;
     final link = event.redacted ? null : LinkPreview.of(display);
     final text = _isText(display);
+    final post = SharedPost.of(display);
     final visual = !event.redacted && isVisual(display);
     final at = _all.last.originServerTs;
     final quote = event.inReplyToEventId() != null;
@@ -200,12 +200,15 @@ class MessageBubble extends StatelessWidget {
                 // Dafür muss erst ihre Breite feststehen, was einen zweiten
                 // Durchgang kostet. Reiner Text kommt ohne aus.
                 child: _intrinsic(
-                  !text || quote,
+                  !text || quote || post != null,
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     ?name,
                     ?quoted,
                     if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
-                    if (text)
+                    if (text && post != null) ...[
+                      if (post.rest.isNotEmpty) _text(post.rest, t, fg),
+                      _postBar(post, fg, info),
+                    ] else if (text)
                       Stack(children: [
                         _text(_words(display), t, fg, info),
                         Positioned(right: 0, bottom: 0, child: info),
@@ -216,7 +219,10 @@ class MessageBubble extends StatelessWidget {
                         ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 280),
                             child: Text(transcript!, style: t.textTheme.bodyMedium?.copyWith(color: fg))),
-                      Align(alignment: Alignment.centerRight, child: info),
+                      if (post != null)
+                        _postBar(post, fg, info)
+                      else
+                        Align(alignment: Alignment.centerRight, child: info),
                     ],
                   ]),
                 ),
@@ -276,7 +282,16 @@ class MessageBubble extends StatelessWidget {
     if (e.type == EventTypes.Encrypted || e.messageType == MessageTypes.BadEncrypted) {
       return Text(tr('This message can\'t be decrypted yet.'), style: soft);
     }
-    if (e.hasAttachment) return MediaContent(event: e, color: fg);
+    if (e.hasAttachment) {
+      final media = MediaContent(event: e, color: fg);
+      final caption = SharedPost.of(e)?.rest ?? captionOf(e) ?? '';
+      if (caption.isEmpty) return media;
+      return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        media,
+        const SizedBox(height: 6),
+        _text(caption, t, fg),
+      ]);
+    }
     if (lostMedia(e) case final lost?) {
       // Nach einer Leerzeile folgt die Bildunterschrift.
       final caption = e.text.split('\n\n').skip(1).join('\n\n');
@@ -304,11 +319,11 @@ class MessageBubble extends StatelessWidget {
   /// daran, der mitgeschickte Text unten. Ohne Text steht die Uhrzeit darunter.
   Widget _visual(ThemeData t, Color bg, Color fg, Widget info, {Widget? name, Widget? quote}) {
     final shown = [for (final e in _all) e.getDisplayEvent(timeline)];
-    final (caption, link) = shown
-            .map((e) => (captionOf(e), LinkPreview.of(e)))
+    final (caption, link, post) = shown
+            .map((e) => (captionOf(e), LinkPreview.of(e), SharedPost.of(e)))
             .where((c) => c.$1 != null)
             .firstOrNull ??
-        (null, null);
+        (null, null, null);
     final round = Radius.circular(theme.radius);
     final below = caption == null
         ? null
@@ -320,7 +335,11 @@ class MessageBubble extends StatelessWidget {
                     BorderRadius.vertical(top: stack.isEmpty ? Radius.zero : round, bottom: round)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
               if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
-              SizedBox(
+              if (post != null) ...[
+                if (post.rest.isNotEmpty) _text(post.rest, t, fg),
+                _postBar(post, fg, info),
+              ] else
+                SizedBox(
                   width: double.infinity,
                   child: Stack(children: [
                     _text(caption, t, fg, info),
@@ -343,29 +362,29 @@ class MessageBubble extends StatelessWidget {
     ]);
   }
 
-  /// Am Ende bleibt Platz für die Uhrzeit, die unten rechts darüberliegt.
-  Widget _text(String text, ThemeData t, Color fg, Widget info) {
+  /// Knopf zum Beitrag, rechts daneben die Uhrzeit. Ist es zu eng, steht sie darunter.
+  Widget _postBar(SharedPost post, Color fg, Widget info) => Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          overflowAlignment: OverflowBarAlignment.end,
+          spacing: 12,
+          overflowSpacing: 4,
+          children: [PostButton(post, color: fg), info]));
+
+  /// Mit [info] bleibt am Ende Platz für die Uhrzeit, die unten rechts darüberliegt.
+  Widget _text(String text, ThemeData t, Color fg, [Widget? info]) {
     final style = t.textTheme.bodyLarge?.copyWith(color: fg);
-    final spans = <InlineSpan>[];
-    var pos = 0;
-    for (final m in linkPattern.allMatches(text)) {
-      spans.add(TextSpan(text: text.substring(pos, m.start)));
-      final url = m[0]!;
-      spans.add(WidgetSpan(
-          alignment: PlaceholderAlignment.baseline,
-          baseline: TextBaseline.alphabetic,
-          child: InkWell(
-              onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
-              child: Text(url, style: style?.copyWith(decoration: TextDecoration.underline)))));
-      pos = m.end;
-    }
-    spans
-      ..add(TextSpan(text: text.substring(pos)))
-      ..add(WidgetSpan(
-          child: ExcludeSemantics(
-              child: Visibility.maintain(
-                  visible: false, child: Padding(padding: const EdgeInsets.only(left: 10), child: info)))));
-    return Text.rich(TextSpan(children: spans), style: style);
+    return Text.rich(
+        TextSpan(children: [
+          ...linkSpans(text, style),
+          if (info != null)
+            WidgetSpan(
+                child: ExcludeSemantics(
+                    child: Visibility.maintain(
+                        visible: false, child: Padding(padding: const EdgeInsets.only(left: 10), child: info)))),
+        ]),
+        style: style);
   }
 }
 

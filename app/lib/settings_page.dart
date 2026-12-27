@@ -186,9 +186,23 @@ class _NotificationsState extends State<_Notifications> with _Work {
                   if (!ok) {
                     return say(tr('Notifications are blocked for A11Chats. Please allow them in your device settings.'));
                   }
-                  if (!await Device.instance.batteryExempt()) await Device.instance.askBatteryExempt();
+                  final push = widget.account.connection?.ready ?? false;
+                  if (!push && !await Device.instance.batteryExempt()) await Device.instance.askBatteryExempt();
                   say(tr('Notifications are on.'));
                 })),
+        if (widget.account.connection case final c?)
+          ListenableBuilder(
+              listenable: c,
+              builder: (context, _) => c.offered != true
+                  ? const SizedBox.shrink()
+                  : SwitchListTile(
+                      secondary: const Icon(Icons.bolt_outlined),
+                      title: Text(tr('Push via Google')),
+                      subtitle: Text(c.wanted && c.problem
+                          ? tr('The test signal didn\'t arrive. A11Chats stays connected by itself.')
+                          : tr('Saves battery. Google only gets an empty wake-up signal, without text, sender or chat.')),
+                      value: c.wanted,
+                      onChanged: busy ? null : (on) => run(() => c.setWanted(on)))),
         if (Device.android)
           ListTile(
               leading: const Icon(Icons.settings_outlined),
