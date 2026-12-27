@@ -69,7 +69,7 @@ cd a11chats
 ./install.sh
 ```
 
-The script asks for an address, a username and a password, sets up encryption and starts everything. Its prompts are in German for now. Keep the recovery code it shows you in a safe place.
+The script asks for an address, a username and a password, sets up encryption and starts everything. Keep the recovery code it shows you in a safe place.
 
 **2. Install the app.** Get the APK from the same release. Most phones need the file ending in `arm64-v8a.apk`. The web app is available at your server's address.
 

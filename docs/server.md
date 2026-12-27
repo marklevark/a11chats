@@ -9,8 +9,6 @@
 - [Backup](#backup)
 - [Updates](#updates)
 
-The scripts currently print their messages in German.
-
 ## Setup
 
 You need Linux, Docker with Compose, `cryptsetup`, `python3`, `openssl` and an HTTPS address through a tunnel or reverse proxy. Run the script as a regular user. It asks for your Linux password through `sudo`.
@@ -26,7 +24,7 @@ cd a11chats
 
 You can also install from source. Build the web app first ([app/README.md](../app/README.md), in German), copy it to `web/`, then run `./install.sh`.
 
-The script asks for an address (`Adresse`), a username (`Benutzername`) and a password (`Passwort`, at least 12 characters), sets up encryption and starts everything. The address can't be changed later. From then on, A11Chats also starts by itself after a reboot. Keep the recovery code (`Notfall-Code`) in a safe place.
+The script asks for an address, a username and a password (at least 12 characters), sets up encryption and starts everything. The address can't be changed later. From then on, A11Chats also starts by itself after a reboot. Keep the recovery code in a safe place. The scripts use English, or German if the system language (`LANG`) is German.
 
 The proxy listens on `HTTP_BIND`. Point your tunnel or reverse proxy there, or use `compose.tunnel.yml` if it runs in Docker itself. All settings are in `.env`, see [.env.example](../.env.example).
 

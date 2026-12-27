@@ -4,11 +4,11 @@
 if [ "${1:-}" = "--stdin" ]; then
   IFS= read -r pw
 else
-  read -rsp "Passwort für $OWNER (mindestens 12 Zeichen): " pw; echo
-  read -rsp "Passwort wiederholen: " pw2; echo
-  [ "$pw" = "$pw2" ] || die "Die Passwörter stimmen nicht überein"
+  read -rsp "$(msg "Password for $OWNER (at least 12 characters): " "Passwort für $OWNER (mindestens 12 Zeichen): ")" pw; echo
+  read -rsp "$(msg "Repeat the password: " "Passwort wiederholen: ")" pw2; echo
+  [ "$pw" = "$pw2" ] || die "The passwords do not match" "Die Passwörter stimmen nicht überein"
 fi
-[ "${#pw}" -ge 12 ] || die "Das Passwort ist zu kurz"
+[ "${#pw}" -ge 12 ] || die "The password is too short" "Das Passwort ist zu kurz"
 # Der Server bekommt nur einen abgeleiteten Schlüssel, nie das Passwort selbst.
 # Muss zu DerivedKeys in app/lib/core/account.dart passen.
 printf '%s' "$pw" | python3 -c '
