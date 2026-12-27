@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Richtet a11chats einmalig ein. Danach läuft alles über die App.
+# Richtet A11Chats einmalig ein. Danach läuft alles über die App.
 set -euo pipefail
 cd "$(dirname "$0")"
 die() { echo "Fehler: $*" >&2; exit 1; }

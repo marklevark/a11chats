@@ -1,16 +1,27 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:a11chats/api.dart';
 import 'package:a11chats/connect_page.dart';
+import 'package:a11chats/core/imports.dart';
 import 'package:a11chats/core/networks.dart';
+import 'package:a11chats/networks_page.dart';
+import 'package:a11chats/permissions_page.dart';
+import 'package:a11chats/core/updates.dart';
+import 'package:a11chats/update_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:intl/date_symbol_data_local.dart';
 
 final session = Session(Uri.parse('https://chat.example.org'), '@alice:chat.example.org', 'token');
 
 void main() {
+  setUpAll(initializeDateFormatting);
+
   test('Serveradresse wird ergänzt und geprüft', () {
     expect('${parseServer(' chat.example.org ')}', 'https://chat.example.org');
     expect('${parseServer('https://chat.example.org/pfad?x=1')}', 'https://chat.example.org');
@@ -96,4 +107,218 @@ void main() {
     await tester.pumpAndSettle();
     expect(result, isTrue);
   });
+
+  testWidgets('Neu verbinden geht erst, wenn die alten Chats weg sind', (tester) async {
+    var left = 3, connected = true;
+    final changes = StreamController<void>.broadcast();
+    final client = MockClient((r) async {
+      if (r.method == 'POST') connected = false;
+      final whatsapp = r.url.path.contains('whatsapp');
+      return http.Response(
+          jsonEncode({
+            'login_ids': [if (whatsapp && connected) 'L'],
+            'logins': [if (whatsapp && connected) {'id': 'L', 'name': 'Alice', 'state': {'state_event': 'CONNECTED'}}],
+          }),
+          200);
+    });
+    await tester.pumpWidget(MaterialApp(
+        home: NetworksPage(
+            api: Api(session, client),
+            onLogout: () {},
+            chatsLeft: (id) => id == 'whatsapp' ? left : 0,
+            changes: changes.stream)));
+    await tester.pumpAndSettle();
+    VoidCallback? connect() => tester.widgetList<FilledButton>(find.byType(FilledButton)).first.onPressed;
+    expect(find.textContaining('Removing old chats'), findsNothing);
+    await tester.tap(find.text('Disconnect'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Disconnect').last);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('3 left'), findsOneWidget);
+    expect(connect(), isNull);
+    left = 1;
+    changes.add(null);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('1 left'), findsOneWidget);
+    await tester.pump(const Duration(minutes: 3));
+    expect(connect(), isNotNull, reason: 'hängt es, darf man trotzdem verbinden');
+    left = 0;
+    changes.add(null);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Removing old chats'), findsNothing);
+    expect(connect(), isNotNull);
+  });
+
+  testWidgets('Import: jedes Netzwerk zeigt seinen eigenen Stand', (tester) async {
+    var active = <String, Object>{
+      'whatsapp': {'messages': 250, 'chats': 3, 'waiting': 750},
+      'signal': {'messages': 40, 'chats': 1, 'waiting': null},
+    };
+    String? header;
+    final client = MockClient((r) async {
+      if (r.url.path.endsWith('/import')) {
+        header = r.headers['Authorization'];
+        return http.Response(jsonEncode({'networks': active}), 200);
+      }
+      return http.Response(
+          jsonEncode({
+            'logins': [{'id': 'L', 'name': 'Alice', 'state': {'state_event': 'CONNECTED'}}],
+          }),
+          200);
+    });
+    final imports = Imports(session, client);
+    await tester.pumpWidget(MaterialApp(
+        home: NetworksPage(
+            api: Api(session, client),
+            onLogout: () {},
+            chatsLeft: (_) => 0,
+            changes: const Stream.empty(),
+            imports: imports)));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
+    expect(header, 'Bearer token');
+    expect(find.text('Loading older messages: 250 of about 1,000'), findsOneWidget);
+    expect(find.text('Loading older messages: 40 so far'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
+    expect(describeImports(imports.active), 'Loading older messages: WhatsApp 25 %, Signal 40 messages');
+    active = {};
+    await tester.pump(const Duration(seconds: 9));
+    await tester.pump();
+    expect(find.byType(LinearProgressIndicator), findsNothing);
+    imports.dispose();
+  });
+
+  testWidgets('Berechtigungen: erklärt, fragt und führt nach der zweiten Absage in die Einstellungen', (tester) async {
+    tester.view.physicalSize = const Size(1200, 4000);
+    addTearDown(tester.view.reset);
+    final calls = <String>[];
+    var microphone = false;
+    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('a11chats/device'), (c) async {
+      calls.add(c.method);
+      return switch (c.method) {
+        'permissions' => {'notifications': true, 'battery': true, 'contacts': false, 'microphone': microphone},
+        'askMicrophone' => microphone = true,
+        'askContacts' => false,
+        _ => null,
+      };
+    });
+    await tester.pumpWidget(const MaterialApp(home: PermissionsPage()));
+    await tester.pumpAndSettle();
+    expect(find.text('Allow'), findsNWidgets(2));
+    await tester.tap(find.text('Allow').last);
+    await tester.pumpAndSettle();
+    expect(find.text('Allow'), findsOneWidget);
+    await tester.tap(find.text('Allow'));
+    await tester.pumpAndSettle();
+    expect(calls, isNot(contains('openSettings')));
+    await tester.tap(find.text('Allow'));
+    await tester.pumpAndSettle();
+    expect(calls, contains('openSettings'));
+  });
+
+  testWidgets('Gleich nach der Anmeldung heißt es nicht „Verbindung verloren“', (tester) async {
+    Map<String, Object?>? state = {};
+    final client = MockClient((r) async => http.Response(
+        jsonEncode({
+          'logins': [
+            if (r.url.path.contains('gmessages')) {'id': 'L', 'name': '', 'state': state}
+          ],
+        }),
+        200));
+    await tester.pumpWidget(MaterialApp(
+        home: NetworksPage(api: Api(session, client), onLogout: () {}, chatsLeft: (_) => 0, changes: const Stream.empty())));
+    Future<void> next(int seconds) async {
+      await tester.pump(Duration(seconds: seconds));
+      await tester.pump();
+      await tester.pump();
+    }
+
+    await next(0);
+    expect(find.text('Connecting …'), findsOneWidget);
+    expect(find.textContaining('Connection lost'), findsNothing);
+    expect(find.text('Disconnect'), findsOneWidget);
+    state = {'state_event': 'TRANSIENT_DISCONNECT', 'error': 'gm-phone-not-responding'};
+    await next(5);
+    expect(find.textContaining('isn\'t responding'), findsOneWidget);
+    state = {'state_event': 'CONNECTED'};
+    await next(5);
+    expect(find.text('Connected'), findsOneWidget, reason: 'kommt ohne Zutun');
+    state = {'state_event': 'BAD_CREDENTIALS'};
+    await next(61);
+    expect(find.textContaining('Connection lost'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  test('Versionen werden als Zahlen verglichen', () {
+    for (final (a, b, newer) in [
+      ('0.3.2', '0.3.1', true),
+      ('v0.10.0', '0.9.9', true),
+      ('1.0', '0.9.9', true),
+      ('0.3.1', '0.3.1', false),
+      ('0.3', '0.3.0', false),
+      ('0.3.0', '0.3.1', false),
+    ]) {
+      expect(isNewer(a, b), newer, reason: '$a / $b');
+    }
+  });
+
+  test('Update: nimmt die Datei für den Prozessor des Geräts', () {
+    Map<String, dynamic> file(String abi) => {
+          'name': 'a11chats-0.4.0-$abi.apk',
+          'browser_download_url': 'https://example.org/$abi',
+          'size': 5,
+          'digest': 'sha256:$abi',
+        };
+    final j = {'tag_name': 'v0.4.0', 'body': null, 'assets': [file('x86_64'), file('armeabi-v7a'), file('arm64-v8a')]};
+    final r = Release.fromJson(j, ['arm64-v8a', 'armeabi-v7a'])!;
+    expect((r.version, r.notes, '${r.url}', r.sha256), ('0.4.0', '', 'https://example.org/arm64-v8a', 'arm64-v8a'));
+    expect(Release.fromJson(j, ['x86']), isNull);
+    expect(Release.fromJson({'tag_name': 'v1', 'assets': <Map<String, dynamic>>[]}, ['x86']), isNull);
+  });
+
+  testWidgets('Update: gefunden, angezeigt, ausgeblendet, Fehler verständlich', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    const channel = MethodChannel('a11chats/device');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (c) async => switch (c.method) {
+          'appInfo' => {'version': '0.3.1', 'abis': ['arm64-v8a']},
+          _ => null,
+        });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    var status = 200;
+    final updates = Updates(MockClient((r) async => r.url.host == 'api.github.com'
+        ? http.Response(
+            jsonEncode({
+              'tag_name': 'v0.4.0',
+              'body': 'Neue Suche',
+              'assets': [
+                {'name': 'a11chats-0.4.0-arm64-v8a.apk', 'browser_download_url': 'https://example.org/a', 'size': 29435476}
+              ]
+            }),
+            status)
+        : http.Response('', 500)));
+    addTearDown(updates.dispose);
+    await tester.pumpWidget(MaterialApp(home: Scaffold(body: UpdateLine(updates: updates))));
+    expect(find.byType(ListTile), findsNothing);
+    await updates.start();
+    await tester.pump();
+    await tester.tap(find.text('Version 0.4.0 is available'));
+    await tester.pumpAndSettle();
+    expect(find.text('Installed: 0.3.1'), findsOneWidget);
+    expect(find.text('Neue Suche'), findsOneWidget);
+    expect(find.text('Update (30 MB)'), findsOneWidget);
+
+    status = 500;
+    await updates.check(quiet: true);
+    expect((updates.problem, updates.available?.version), (null, '0.4.0'));
+    await updates.check();
+    expect(updates.problem, contains('try again later'));
+
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('Hide'));
+    await tester.pumpAndSettle();
+    expect(find.byType(ListTile), findsNothing);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 }

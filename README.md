@@ -1,4 +1,4 @@
-# a11chats
+# A11Chats
 
 Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn in einer App für Android und Web.
 
@@ -6,9 +6,12 @@ Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google M
 
 ## Funktionen
 
-- Ein Posteingang für alle Netzwerke, mit Filtern, Labels, Archiv, Anpinnen und Stummschalten
+- Ein Posteingang für alle Netzwerke, mit kombinierbaren Filtern, Labels, Archiv, Anpinnen, Stummschalten und Zurückstellen
 - Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
-- Suche in allen Nachrichten, geplante Nachrichten, Chats derselben Person zusammenfassen
+- Suche in allen Nachrichten, auch mit Tippfehlern, nach Zeitraum oder nur in Fotos, Dateien und Links
+- Infos zu Chats und Gruppen mit Mitgliedern, Medien, Lesezeichen und selbstlöschenden Nachrichten
+- Linkvorschauen, soweit das Netzwerk sie mitschickt. Die App ruft dafür keine Seiten auf
+- Geplante Nachrichten, Chats derselben Person zusammenfassen
 - Benachrichtigungen ohne Google oder andere Push-Dienste
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
 - Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
@@ -29,11 +32,11 @@ Voraussetzungen: Linux, Docker mit Compose, `cryptsetup`, `python3`, `openssl` u
 ./install.sh
 ```
 
-Das Skript fragt nach Adresse, Benutzername und Passwort, richtet die Verschlüsselung ein und startet alles. Danach startet a11chats auch nach Neustarts von selbst. Den angezeigten Notfall-Code gut aufheben.
+Das Skript fragt nach Adresse, Benutzername und Passwort, richtet die Verschlüsselung ein und startet alles. Danach startet A11Chats auch nach Neustarts von selbst. Den angezeigten Notfall-Code gut aufheben.
 
 WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden.
 
-**Alter Verlauf:** Die Netzwerke liefern ältere Nachrichten nur beim Verbinden. Bei WhatsApp wird der volle Verlauf angefragt, wie weit er reicht, entscheidet WhatsApp. Das Handy sollte dabei entsperrt und im WLAN sein. Fotos und Sprachnachrichten, die WhatsApp und das Handy schon gelöscht haben, fehlen. Beim Trennen werden die Chats des Netzwerks aus a11chats entfernt.
+**Alter Verlauf:** Die Netzwerke liefern ältere Nachrichten nur beim Verbinden. Bei WhatsApp wird der volle Verlauf angefragt, wie weit er reicht, entscheidet WhatsApp. Das Handy sollte dabei entsperrt und im WLAN sein. Fotos und Sprachnachrichten, die WhatsApp und das Handy schon gelöscht haben, fehlen. Wie weit das Laden ist, steht in der App über der Chatliste und unter „Netzwerke“. Beim Trennen werden die Chats des Netzwerks aus A11Chats entfernt.
 
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft.
 
@@ -56,6 +59,8 @@ Nach einem Totalausfall: auf dem neuen Gerät `install.sh` mit derselben Adresse
 git pull && scripts/setup.sh
 ```
 
+Die Android-App sucht selbst nach neuen Versionen in den [Releases](https://github.com/tp-97/a11chats/releases) und aktualisiert sich nach einem Tipp, zu finden unter „Einstellungen → App-Update“. Die Suche lässt sich dort abschalten.
+
 ## Mitentwickeln
 
 Vor dem ersten Commit die Prüfung gegen Geheimnisse und persönliche Daten einschalten:
@@ -68,10 +73,10 @@ Eigene Suchmuster (Domain, Name, IP-Adressen) zeilenweise in `.private-patterns`
 
 ## Hinweis
 
-a11chats ist ein unabhängiges Projekt und steht in keiner Verbindung zu den genannten Anbietern. Die Bridges nutzen teils inoffizielle Schnittstellen; Anbieter können Konten einschränken oder sperren.
+A11Chats ist ein unabhängiges Projekt und steht in keiner Verbindung zu den genannten Anbietern. Die Bridges nutzen teils inoffizielle Schnittstellen; Anbieter können Konten einschränken oder sperren.
 
 ## Lizenz
 
 [AGPL-3.0](LICENSE)
 
-Die Netzwerk-Logos stammen aus [Simple Icons](https://simpleicons.org) (CC0). Die Marken gehören ihren Inhabern, a11chats steht mit ihnen in keiner Verbindung.
+Die Netzwerk-Logos stammen aus [Simple Icons](https://simpleicons.org) (CC0). Die Marken gehören ihren Inhabern, A11Chats steht mit ihnen in keiner Verbindung.

@@ -38,8 +38,11 @@ services:
     environment:
       UID: ${A11_UID:-1000}
       GID: ${A11_GID:-1000}
+      PYTHONPATH: /erweiterungen
+      PYTHONDONTWRITEBYTECODE: "1"
     volumes:
       - { type: bind, source: "${DATA_DIR}/synapse", target: /data, bind: { create_host_path: false } }
+      - ./config/synapse:/erweiterungen:ro
     depends_on:
       postgres: { condition: service_healthy }
 

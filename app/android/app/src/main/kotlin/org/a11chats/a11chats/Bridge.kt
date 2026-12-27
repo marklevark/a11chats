@@ -26,6 +26,7 @@ object Bridge {
     const val WEB_LOGIN = 71
     private const val ASK_NOTIFICATIONS = 72
     private const val ASK_CONTACTS = 73
+    private const val ASK_MICROPHONE = 74
 
     var activity: Activity? = null
     private var engine: FlutterEngine? = null
@@ -75,10 +76,26 @@ object Bridge {
                 if (Build.VERSION.SDK_INT < 33) result.success(Notifications.allowed(app))
                 else ask(result, ASK_NOTIFICATIONS, Manifest.permission.POST_NOTIFICATIONS)
             "askContacts" -> ask(result, ASK_CONTACTS, Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
+            "askMicrophone" -> ask(result, ASK_MICROPHONE, Manifest.permission.RECORD_AUDIO)
+            "permissions" -> result.success(mapOf(
+                "notifications" to Notifications.allowed(app),
+                "battery" to batteryExempt(),
+                "contacts" to granted(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)),
+                "microphone" to granted(arrayOf(Manifest.permission.RECORD_AUDIO))))
+            "openSettings" -> {
+                val i = if (call.argument<String>("page") == "notifications" && Build.VERSION.SDK_INT >= 26)
+                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+                else Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${app.packageName}"))
+                activity?.startActivity(i)
+                result.success(null)
+            }
+            "pinChat" -> result.success(Shortcuts.pin(app, call.argument<String>("room")!!, call.argument<String>("name")!!,
+                call.argument<ByteArray>("picture")))
+            "appInfo" -> result.success(Updater.info(app))
+            "installUpdate" -> work(result) { Updater.install(app, call.argument<String>("path")!!, call.argument<String>("sha256")) }
             "startBackground" -> { SyncService.start(app); result.success(null) }
             "stopBackground" -> { SyncService.stop(app); Notifications.clear(app); result.success(null) }
-            "batteryExempt" ->
-                result.success(app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName))
+            "batteryExempt" -> result.success(batteryExempt())
             "askBatteryExempt" -> {
                 @SuppressLint("BatteryLife") // Ohne Push-Dienst braucht die Verbindung diese Ausnahme.
                 val i = Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:${app.packageName}"))
@@ -105,6 +122,9 @@ object Bridge {
         }
     }
 
+    private fun batteryExempt() =
+        app.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(app.packageName)
+
     private fun work(result: MethodChannel.Result, action: () -> Any?) = thread {
         val r = runCatching(action)
         main.post {
@@ -126,12 +146,17 @@ object Bridge {
     private fun granted(p: Array<out String>) = p.all { app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     fun permissionResult(code: Int) {
-        if (code != ASK_NOTIFICATIONS && code != ASK_CONTACTS) return
+        if (code !in ASK_NOTIFICATIONS..ASK_MICROPHONE) return
         pending?.success(granted(asked))
         pending = null
     }
 
     fun webLoginResult(data: Intent?) {
+        data?.getStringExtra("problem")?.let {
+            pending?.error("webLogin", it, null)
+            pending = null
+            return
+        }
         val json = data?.getStringExtra("values")?.let(::JSONObject)
         pending?.success(json?.keys()?.asSequence()?.associateWith { json.getString(it) })
         pending = null

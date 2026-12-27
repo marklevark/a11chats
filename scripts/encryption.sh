@@ -4,7 +4,7 @@
 #   encryption.sh create   anlegen, Schlüssel erzeugen, Autostart einrichten
 #   encryption.sh autostart  Autostart erneut einrichten
 #   encryption.sh open     von Hand öffnen (fragt nach dem Notfall-Code)
-#   encryption.sh close    a11chats stoppen und Speicher schließen
+#   encryption.sh close    A11Chats stoppen und Speicher schließen
 #   encryption.sh status
 . "$(dirname "$0")/lib.sh"
 : "${VAULT_FILE:?}"
@@ -86,7 +86,7 @@ autostart() {
 
   sudo tee "$unit" >/dev/null <<U
 [Unit]
-Description=a11chats
+Description=A11Chats
 Requires=docker.service
 After=docker.service network-online.target
 Wants=network-online.target

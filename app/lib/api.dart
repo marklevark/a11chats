@@ -74,9 +74,16 @@ class Account {
   Account(Map<String, dynamic> j)
       : id = j['id'] as String,
         name = j['name'] as String? ?? '',
-        state = (j['state'] as Map?)?['state_event'] as String? ?? '';
-  final String id, name, state;
-  bool get ok => state == 'CONNECTED' || state == 'BACKFILLING' || state == 'CONNECTING';
+        state = (j['state'] as Map?)?['state_event'] as String? ?? '',
+        error = (j['state'] as Map?)?['error'] as String? ?? '';
+  final String id, name, state, error;
+
+  /// Nur hier hilft erneutes Anmelden. Alles andere stellt die Bridge selbst wieder her.
+  bool get ok => !const {'BAD_CREDENTIALS', 'LOGGED_OUT', 'UNKNOWN_ERROR'}.contains(state);
+
+  /// Noch nicht bereit. Direkt nach der Anmeldung meldet die Bridge einige Sekunden lang gar keinen Stand.
+  bool get waiting => ok && state != 'CONNECTED' && state != 'BACKFILLING';
+  bool get phoneSilent => waiting && error.contains('phone-not-responding');
 }
 
 class Api {
@@ -165,7 +172,7 @@ class Api {
       if (decoded is Map<String, dynamic>) json = decoded;
     } catch (_) {
       if (response.statusCode < 300 && response.body.isNotEmpty) {
-        throw ApiException(tr('There is no a11chats server at this address.'));
+        throw ApiException(tr('There is no A11Chats server at this address.'));
       }
     }
     if (response.statusCode < 300) return json;

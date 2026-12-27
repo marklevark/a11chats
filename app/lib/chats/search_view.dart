@@ -1,13 +1,60 @@
 import 'dart:async';
 
-import 'package:matrix/matrix.dart';
+import 'package:intl/intl.dart';
+import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
+import '../core/fuzzy.dart';
+import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../core/search.dart';
 import 'avatar.dart';
-import '../core/i18n.dart';
+import 'media.dart';
+
+/// Auswahl, welche Art von Nachricht gesucht wird.
+List<Widget> kindChips(Kind now, ValueChanged<Kind> onChanged) => [
+      for (final (kind, label) in [
+        (Kind.media, tr('Photos and videos')),
+        (Kind.files, tr('Files')),
+        (Kind.links, tr('Links')),
+      ])
+        FilterChip(
+            showCheckmark: false,
+            label: Text(label),
+            selected: now == kind,
+            onSelected: (v) => onChanged(v ? kind : Kind.any)),
+    ];
+
+/// Zeitraum der Suche. Zeigt nach der Auswahl die Tage und lässt sich wieder entfernen.
+class DateChip extends StatelessWidget {
+  const DateChip({super.key, required this.range, required this.onChanged});
+  final DateTimeRange? range;
+  final ValueChanged<DateTimeRange?> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final f = DateFormat(language == 'de' ? 'dd.MM.yy' : 'dd/MM/yy');
+    final r = range;
+    return InputChip(
+        showCheckmark: false,
+        avatar: const Icon(Icons.calendar_today_outlined, size: 18),
+        label: Text(r == null
+            ? tr('Date')
+            : r.start == r.end
+                ? f.format(r.start)
+                : '${f.format(r.start)} – ${f.format(r.end)}'),
+        selected: r != null,
+        deleteButtonTooltipMessage: tr('Remove date'),
+        onDeleted: r == null ? null : () => onChanged(null),
+        onPressed: () async {
+          final now = DateTime.now();
+          final pick = await showDateRangePicker(
+              context: context, firstDate: DateTime(2005), lastDate: now, currentDate: now, initialDateRange: r);
+          if (pick != null) onChanged(DateTimeRange(start: dayOf(pick.start), end: dayOf(pick.end)));
+        });
+  }
+}
 
 /// Trefferliste: erst passende Chats, darunter passende Nachrichten.
 class SearchView extends StatefulWidget {
@@ -15,20 +62,30 @@ class SearchView extends StatefulWidget {
       {super.key,
       required this.client,
       required this.query,
-      required this.chats,
+      this.kind = Kind.any,
+      this.range,
+      this.chats = const [],
       required this.rooms,
+      this.single = false,
       required this.onOpen});
   final Client client;
   final String query;
+  final Kind kind;
+  final DateTimeRange? range;
   final List<Widget> chats;
   final List<Room> rooms;
+
+  /// In nur einem Chat steht statt des Chatnamens, wer geschrieben hat.
+  final bool single;
   final ValueChanged<Event> onOpen;
   @override
   State<SearchView> createState() => _SearchViewState();
 }
 
 class _SearchViewState extends State<SearchView> {
-  late final _search = MessageSearch(widget.rooms, widget.query);
+  // Ohne Suchtext passt fast alles, dann kommt es in Portionen.
+  late final _search = MessageSearch(widget.rooms, widget.query,
+      range: widget.range, kind: widget.kind, page: widget.query.isEmpty ? 60 : null);
   late final Timer _wait;
 
   @override
@@ -47,9 +104,22 @@ class _SearchViewState extends State<SearchView> {
 
   /// Ausschnitt rund um den Treffer.
   String _snippet(Event e) {
-    final text = e.plaintextBody.replaceAll('\n', ' ');
-    final at = text.toLowerCase().indexOf(widget.query.toLowerCase().split(' ').first);
-    return at > 40 ? '… ${text.substring(at - 30)}' : text;
+    final text = (e.hasAttachment ? preview(e) : e.plaintextBody).replaceAll('\n', ' ');
+    final word = Fuzzy(widget.query).words.firstOrNull;
+    final at = word == null ? 0 : fold(text).indexOf(word);
+    return at > 40 && at - 30 < text.length ? '… ${text.substring(at - 30)}' : text;
+  }
+
+  Widget _tile(Event e, TextTheme t) {
+    final name = widget.single ? e.senderFromMemoryOrFallback.calcDisplayname() : e.room.title;
+    return ListTile(
+        leading: widget.single
+            ? null
+            : A11Avatar(client: widget.client, name: name, uri: e.room.avatar, network: e.room.network, size: 42),
+        title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
+        subtitle: Text(_snippet(e), maxLines: 2, overflow: TextOverflow.ellipsis),
+        trailing: Text(listTime(e.originServerTs), style: t.bodySmall),
+        onTap: () => widget.onOpen(e));
   }
 
   @override
@@ -60,28 +130,111 @@ class _SearchViewState extends State<SearchView> {
         child: Text(s, style: t.textTheme.labelLarge?.copyWith(color: t.colorScheme.primary)));
     return ListenableBuilder(
       listenable: _search,
-      builder: (context, _) => ListView(padding: const EdgeInsets.only(bottom: 88), children: [
-        if (widget.chats.isNotEmpty) ...[head(tr('Chats')), ...widget.chats],
-        head(tr('Messages')),
-        for (final e in _search.hits.take(300))
-          ListTile(
-              leading: A11Avatar(
-                  client: widget.client, name: e.room.title, uri: e.room.avatar, network: e.room.network, size: 42),
-              title: Text(e.room.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-              subtitle: Text(_snippet(e), maxLines: 2, overflow: TextOverflow.ellipsis),
-              trailing: Text(listTime(e.originServerTs), style: t.textTheme.bodySmall),
-              onTap: () => widget.onOpen(e)),
-        if (_search.running)
-          Padding(
-              padding: const EdgeInsets.all(20),
-              child: Row(children: [
-                const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
-                const SizedBox(width: 12),
-                Text(tr('{0} of {1} chats searched', [_search.done, widget.rooms.length])),
-              ]))
-        else if (_search.hits.isEmpty)
-          Padding(padding: EdgeInsets.all(16), child: Text(tr('No message contains this text.'))),
-      ]),
+      builder: (context, _) {
+        final hits = _search.hits;
+        return NotificationListener<ScrollNotification>(
+          onNotification: (n) {
+            if (_search.paused && n.metrics.extentAfter < 400) _search.more();
+            return false;
+          },
+          child: CustomScrollView(slivers: [
+            if (widget.chats.isNotEmpty) ...[
+              SliverToBoxAdapter(child: head(tr('Chats'))),
+              SliverList.list(children: widget.chats),
+              SliverToBoxAdapter(child: head(tr('Messages'))),
+            ],
+            if (widget.kind == Kind.media)
+              SliverGrid.builder(
+                  gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
+                      maxCrossAxisExtent: 130, mainAxisSpacing: 2, crossAxisSpacing: 2),
+                  itemCount: hits.length,
+                  itemBuilder: (_, i) => MediaTile(hits[i],
+                      key: ValueKey(hits[i].eventId), onTap: () => widget.onOpen(hits[i])))
+            else
+              SliverList.builder(itemCount: hits.length, itemBuilder: (_, i) => _tile(hits[i], t.textTheme)),
+            SliverPadding(
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 96),
+                sliver: SliverToBoxAdapter(
+                    child: _search.paused
+                        ? Center(child: TextButton(onPressed: _search.more, child: Text(tr('Show more'))))
+                        : _search.running
+                            ? Row(children: [
+                                const SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)),
+                                const SizedBox(width: 12),
+                                Text(widget.single
+                                    ? tr('Searching …')
+                                    : tr('{0} of {1} chats searched', [_search.done, widget.rooms.length])),
+                              ])
+                            : hits.isEmpty
+                                ? Text(tr('No matching messages.'))
+                                : const SizedBox())),
+          ]),
+        );
+      },
+    );
+  }
+}
+
+/// Suche innerhalb eines Chats oder aller Chats einer Person. Liefert die gewählte Nachricht.
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key, required this.rooms, this.kind = Kind.any});
+  final List<Room> rooms;
+  final Kind kind;
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  final _text = TextEditingController();
+  late Kind _kind = widget.kind;
+  DateTimeRange? _range;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final q = _text.text.trim();
+    return Scaffold(
+      appBar: AppBar(
+          titleSpacing: 0,
+          title: TextField(
+              controller: _text,
+              autofocus: widget.kind == Kind.any,
+              onChanged: (_) => setState(() {}),
+              decoration: InputDecoration(
+                  border: InputBorder.none, hintText: tr('Search in {0}', [widget.rooms.first.title])))),
+      body: SafeArea(
+          child: Column(children: [
+        SizedBox(
+            height: 52,
+            child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 16), children: [
+              for (final c in [
+                ...kindChips(_kind, (k) => setState(() => _kind = k)),
+                DateChip(range: _range, onChanged: (r) => setState(() => _range = r)),
+              ])
+                Padding(padding: const EdgeInsets.only(right: 8), child: Center(child: c)),
+            ])),
+        Expanded(
+            child: q.length < 2 && _kind == Kind.any && _range == null
+                ? Center(
+                    child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(tr('Enter a word or choose photos, files, links or a date.'),
+                            textAlign: TextAlign.center)))
+                : SearchView(
+                    key: ValueKey((q, _kind, _range)),
+                    client: widget.rooms.first.client,
+                    query: q,
+                    kind: _kind,
+                    range: _range,
+                    rooms: widget.rooms,
+                    single: true,
+                    onOpen: (e) => Navigator.pop(context, e))),
+      ])),
     );
   }
 }

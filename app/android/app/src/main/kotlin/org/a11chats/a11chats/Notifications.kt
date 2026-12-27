@@ -64,7 +64,7 @@ object Notifications {
         val read = Notification.Action.Builder(icon, c.getString(R.string.mark_read), action(c, room, "read", false))
             .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
         // Auf dem Sperrbildschirm steht nur, dass etwas da ist, wenn der Inhalt verborgen sein soll.
-        val public = Notification.Builder(c, MESSAGES).setSmallIcon(icon).setContentTitle("a11chats").setContentText(c.getString(R.string.new_message)).build()
+        val public = Notification.Builder(c, MESSAGES).setSmallIcon(icon).setContentTitle("A11Chats").setContentText(c.getString(R.string.new_message)).build()
         manager(c).notify(room, 2, Notification.Builder(c, MESSAGES).setSmallIcon(icon).setStyle(style)
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(openIntent(c, room)).setAutoCancel(true).setShowWhen(true).setWhen(lines.last().time)

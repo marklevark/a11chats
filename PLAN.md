@@ -1,4 +1,4 @@
-# a11chats – Umsetzungsplan
+# A11Chats – Umsetzungsplan
 
 Stand: 26.12.2026
 
@@ -37,7 +37,7 @@ WhatsApp  Signal  Google Messages  Instagram  LinkedIn
 2. **Keine Föderation.** Der Server spricht nicht mit anderen Matrix-Servern.
 3. **Der Matrix-Servername ist endgültig.** Er lässt sich später nicht ändern, ohne neu aufzusetzen.
 4. **Zustand liegt auf dem Server.** Labels, Archiv, Pins, zusammengeführte Personen und Themes sind auf allen Geräten gleich.
-5. **Lizenz:** a11chats erscheint unter AGPL-3.0, passend zum Matrix Dart SDK.
+5. **Lizenz:** A11Chats erscheint unter AGPL-3.0, passend zum Matrix Dart SDK.
 6. **Keine persönlichen Daten im Repo.** Domain, Adressen und Schlüssel stehen nur in `.env`. Eine Prüfung vor jedem Commit blockiert Treffer.
 7. **Eigenes Compose-Projekt.** Vorhandene Container auf dem Server bleiben unberührt.
 
@@ -136,7 +136,7 @@ Die App verschlüsselt die Nachricht sofort, der Matrix-Server hält sie bis zum
 
 ### Kontakte ins Telefonbuch (Zusatzwunsch)
 
-- Eigenes Konto „a11chats“ in den Android-Kontakten. Deine vorhandenen Kontakte werden nie verändert, und alles lässt sich mit einem Schritt entfernen.
+- Eigenes Konto „A11Chats“ in den Android-Kontakten. Deine vorhandenen Kontakte werden nie verändert, und alles lässt sich mit einem Schritt entfernen.
 - Android führt Einträge mit gleicher Nummer selbst zusammen
 - Übertragen werden Name, Nummer und Netzwerk; ein Tipp auf den Eintrag öffnet den Chat
 - Standard: nur Personen mit Direktchat, keine Gruppenmitglieder

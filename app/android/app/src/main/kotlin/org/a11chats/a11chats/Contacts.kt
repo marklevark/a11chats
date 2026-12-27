@@ -25,7 +25,7 @@ import android.provider.ContactsContract.RawContacts
 object Contacts {
     private const val TYPE = "org.a11chats.a11chats"
     private const val CHAT = "vnd.android.cursor.item/vnd.org.a11chats.chat"
-    private val account = Account("a11chats", TYPE)
+    private val account = Account("A11Chats", TYPE)
 
     private fun own(uri: Uri): Uri = uri.buildUpon()
         .appendQueryParameter(ContactsContract.CALLER_IS_SYNCADAPTER, "true")
@@ -33,7 +33,10 @@ object Contacts {
         .appendQueryParameter(RawContacts.ACCOUNT_TYPE, TYPE).build()
 
     fun sync(c: Context, contacts: List<Map<String, String?>>): Int {
-        AccountManager.get(c).addAccountExplicitly(account, null, null)
+        val accounts = AccountManager.get(c)
+        // Konten unter einem früheren Namen der App entfernen
+        accounts.getAccountsByType(TYPE).filter { it != account }.forEach { accounts.removeAccountExplicitly(it) }
+        accounts.addAccountExplicitly(account, null, null)
         ContentResolver.setIsSyncable(account, ContactsContract.AUTHORITY, 0)
         c.contentResolver.insert(own(ContactsContract.Settings.CONTENT_URI), android.content.ContentValues().apply {
             put(ContactsContract.Settings.ACCOUNT_NAME, account.name)
@@ -52,13 +55,15 @@ object Contacts {
                     .withValue(RawContacts.ACCOUNT_NAME, account.name).withValue(RawContacts.ACCOUNT_TYPE, TYPE).build()
                 fun data(mime: String) = ContentProviderOperation.newInsert(own(Data.CONTENT_URI))
                     .withValueBackReference(Data.RAW_CONTACT_ID, row).withValue(Data.MIMETYPE, mime)
-                ops += data(StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, person[0]["name"]).build()
+                // Nicht jedes Netzwerk kennt den Namen, dann steht dort nur die Nummer.
+                val name = person.mapNotNull { it["name"] }.let { all -> all.firstOrNull { it.any(Char::isLetter) } ?: all.firstOrNull() }
+                ops += data(StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, name).build()
                 person[0]["phone"]?.let {
                     ops += data(Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, it).withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()
                 }
                 for (chat in person) {
-                    ops += data(CHAT).withValue(Data.DATA1, chat["room"]).withValue(Data.DATA2, "a11chats")
-                        .withValue(Data.DATA3, "${chat["network"]} in a11chats").build()
+                    ops += data(CHAT).withValue(Data.DATA1, chat["room"]).withValue(Data.DATA2, "A11Chats")
+                        .withValue(Data.DATA3, "${chat["network"]} in A11Chats").build()
                 }
             }
             c.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
@@ -71,7 +76,8 @@ object Contacts {
 
     fun remove(c: Context) {
         deleteOwn(c)
-        AccountManager.get(c).removeAccountExplicitly(account)
+        val accounts = AccountManager.get(c)
+        accounts.getAccountsByType(TYPE).forEach { accounts.removeAccountExplicitly(it) }
     }
 
     /** Chat hinter einer angetippten Zeile im Telefonbuch. */

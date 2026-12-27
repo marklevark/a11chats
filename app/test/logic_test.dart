@@ -2,11 +2,17 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:a11chats/api.dart';
+import 'package:a11chats/chats/bubble.dart';
+import 'package:a11chats/chats/chat_actions.dart';
 import 'package:a11chats/chats/chat_page.dart';
+import 'package:a11chats/chats/chats_page.dart';
+import 'package:a11chats/chats/link_preview.dart';
 import 'package:a11chats/core/ai.dart';
 import 'package:a11chats/core/contacts.dart';
 import 'package:a11chats/core/format.dart';
+import 'package:a11chats/core/fuzzy.dart';
 import 'package:a11chats/core/i18n.dart';
+import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/l10n/de.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:flutter/foundation.dart';
@@ -14,6 +20,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
+// ignore: implementation_imports
+import 'package:matrix/src/models/timeline_chunk.dart';
 import 'package:matrix/matrix.dart' hide Contact;
 
 void main() {
@@ -125,6 +133,150 @@ void main() {
     expect(preview(notice('Failed to bridge media after re-requesting it from your phone: x')), 'File no longer available');
     expect(lostMedia(event({'msgtype': 'm.text', 'body': 'Failed to bridge photo, haha'})), isNull);
     expect(preview(event({'msgtype': 'm.file', 'url': 'mxc://a/b'})), 'File');
+  });
+
+  test('Unscharfe Suche findet Tippfehler, aber keine fremden Wörter', () {
+    int? score(String q, String text) => Fuzzy(q).score(text);
+    expect(score('muller', 'Jörg Müller'), 0);
+    expect(score('strasse', 'Straße 5'), 0);
+    expect(score('Mülelr', 'Jörg Müller'), 1);
+    expect(score('gebrutstag', 'Alles Gute zum Geburtstag!'), 1);
+    expect(score('müller jörg', 'Jörg Müller'), 0);
+    expect(score('hallo', 'Ballast'), isNull);
+    expect(score('tom', 'Tim'), isNull, reason: 'kurze Wörter nur genau');
+    expect(score('12345', 'Rechnung 12346'), isNull, reason: 'Zahlen nur genau');
+    expect(score('', 'egal'), 0);
+  });
+
+  test('Häkchen: gelesen gilt auch für Älteres, beantwortet nur für Früheres', () {
+    final client = Client('test', database: _NoDatabase())..userID = UserId('@me:example.org');
+    LatestReceiptStateData at(String id) => LatestReceiptStateData(EventId(id), 0);
+    final room = Room(
+        id: RoomId('!a:example.org'),
+        client: client,
+        receiptState: LatestReceiptState(
+            global: LatestReceiptStateForTimeline(
+                ownPrivate: null,
+                ownPublic: null,
+                latestOwnReceipt: null,
+                // Die eigene Bestätigung zählt nicht.
+                otherUsers: {'@me:example.org': at('\$e'), '@whatsapp_1:example.org': at('\$b')})));
+    var n = 0;
+    Event event(String id, String sender) => Event(
+        content: {'msgtype': 'm.text', 'body': id},
+        type: EventTypes.Message,
+        eventId: EventId(id),
+        senderId: UserId(sender),
+        originServerTs: DateTime(2026, 1, 1, 12, 0, 10 - n++),
+        room: room);
+    final events = [
+      event('\$e', '@me:example.org'),
+      event('\$d', '@whatsapp_1:example.org'),
+      event('\$c', '@me:example.org'),
+      event('\$b', '@me:example.org'),
+      event('\$a', '@me:example.org'),
+    ];
+    final timeline = Timeline(room: room, chunk: TimelineChunk(events: events));
+    final r = ReadReceipts(timeline);
+    expect([for (final e in events) r.read(e)], [false, false, false, true, true]);
+    expect([for (final e in events) r.answered(e)], [false, false, true, true, true]);
+    timeline.cancelSubscriptions();
+  });
+
+  test('Verlorene Medien behalten ihre eigene Zeit', () {
+    final room = Room(id: RoomId('!a:example.org'), client: Client('test', database: _NoDatabase()));
+    Event event(String id, DateTime at, Map<String, Object?> content) => Event(
+        content: content,
+        type: EventTypes.Message,
+        eventId: EventId(id),
+        senderId: UserId('@whatsapp_1:example.org'),
+        originServerTs: at,
+        room: room);
+    Event lost(String target) => event('\$edit', DateTime(2026, 12, 27), {
+          'msgtype': 'm.notice',
+          'body': '* Failed to bridge media after re-requesting it from your phone: x',
+          'm.new_content': {'msgtype': 'm.notice', 'body': 'Failed to bridge media after re-requesting it from your phone: x'},
+          'm.relates_to': {'rel_type': 'm.replace', 'event_id': target},
+        });
+    final photo = event('\$photo', DateTime(2022, 6, 18), {'msgtype': 'm.notice', 'body': 'Old photo. Media will be requested'});
+    final fixed = withEdit(photo, lost('\$photo'));
+    expect((fixed.eventId, fixed.originServerTs, fixed.relationshipType), (photo.eventId, photo.originServerTs, null));
+    expect(preview(fixed), 'File no longer available');
+    // Betrifft die Bearbeitung eine ältere Nachricht, bleibt die letzte unverändert.
+    final text = event('\$text', DateTime(2023), {'msgtype': 'm.text', 'body': 'Hallo'});
+    expect(withEdit(text, lost('\$photo')), same(text));
+  });
+
+  test('Mehrere Filter gelten zugleich', () {
+    final client = Client('test', database: _NoDatabase());
+    var n = 0;
+    Room room(String name, String net, {List<String> tags = const [], int unread = 0}) {
+      final r = Room(id: RoomId('!${n++}:example.org'), client: client, membership: Membership.join, notificationCount: unread);
+      void state(String type, String key, Map<String, Object?> content) =>
+          // ignore: invalid_use_of_internal_member
+          r.setState(StrippedStateEvent(type: type, content: content, senderId: UserId('@a:example.org'), stateKey: key));
+      state(EventTypes.RoomName, '', {'name': name});
+      state('m.bridge', 'x', {'bridgebot': '@${net}bot:example.org'});
+      r.roomAccountData['m.tag'] = BasicEvent(type: 'm.tag', content: {'tags': {for (final t in tags) t: <String, Object?>{}}});
+      return r;
+    }
+
+    final rooms = [
+      room('Anna', 'whatsapp', unread: 2, tags: ['u.Familie']),
+      room('Bernd', 'signal', unread: 1),
+      room('Clara', 'signal', tags: ['u.Familie']),
+      room('Dora', 'linkedin', unread: 1),
+      room('Emil', 'whatsapp', tags: ['m.lowpriority'], unread: 1),
+      room('Müller', 'whatsapp'),
+    ];
+    List<String> names(Set<String> f, {String q = '', Set<String> snoozed = const {}}) =>
+        [for (final r in filterRooms(rooms, filters: f, query: q, snoozed: snoozed)) r.title]..sort();
+    expect(names({}), ['Anna', 'Bernd', 'Clara', 'Dora', 'Müller']);
+    expect(names({'net:whatsapp', 'net:signal'}), ['Anna', 'Bernd', 'Clara', 'Müller']);
+    expect(names({'net:whatsapp', 'net:signal', 'unread'}), ['Anna', 'Bernd']);
+    expect(names({'net:signal', 'label:Familie'}), ['Clara']);
+    expect(names({'archive'}), ['Emil']);
+    expect(names({'archive', 'net:signal'}), isEmpty);
+    expect(names({}, snoozed: {rooms[0].id}), ['Bernd', 'Clara', 'Dora', 'Müller']);
+    expect(names({'snoozed'}, snoozed: {rooms[0].id}), ['Anna']);
+    expect(names({}, q: 'mulelr'), ['Müller']);
+    expect(names({}, q: 'emil'), ['Emil'], reason: 'die Suche findet auch Archiviertes');
+    expect(names({'net:signal'}, q: 'emil'), isEmpty);
+  });
+
+  test('Linkvorschau: nur mit Inhalt und nur für Webseiten', () {
+    final room = Room(id: RoomId('!a:example.org'), client: Client('test', database: _NoDatabase()));
+    LinkPreview? of(Object? list) => LinkPreview.of(Event(
+        content: {'msgtype': 'm.text', 'body': 'x', 'com.beeper.linkpreviews': list},
+        type: EventTypes.Message,
+        eventId: EventId('\$1'),
+        senderId: UserId('@a:example.org'),
+        originServerTs: DateTime(2026),
+        room: room));
+    final p = of([
+      {'matched_url': 'example.org/a', 'og:title': 'Titel', 'og:image:width': 400, 'og:image:height': '200', 'og:image': 'mxc://a/b'}
+    ])!;
+    expect(('${p.url}', p.title, p.ratio), ('https://example.org/a', 'Titel', 2.0));
+    expect(of([{'matched_url': 'https://example.org'}]), isNull);
+    expect(of([{'matched_url': 'intent://x', 'og:title': 'Titel'}]), isNull);
+    expect(of('kaputt'), isNull);
+  });
+
+  test('Zurückstellen: Vorschläge liegen immer in der Zukunft', () {
+    for (var h = 0; h < 24 * 7; h++) {
+      final now = DateTime(2026, 12, 21, h, 30);
+      final all = snoozeChoices(now);
+      expect(all.length, greaterThan(1));
+      for (final (label, at) in all) {
+        expect(at.isAfter(now), isTrue, reason: '$label $now');
+      }
+      expect({for (final c in all) c.$2}.length, all.length, reason: 'keine doppelten Zeiten: $now');
+    }
+  });
+
+  test('Bester Name: Nummern und Platzhalter zählen nicht', () {
+    expect(bestName(['+49 170 0000000', 'Anna']), 'Anna');
+    expect(bestName(['+491700000000', '']), isNull);
   });
 }
 

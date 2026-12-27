@@ -30,7 +30,8 @@ class Composer extends StatefulWidget {
       required this.edit,
       required this.onDone,
       this.others = const [],
-      this.onRoom});
+      this.onRoom,
+      this.onRecording});
   final AccountService account;
   final Room room;
   final TextEditingController input;
@@ -43,6 +44,9 @@ class Composer extends StatefulWidget {
   /// Alle Chats dieser Person, wenn mehrere zusammengefasst sind.
   final List<Room> others;
   final ValueChanged<Room>? onRoom;
+
+  /// Eine Sprachaufnahme läuft oder ist beendet.
+  final ValueChanged<bool>? onRecording;
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -67,6 +71,7 @@ class _ComposerState extends State<Composer> {
     widget.input.removeListener(_onInput);
     if (_typing) _room.setTyping(false).ignore();
     _tick?.cancel();
+    if (_recorder != null) widget.onRecording?.call(false);
     _recorder?.cancel().whenComplete(() => _recorder?.dispose()).ignore();
     super.dispose();
   }
@@ -189,6 +194,7 @@ class _ComposerState extends State<Composer> {
         await r.start(RecordConfig(encoder: encoder, numChannels: 1, sampleRate: 48000, bitRate: 32000),
             path: kIsWeb ? '' : await tempPath('aufnahme'));
         if (!mounted) return r.dispose();
+        widget.onRecording?.call(true);
         setState(() {
           _recorder = r;
           _since = DateTime.now();
@@ -202,6 +208,7 @@ class _ComposerState extends State<Composer> {
     final length = DateTime.now().difference(since).inMilliseconds;
     _tick?.cancel();
     setState(() => _recorder = null);
+    widget.onRecording?.call(false);
     await _try(() async {
       try {
         if (!send || length < 700) return await r.cancel();
@@ -251,6 +258,10 @@ class _ComposerState extends State<Composer> {
                       for (final r in widget.others)
                         ChoiceChip(
                             showCheckmark: false,
+                            avatar: switch (r.network) {
+                              final n? => ExcludeSemantics(child: NetworkLogo(n, size: 16)),
+                              null => null,
+                            },
                             label: Text(r.network?.name ?? r.title),
                             selected: r.id == _room.id,
                             onSelected: (_) => widget.onRoom?.call(r)),
@@ -313,7 +324,9 @@ class _ComposerState extends State<Composer> {
                                       maxLines: 6,
                                       textCapitalization: TextCapitalization.sentences,
                                       decoration: InputDecoration(
-                                          hintText: tr('Message'),
+                                          hintText: widget.others.length > 1 && _room.network != null
+                                              ? tr('Message via {0}', [_room.network!.name])
+                                              : tr('Message'),
                                           border: InputBorder.none,
                                           contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14))))),
                           _side(IconButton(

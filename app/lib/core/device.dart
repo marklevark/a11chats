@@ -4,6 +4,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../api.dart';
+import 'i18n.dart';
 import 'web_notify_stub.dart' if (dart.library.js_interop) 'web_notify.dart' as web;
 
 /// Verbindung zu allem, was nur das Gerät kann. Im Browser fehlen Telefonbuch
@@ -20,6 +22,8 @@ class Device {
           await onReply?.call(a['room'] as String, a['text'] as String);
         case 'read':
           await onRead?.call(a['room'] as String);
+        case 'update':
+          onUpdate?.call(a['state'] as String);
       }
       return null;
     });
@@ -32,8 +36,12 @@ class Device {
 
   /// Chats, die über eine Benachrichtigung oder das Telefonbuch geöffnet werden.
   Stream<String> get opened => _opened.stream;
+  void openChat(String room) => _opened.add(room);
   Future<void> Function(String room, String text)? onReply;
   Future<void> Function(String room)? onRead;
+
+  /// Rückmeldung zur Installation: confirm, aborted, conflict, storage oder failed.
+  void Function(String state)? onUpdate;
 
   Future<T?> _call<T>(String method, [Map<String, Object?>? args]) async {
     if (!android) return null;
@@ -49,6 +57,30 @@ class Device {
 
   Future<bool> askNotifications() async =>
       kIsWeb ? web.askPermission() : await _call<bool>('askNotifications') ?? false;
+
+  Future<bool> askMicrophone() async => await _call<bool>('askMicrophone') ?? false;
+
+  /// Erteilte Berechtigungen: notifications, battery, contacts, microphone.
+  Future<Map<String, bool>> permissions() async =>
+      (await _call<Map<Object?, Object?>>('permissions'))?.cast<String, bool>() ?? const {};
+
+  /// Öffnet die Systemeinstellungen der App, bei [notifications] gleich die Seite dafür.
+  Future<void> openSettings({bool notifications = false}) =>
+      _call('openSettings', {'page': notifications ? 'notifications' : 'app'});
+
+  /// Bittet den Startbildschirm, den Chat dort abzulegen.
+  Future<bool> pinChat(String room, String name, Uint8List? picture) async =>
+      await _call<bool>('pinChat', {'room': room, 'name': name, 'picture': picture}) ?? false;
+
+  /// Installierte Version und passende Prozessortypen, der beste zuerst.
+  Future<(String, List<String>)?> appInfo() async {
+    final i = await _call<Map<Object?, Object?>>('appInfo');
+    return i == null ? null : (i['version'] as String, (i['abis'] as List).cast<String>());
+  }
+
+  /// Übergibt die Datei an Android. Liefert false, wenn sie beschädigt ist.
+  Future<bool> installUpdate(String path, String? sha256) async =>
+      await _call<bool>('installUpdate', {'path': path, 'sha256': sha256}) ?? false;
 
   Future<void> startBackground() => _call('startBackground');
   Future<void> stopBackground() => _call('stopBackground');
@@ -81,8 +113,13 @@ class Device {
   Future<void> removeContacts() => _call('removeContacts');
 
   /// Öffnet die Anmeldeseite des Netzwerks und liefert die nötigen Werte.
-  Future<Map<String, String>?> webLogin(Map<String, dynamic> params) async =>
-      (await _call<Map<Object?, Object?>>('webLogin', params))?.cast<String, String>();
+  Future<Map<String, String>?> webLogin(Map<String, dynamic> params) async {
+    try {
+      return (await _call<Map<Object?, Object?>>('webLogin', params))?.cast<String, String>();
+    } on PlatformException {
+      throw ApiException(tr('The sign-in page didn\'t respond. Please try again.'));
+    }
+  }
 
   /// Startet den Anruf in der Original-App, sonst öffnet sich dort der Chat.
   Future<bool> call(String network, {String? phone, String? username, bool video = false}) async {

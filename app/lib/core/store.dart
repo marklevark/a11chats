@@ -161,6 +161,42 @@ class Store extends ChangeNotifier {
   Future<void> setBackground(String room, String? name) =>
       _set('backgrounds', () => {...backgrounds, room: ?name}..removeWhere((k, _) => name == null && k == room));
 
+  Set<String> _rooms(String field) => _list(field, (x) => x as String).toSet();
+  Future<void> _toggle(String field, String room, bool on) =>
+      _set(field, () => [...(on ? {..._rooms(field), room} : ({..._rooms(field)}..remove(room)))]);
+
+  /// Chats, deren Text in Chatliste und Benachrichtigung verborgen bleibt.
+  Set<String> get obscured => _rooms('obscured');
+  Future<void> setObscured(String room, bool on) => _toggle('obscured', room, on);
+
+  /// Chats, in denen Linkvorschauen nur eine Zeile groß sind.
+  Set<String> get collapsed => _rooms('collapsed');
+  Future<void> setCollapsed(String room, bool on) => _toggle('collapsed', room, on);
+
+  /// Vom Nutzer blockierte Personen, damit die Info-Seite den Stand kennt.
+  Set<String> get blocked => _rooms('blocked');
+  Future<void> setBlocked(String room, bool on) => _toggle('blocked', room, on);
+
+  /// Zurückgestellte Chats und wann sie wieder auftauchen.
+  Map<String, DateTime> get snoozed => {
+        for (final MapEntry(:key, :value) in (_data['snoozed'] as Map? ?? const {}).entries)
+          key as String: DateTime.fromMillisecondsSinceEpoch(value as int)
+      };
+  bool isSnoozed(String room) => snoozed[room]?.isAfter(DateTime.now()) ?? false;
+  Future<void> setSnooze(String room, DateTime? until) => _set('snoozed', () {
+        final all = {for (final MapEntry(:key, :value) in snoozed.entries) key: value.millisecondsSinceEpoch}..remove(room);
+        return {...all, room: ?until?.millisecondsSinceEpoch};
+      });
+
+  /// Gemerkte Nachrichten, die neueste zuerst. Der Text bleibt in der Nachricht selbst.
+  List<({String room, String event})> get bookmarks =>
+      _list('bookmarks', (x) => (room: (x as Map)['room'] as String, event: x['event'] as String));
+  bool isBookmarked(String event) => bookmarks.any((b) => b.event == event);
+  Future<void> setBookmark(String room, String event, bool on) => _set('bookmarks', () => [
+        if (on) {'room': room, 'event': event},
+        for (final b in bookmarks.take(300)) if (b.event != event) {'room': b.room, 'event': b.event},
+      ]);
+
   Future<Map<String, String>> transcripts(Room room) async =>
       (await _open(room.roomAccountData[transcriptType], transcriptType))?.cast<String, String>() ?? {};
 

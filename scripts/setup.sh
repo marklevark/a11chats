@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Erzeugt Schlüssel und Konfiguration und startet a11chats. Mehrfach ausführbar.
+# Erzeugt Schlüssel und Konfiguration und startet A11Chats. Mehrfach ausführbar.
 #   setup.sh                 verlangt den verschlüsselten Speicher
 #   setup.sh --unencrypted   ohne Verschlüsselung, nur zum Testen
 . "$(dirname "$0")/lib.sh"
@@ -8,6 +8,7 @@ if ! mountpoint -q "$DATA_DIR" && [ "${1:-}" != "--unencrypted" ]; then
 fi
 
 BRIDGES=(whatsapp signal gmessages instagram linkedin)
+whatsapp_history=20000   # so viele alte Nachrichten je Chat
 uid=${A11_UID:-1000}; gid=${A11_GID:-1000}
 umask 077
 mkdir -p "$DATA_DIR"/{secrets,postgres,synapse/media}
@@ -47,7 +48,7 @@ for b in "${BRIDGES[@]}"; do
   [ -f "$dir/config.yaml" ] || "${bridge[@]}" -c /data/config.yaml -e
   # So viele alte Nachrichten je Chat. WhatsApp liefert sie auf einmal, bei den anderen
   # fragt die Bridge einzeln nach, zu viele Abrufe könnten dort das Konto auffällig machen.
-  case $b in whatsapp) history=20000 ;; gmessages) history=500 ;; *) history=200 ;; esac
+  case $b in whatsapp) history=$whatsapp_history ;; gmessages) history=500 ;; *) history=200 ;; esac
   A_NAME=$b A_SERVER=$SERVER_NAME A_OWNER="@$OWNER:$SERVER_NAME" A_DP="as_token:$dp_as" \
   A_DB="postgres://a11:$db_pw@postgres/$b?sslmode=disable" \
   "${run[@]}" -e A_NAME -e A_SERVER -e A_OWNER -e A_DP -e A_DB --entrypoint yq "$image" -i '
@@ -138,6 +139,13 @@ rc_invites:
   per_issuer: { per_second: 20, burst_count: 500 }
 rc_room_creation: { per_second: 5, burst_count: 200 }
 rc_key_requests: { per_second: 50, burst_count: 500 }
+# Alte Chats beim Trennen eines Netzwerks sofort entfernen
+modules:
+  - module: a11_delete_rooms.DeleteRooms
+    config: {}
+  # Fortschritt beim Laden alter Nachrichten für die App
+  - module: a11_import_status.ImportStatus
+    config: { networks: [$(IFS=,; echo "${BRIDGES[*]}")], limit: $whatsapp_history }
 app_service_config_files:
   - /data/doublepuppet.yaml
 Y
@@ -159,4 +167,4 @@ done
 # Neu anlegen statt nur starten, damit geänderte Einstellungen auch bei einem Update gelten
 docker compose up -d --wait --force-recreate --no-deps synapse
 docker compose up -d --wait --force-recreate --no-deps "${BRIDGES[@]}" proxy
-echo "a11chats läuft."
+echo "A11Chats läuft."

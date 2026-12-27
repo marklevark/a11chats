@@ -1,11 +1,12 @@
 <resources>
-    <string name="app_name">a11chats</string>
+    <string name="app_name">A11Chats</string>
     <string name="channel_messages">Messages</string>
     <string name="channel_connection">Background connection</string>
-    <string name="connected">a11chats is connected</string>
+    <string name="connected">A11Chats is connected</string>
     <string name="you">You</string>
     <string name="reply">Reply</string>
     <string name="message">Message</string>
     <string name="mark_read">Mark as read</string>
     <string name="new_message">New message</string>
+    <string name="finishing_sign_in">Finishing sign-in …</string>
 </resources>

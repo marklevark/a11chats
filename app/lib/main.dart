@@ -26,7 +26,7 @@ class A11App extends StatelessWidget {
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: Listenable.merge([theme, account]),
         builder: (context, _) => MaterialApp(
-          title: 'a11chats',
+          title: 'A11Chats',
           debugShowCheckedModeBanner: false,
           locale: Locale(language),
           supportedLocales: [for (final l in languages.keys) Locale(l)],
@@ -96,7 +96,7 @@ class _LoginPageState extends State<LoginPage> {
               constraints: const BoxConstraints(maxWidth: 380),
               child: AutofillGroup(
                 child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text('a11chats',
+                  Text('A11Chats',
                       style: t.textTheme.displaySmall?.copyWith(fontWeight: FontWeight.w700, color: t.colorScheme.primary)),
                   const SizedBox(height: 4),
                   Text(tr('All your chats in one place, on your own server.'), style: t.textTheme.bodyLarge),

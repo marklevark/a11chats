@@ -23,18 +23,23 @@ Future<MatrixFile> loadAttachment(Event e, {bool thumbnail = false}) {
   });
 }
 
-/// Lädt einen gemerkten Sticker. Er sieht für das SDK aus wie eine Nachricht.
-Future<Uint8List> loadStored(Client client, Map<String, dynamic> content) async {
-  final url = (content['file'] as Map?)?['url'] ?? content['url'];
-  final f = await loadAttachment(Event(
-      content: content.cast<String, Object?>(),
-      type: EventTypes.Sticker,
-      eventId: EventId('sticker-$url'),
-      senderId: client.userID!,
-      originServerTs: DateTime.fromMillisecondsSinceEpoch(0),
-      room: Room(id: RoomId('!sticker:local'), client: client)));
-  return f.bytes;
-}
+void forgetAttachment(Event e) => _files.removeWhere((k, _) => k.startsWith(e.eventId));
+
+/// Lädt ein Bild, das nicht selbst eine Nachricht ist. Für das SDK sieht es aus wie eine.
+Future<Uint8List> loadContent(Room room, String id, Map<String, Object?> content) async => (await loadAttachment(Event(
+        content: content,
+        type: EventTypes.Message,
+        eventId: EventId(id),
+        senderId: room.client.userID!,
+        originServerTs: DateTime.fromMillisecondsSinceEpoch(0),
+        room: room)))
+    .bytes;
+
+/// Lädt einen gemerkten Sticker.
+Future<Uint8List> loadStored(Client client, Map<String, dynamic> content) => loadContent(
+    Room(id: RoomId('!sticker:local'), client: client),
+    'sticker-${(content['file'] as Map?)?['url'] ?? content['url']}',
+    content.cast<String, Object?>());
 
 Future<void> saveAttachment(BuildContext context, Event e) async {
   final messenger = ScaffoldMessenger.of(context);
@@ -45,6 +50,14 @@ Future<void> saveAttachment(BuildContext context, Event e) async {
     messenger.showSnackBar(SnackBar(content: Text(tr('The file couldn\'t be loaded.'))));
   }
 }
+
+/// Lädt die Bridge einen Sticker nach, kommt er als normales Bild an. Zu erkennen ist er am Format.
+bool isStickerImage(Event e) =>
+    e.messageType == MessageTypes.Sticker ||
+    e.messageType == MessageTypes.Image &&
+        e.attachmentMimetype == 'image/webp' &&
+        (e.infoMap.tryGet<num>('w') ?? 999) <= 190 &&
+        (e.infoMap.tryGet<num>('h') ?? 999) <= 190;
 
 class MediaContent extends StatelessWidget {
   const MediaContent({super.key, required this.event, required this.color});
@@ -63,7 +76,7 @@ class MediaContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final type = event.messageType;
     final media = switch (type) {
-      MessageTypes.Image || MessageTypes.Sticker => _ImageView(event, sticker: type == MessageTypes.Sticker),
+      MessageTypes.Image || MessageTypes.Sticker => _ImageView(event, sticker: isStickerImage(event)),
       MessageTypes.Audio => _AudioView(event, color),
       _ => _FileView(event, color, video: type == MessageTypes.Video),
     };
@@ -77,17 +90,41 @@ class MediaContent extends StatelessWidget {
   }
 }
 
-class _ImageView extends StatelessWidget {
+class _ImageView extends StatefulWidget {
   const _ImageView(this.event, {required this.sticker});
   final Event event;
   final bool sticker;
+  @override
+  State<_ImageView> createState() => _ImageViewState();
+}
+
+class _ImageViewState extends State<_ImageView> {
+  // Die Vorschau eines Stickers ist ein Standbild, bewegt ist nur die ganze Datei.
+  Future<MatrixFile> _load() => loadAttachment(widget.event, thumbnail: !widget.sticker && widget.event.hasThumbnail);
+  late Future<MatrixFile> _file = _load();
+
+  Widget _broken() => Center(
+      child: IconButton(
+          tooltip: tr('Load again'),
+          onPressed: () {
+            forgetAttachment(widget.event);
+            setState(() => _file = _load());
+          },
+          icon: const Icon(Icons.refresh)));
 
   @override
   Widget build(BuildContext context) {
-    final w = event.infoMap.tryGet<num>('w')?.toDouble() ?? 4;
-    final h = event.infoMap.tryGet<num>('h')?.toDouble() ?? 3;
-    final width = sticker ? 140.0 : 260.0;
-    final ratio = (w > 0 && h > 0 ? w / h : 4 / 3).clamp(0.6, 2.2).toDouble();
+    final event = widget.event, sticker = widget.sticker;
+    final w = event.infoMap.tryGet<num>('w')?.toDouble() ?? 0;
+    final h = event.infoMap.tryGet<num>('h')?.toDouble() ?? 0;
+    final width = sticker ? 160.0 : 260.0;
+    final ratio = (w > 0 && h > 0 ? w / h : (sticker ? 1 : 4 / 3)).clamp(0.6, 2.2).toDouble();
+    // Nur so groß entpacken, wie das Bild gezeigt wird. Fotos kommen oft in
+    // voller Kameraauflösung, das kostet beim Scrollen viel Zeit und Speicher.
+    // Ist ein Foto breiter als sein Rahmen, füllt es ihn in der Höhe und
+    // braucht entsprechend mehr Breite.
+    final wider = !sticker && w > 0 && h > 0 ? (w / h / ratio).clamp(1, 4) : 1;
+    final decode = (width * wider * MediaQuery.devicePixelRatioOf(context)).round();
     return Semantics(
       image: true,
       label: sticker ? tr('Sticker') : tr('Photo'),
@@ -96,21 +133,19 @@ class _ImageView extends StatelessWidget {
         child: AspectRatio(
           aspectRatio: ratio,
           child: FutureBuilder(
-            future: loadAttachment(event, thumbnail: event.hasThumbnail),
+            future: _file,
             builder: (context, d) {
-              if (d.hasError) return Center(child: Icon(Icons.broken_image_outlined, semanticLabel: tr('Image missing')));
+              if (d.hasError) return _broken();
               if (!d.hasData) return const Center(child: CircularProgressIndicator());
               return GestureDetector(
-                  onTap: sticker
-                      ? null
-                      : () => Navigator.of(context)
-                          .push(MaterialPageRoute<void>(builder: (_) => _FullImage(event, d.data!.bytes))),
+                  onTap: sticker ? null : () => openImage(context, event, d.data!.bytes),
                   child: ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(sticker ? 0 : 10),
                       child: Image.memory(d.data!.bytes,
+                          cacheWidth: decode,
                           fit: sticker ? BoxFit.contain : BoxFit.cover,
                           gaplessPlayback: true,
-                          errorBuilder: (_, _, _) => const Center(child: Icon(Icons.broken_image_outlined)))));
+                          errorBuilder: (_, _, _) => _broken())));
             },
           ),
         ),
@@ -118,6 +153,53 @@ class _ImageView extends StatelessWidget {
     );
   }
 }
+
+/// Quadratische Vorschau für die Medienübersicht.
+class MediaTile extends StatefulWidget {
+  const MediaTile(this.event, {super.key, required this.onTap});
+  final Event event;
+  final VoidCallback onTap;
+  @override
+  State<MediaTile> createState() => _MediaTileState();
+}
+
+class _MediaTileState extends State<MediaTile> {
+  bool get _video => widget.event.messageType == MessageTypes.Video;
+
+  // Ohne Vorschaubild müsste für ein Standbild der ganze Film geladen werden.
+  late final Future<MatrixFile>? _file =
+      _video && !widget.event.hasThumbnail ? null : loadAttachment(widget.event, thumbnail: widget.event.hasThumbnail);
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+      button: true,
+      label: '${_video ? tr('Video') : tr('Photo')}, ${dayLabel(widget.event.originServerTs)}',
+      child: Material(
+          color: Theme.of(context).colorScheme.surfaceContainerHigh,
+          child: InkWell(
+              onTap: widget.onTap,
+              child: Stack(fit: StackFit.expand, children: [
+                FutureBuilder(
+                    future: _file,
+                    builder: (_, d) => d.data == null
+                        ? d.hasError
+                            ? const Icon(Icons.broken_image_outlined)
+                            : const SizedBox()
+                        : Ink.image(image: _small(context, d.data!.bytes), fit: BoxFit.cover)),
+                if (_video) const Center(child: Icon(Icons.play_circle_outline, size: 34, color: Colors.white)),
+              ]))));
+
+  /// Die Kachel schneidet zu: die kürzere Seite muss sie ganz füllen.
+  ImageProvider _small(BuildContext context, Uint8List bytes) {
+    final side = (130 * MediaQuery.devicePixelRatioOf(context)).round();
+    final info = widget.event.infoMap;
+    final wide = (info.tryGet<num>('w') ?? 0) > (info.tryGet<num>('h') ?? 0);
+    return ResizeImage(MemoryImage(bytes), width: wide ? null : side, height: wide ? side : null);
+  }
+}
+
+void openImage(BuildContext context, Event event, Uint8List preview) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _FullImage(event, preview)));
 
 class _FullImage extends StatelessWidget {
   const _FullImage(this.event, this.preview);

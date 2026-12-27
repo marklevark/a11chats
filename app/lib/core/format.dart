@@ -33,10 +33,24 @@ String? lostMedia(Event e) {
   if (kind.contains('voice') || kind.contains('audio')) return tr('Voice message no longer available');
   if (kind.contains('photo') || kind.contains('image')) return tr('Photo no longer available');
   if (kind.contains('video') || kind.contains('gif')) return tr('Video no longer available');
+  if (kind.contains('sticker')) return tr('Sticker no longer available');
   return tr('File no longer available');
 }
 
 final _lost = RegExp(r'^(?:Failed to bridge ([a-z ]+?)(?:,| after)|Old ([a-z ]+)\. )', caseSensitive: false);
+
+/// Die Nachricht mit dem Text ihrer Bearbeitung, aber mit ihrer eigenen Zeit.
+Event withEdit(Event message, Event edit) {
+  final text = edit.content['m.new_content'];
+  if (message.redacted ||
+      edit.type != EventTypes.Message ||
+      edit.relationshipEventId != message.eventId ||
+      edit.senderId != message.senderId ||
+      text is! Map) {
+    return message;
+  }
+  return Event.fromJson({...message.toJson(), 'content': Map<String, Object?>.from(text)}, message.room);
+}
 
 String preview(Event e) {
   if (e.redacted) return tr('Message deleted');

@@ -11,6 +11,9 @@
     <!-- Kontakte ins Telefonbuch und Anrufe in der Original-App, erst nach Nachfrage -->
     <uses-permission android:name="android.permission.READ_CONTACTS"/>
     <uses-permission android:name="android.permission.WRITE_CONTACTS"/>
+    <!-- Neue Versionen der App selbst installieren, nur nach Tipp auf „Aktualisieren“ -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
     <application
         android:label="@string/app_name"
@@ -40,7 +43,7 @@
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
-            <!-- Antippen eines a11chats-Eintrags im Telefonbuch -->
+            <!-- Antippen eines A11Chats-Eintrags im Telefonbuch -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
@@ -59,6 +62,7 @@
             </intent-filter>
         </receiver>
         <receiver android:name=".NotificationReceiver" android:exported="false"/>
+        <receiver android:name=".UpdateReceiver" android:exported="false"/>
         <service android:name=".AccountService" android:exported="false">
             <intent-filter>
                 <action android:name="android.accounts.AccountAuthenticator"/>

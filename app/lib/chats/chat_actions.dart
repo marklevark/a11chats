@@ -1,0 +1,184 @@
+import 'package:matrix/matrix.dart' hide Contact, Device;
+import 'package:material_ui/material_ui.dart';
+
+import '../core/account.dart';
+import '../core/format.dart';
+import '../core/fuzzy.dart';
+import '../core/i18n.dart';
+import '../core/networks.dart';
+import '../theme.dart';
+import 'avatar.dart';
+import 'chats_page.dart' show filterRooms;
+import 'dialogs.dart';
+
+// Was sich mit einem Chat machen lässt, aus der Chatliste und aus den Infos.
+
+Future<void> toggleRead(Room r) async {
+  if (!r.isUnread) return r.markUnread(true);
+  if (r.markedUnread) await r.markUnread(false);
+  final last = r.lastEvent;
+  if (last != null) await r.setReadMarker(EventId(last.eventId), mRead: last.eventId);
+}
+
+Future<void> toggleMute(Room r) => r.setPushRuleState(r.muted ? PushRuleState.notify : PushRuleState.dontNotify);
+
+/// Labels eines Chats wählen oder neu anlegen.
+Future<void> editLabels(BuildContext context, Room r) async {
+  final known = {for (final x in r.client.rooms) ...x.labels};
+  final chosen = {...r.labels};
+  final input = TextEditingController();
+  final ok = await showDialog<bool>(
+      context: context,
+      builder: (c) => StatefulBuilder(
+          builder: (c, update) => AlertDialog(
+                title: Text(tr('Labels')),
+                content: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  Wrap(spacing: 8, children: [
+                    for (final l in {...known, ...chosen}.toList()..sort())
+                      FilterChip(
+                          label: Text(l),
+                          selected: chosen.contains(l),
+                          onSelected: (v) => update(() => v ? chosen.add(l) : chosen.remove(l))),
+                  ]),
+                  TextField(controller: input, decoration: InputDecoration(labelText: tr('New label'))),
+                ])),
+                actions: [
+                  TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                  TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Save'))),
+                ],
+              )));
+  final added = input.text.trim();
+  input.dispose();
+  if (ok != true) return;
+  if (added.isNotEmpty) chosen.add(added);
+  for (final l in chosen.difference(r.labels.toSet())) {
+    await r.addTag('$labelPrefix$l');
+  }
+  for (final l in r.labels.toSet().difference(chosen)) {
+    await r.removeTag('$labelPrefix$l');
+  }
+}
+
+Future<void> mergeChat(BuildContext context, AccountService account, Room r) async {
+  final same = await account.contacts.samePerson(r);
+  if (!context.mounted) return;
+  final other = await showDialog<Room>(
+      context: context, builder: (_) => _PickRoom(client: account.client, self: r, suggested: same));
+  if (other != null) await account.store.mergePeople(r.id, other.id);
+}
+
+/// Vorschläge zum Zurückstellen, passend zur Uhrzeit.
+List<(String, DateTime)> snoozeChoices(DateTime now) {
+  DateTime at(int days, int hour) => DateTime(now.year, now.month, now.day + days, hour);
+  final monday = 8 - now.weekday;
+  return [
+    (tr('In 1 hour'), now.add(const Duration(hours: 1))),
+    if (now.hour < 17) (tr('This evening'), at(0, 19)),
+    (tr('Tomorrow morning'), at(1, 8)),
+    if (monday > 1) (tr('Next Monday'), at(monday, 8)),
+  ];
+}
+
+/// Blendet den Chat bis zu einem Zeitpunkt aus, danach kommt er ungelesen zurück.
+Future<void> snoozeChat(BuildContext context, AccountService account, Room r) async {
+  final store = account.store;
+  final ids = store.personOf(r.id);
+  if (ids.any(store.isSnoozed)) {
+    for (final id in ids) {
+      await store.setSnooze(id, null);
+    }
+    return;
+  }
+  final pick = await showModalBottomSheet<DateTime Function()?>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final (label, at) in snoozeChoices(DateTime.now()))
+              ListTile(
+                  leading: const Icon(Icons.snooze),
+                  title: Text(label),
+                  trailing: Text('${futureDay(at)}, ${clock(at)}'),
+                  onTap: () => Navigator.pop(c, () => at)),
+            ListTile(
+                leading: const Icon(Icons.edit_calendar_outlined),
+                title: Text(tr('Choose date and time')),
+                onTap: () => Navigator.pop(c, () => DateTime(0))),
+          ])));
+  if (pick == null || !context.mounted) return;
+  var at = pick();
+  if (at.year == 0) {
+    final own = await pickMoment(context, tr('When should the chat come back?'));
+    if (own == null) return;
+    at = own;
+  }
+  for (final id in ids) {
+    await store.setSnooze(id, at);
+  }
+}
+
+/// Hintergrund nur für diesen Chat.
+Future<void> pickBackground(BuildContext context, AccountService account, ThemeSettings theme, Room r) async {
+  final store = account.store;
+  final current = englishName(store.backgrounds[r.id] ?? '');
+  final pick = await showDialog<String>(
+      context: context,
+      builder: (c) => SimpleDialog(title: Text(tr('Background of this chat')), children: [
+            for (final name in ['', ...backgrounds.keys])
+              ListTile(
+                  leading: CircleAvatar(
+                      backgroundColor:
+                          theme.chatBackground(Theme.of(c).colorScheme, name.isEmpty ? theme.background : name)),
+                  title: Text(tr(name.isEmpty ? 'Same as in settings' : name)),
+                  trailing: name == current ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(c, name)),
+          ]));
+  if (pick != null) await store.setBackground(r.id, pick.isEmpty ? null : pick);
+}
+
+/// Auswahl eines zweiten Chats derselben Person.
+class _PickRoom extends StatefulWidget {
+  const _PickRoom({required this.client, required this.self, required this.suggested});
+  final Client client;
+  final Room self;
+  final List<Room> suggested;
+  @override
+  State<_PickRoom> createState() => _PickRoomState();
+}
+
+class _PickRoomState extends State<_PickRoom> {
+  String _query = '';
+  @override
+  Widget build(BuildContext context) {
+    final rooms = [
+      ...widget.suggested,
+      for (final r in filterRooms(widget.client.rooms, query: _query))
+        if (r.isDirectChat && !widget.suggested.contains(r)) r,
+    ].where((r) => r.id != widget.self.id && Fuzzy(_query).matches(r.title)).toList();
+    return AlertDialog(
+      title: Text(tr('Merge with {0}', [widget.self.title])),
+      content: SizedBox(
+          width: 400,
+          height: 420,
+          child: Column(children: [
+            TextField(
+                onChanged: (v) => setState(() => _query = v),
+                decoration: InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: tr('Search chat'))),
+            const SizedBox(height: 8),
+            Expanded(
+                child: ListView(children: [
+              for (final r in rooms)
+                ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: A11Avatar(client: widget.client, name: r.title, uri: r.avatar, network: r.network, size: 40),
+                    title: Text(r.title),
+                    subtitle: Text(widget.suggested.contains(r) ? tr('Same phone number') : r.network?.name ?? ''),
+                    onTap: () => Navigator.pop(context, r)),
+            ])),
+          ])),
+      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel')))],
+    );
+  }
+}

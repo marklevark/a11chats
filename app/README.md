@@ -19,6 +19,18 @@ keyAlias=a11chats
 keyPassword=…
 ```
 
+## Neue Version veröffentlichen
+
+Version und Zahl hinter dem `+` in `pubspec.yaml` erhöhen, committen und pushen, dann:
+
+```bash
+../scripts/release.sh "Was ist neu"
+```
+
+Das Skript baut die APKs, prüft sie auf persönliche Daten und legt ein GitHub-Release an. Installierte Apps finden es dort als Update. Android nimmt es nur an, wenn es mit demselben Schlüssel signiert ist.
+
+Wer eine eigene Variante verteilt, baut mit `--dart-define=UPDATE_URL=https://api.github.com/repos/NAME/REPO/releases/latest`.
+
 | Ordner | Inhalt |
 |---|---|
 | `lib/core` | Anmeldung, Verschlüsselung, Suche, geplante Nachrichten, KI, Regeln, Geräteanbindung |

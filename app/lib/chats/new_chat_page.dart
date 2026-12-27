@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../api.dart';
 import '../core/account.dart';
 import '../core/contacts.dart';
+import '../core/fuzzy.dart';
 import '../core/networks.dart';
 import 'avatar.dart';
 import '../core/i18n.dart';
@@ -150,10 +151,11 @@ class _NewChatPageState extends State<NewChatPage> {
     final t = Theme.of(context);
     final group = _group;
     final q = _query.text.trim();
+    final find = Fuzzy(q);
     final phone = normalPhone(q);
     final list = {
       for (final c in [...?_contacts, ..._found])
-        if (q.isEmpty || c.name.toLowerCase().contains(q.toLowerCase()) || (c.phone?.contains(q) ?? false)) c.id: c,
+        if (q.isEmpty || find.matches(c.name) || (c.phone?.contains(q) ?? false)) c.id: c,
     }.values.toList();
     final identifier = phone ?? (q.length > 2 && !_canSearch && !q.contains(' ') ? q : null);
     return Scaffold(

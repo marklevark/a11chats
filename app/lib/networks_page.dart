@@ -1,26 +1,97 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'connect_page.dart';
 import 'core/i18n.dart';
+import 'core/imports.dart';
 import 'core/networks.dart';
 
 class NetworksPage extends StatefulWidget {
-  const NetworksPage({super.key, required this.api, required this.onLogout});
+  const NetworksPage(
+      {super.key, required this.api, required this.onLogout, required this.chatsLeft, required this.changes, this.imports});
   final Api api;
   final VoidCallback onLogout;
+
+  /// Wie viele Chats eines Netzwerks noch da sind, und wann sich das geändert haben kann.
+  final int Function(String network) chatsLeft;
+  final Stream<void> changes;
+
+  /// Welche Netzwerke gerade alte Nachrichten laden.
+  final Imports? imports;
   @override
   State<NetworksPage> createState() => _NetworksPageState();
 }
 
-class _NetworksPageState extends State<NetworksPage> {
+class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver {
   final _accounts = <String, List<Account>>{};
   final _errors = <String, String>{};
+
+  /// Übrige Chats getrennter Netzwerke. Wer zu früh neu verbindet, bekommt für diese Chats
+  /// keinen alten Verlauf. Geht es zwei Minuten nicht voran, ist das Verbinden trotzdem möglich.
+  final _left = <String, int>{};
+  final _stalled = <String>{};
+  final _timers = <String, Timer>{};
+  late final StreamSubscription<void> _changes;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    widget.imports?.addListener(_imported);
+    _changes = widget.changes.listen((_) => _count());
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+  }
+
+  Timer? _again;
+
+  /// Hält den Stand aktuell, solange die App vorn ist. Beim Verbinden ändert er sich schnell.
+  Future<void> _refresh() async {
+    _again?.cancel();
+    await _load();
+    if (!mounted) return;
+    _again?.cancel();
+    if (WidgetsBinding.instance.lifecycleState case final s? when s != AppLifecycleState.resumed) return;
+    final soon = _accounts.values.any((l) => l.any((a) => a.waiting));
+    _again = Timer(Duration(seconds: soon ? 4 : 60), _refresh);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refresh();
+  }
+
+  @override
+  void dispose() {
+    widget.imports?.removeListener(_imported);
+    WidgetsBinding.instance.removeObserver(this);
+    _again?.cancel();
+    _changes.cancel();
+    for (final t in _timers.values) {
+      t.cancel();
+    }
+    super.dispose();
+  }
+
+  void _imported() => mounted ? setState(() {}) : null;
+
+  void _count() {
+    if (!mounted) return;
+    for (final id in networkStyles.keys) {
+      final accounts = _accounts[id];
+      if (accounts == null) continue;
+      final left = accounts.isEmpty ? widget.chatsLeft(id) : 0;
+      if (left == (_left[id] ?? 0)) continue;
+      _timers.remove(id)?.cancel();
+      setState(() {
+        _left[id] = left;
+        _stalled.remove(id);
+      });
+      if (left > 0) {
+        _timers[id] = Timer(const Duration(minutes: 2), () => setState(() => _stalled.add(id)));
+      }
+    }
   }
 
   Future<void> _load() => Future.wait(networkStyles.values.map((n) async {
@@ -31,6 +102,7 @@ class _NetworksPageState extends State<NetworksPage> {
             _accounts[n.id] = a;
             _errors.remove(n.id);
           });
+          _count();
         } on ApiException catch (e) {
           if (!mounted) return;
           if (e.status == 401) return widget.onLogout();
@@ -41,10 +113,11 @@ class _NetworksPageState extends State<NetworksPage> {
   Future<void> _connect(NetworkStyle n) async {
     final done = await Navigator.of(context)
         .push<bool>(MaterialPageRoute(builder: (_) => ConnectPage(api: widget.api, network: n)));
+    if (done == true) widget.imports?.soon();
     if (done == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('{0} is connected.', [n.name]))));
     }
-    await _load();
+    await _refresh();
   }
 
   Future<void> _disconnect(NetworkStyle n, Account a) async {
@@ -53,7 +126,7 @@ class _NetworksPageState extends State<NetworksPage> {
         builder: (c) => AlertDialog(
               title: Text(tr('Disconnect {0}?', [n.name])),
               content: Text(tr(
-                  'New messages will no longer arrive in a11chats. Chats from this network are removed here. They stay on your phone.')),
+                  'New messages will no longer arrive in A11Chats. Chats from this network are removed here. They stay on your phone.')),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
                 TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Disconnect'))),
@@ -65,7 +138,7 @@ class _NetworksPageState extends State<NetworksPage> {
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     }
-    await _load();
+    await _refresh();
   }
 
   Widget _tile(NetworkStyle n) {
@@ -73,14 +146,22 @@ class _NetworksPageState extends State<NetworksPage> {
     final accounts = _accounts[n.id];
     final account = accounts?.firstOrNull;
     final error = _errors[n.id];
+    final left = _stalled.contains(n.id) ? 0 : _left[n.id] ?? 0;
     final status = error ??
         (accounts == null
             ? tr('Checking …')
             : account == null
-                ? n.hint
+                ? left > 0
+                    ? tr('Removing old chats, {0} left. You can connect again after that.', [left])
+                    : n.hint
+                : account.phoneSilent
+                    ? tr('Your phone isn\'t responding. Is it on and online?')
+                : account.waiting
+                    ? tr('Connecting …')
                 : account.ok
                     ? (account.name.isEmpty ? tr('Connected') : tr('Connected as {0}', [account.name]))
                     : tr('Connection lost. Please connect again.'));
+    final loading = account != null && account.ok ? widget.imports?.active[n.id] : null;
     final bad = error != null || (account != null && !account.ok);
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
@@ -90,7 +171,7 @@ class _NetworksPageState extends State<NetworksPage> {
             height: 44,
             alignment: Alignment.center,
             decoration: BoxDecoration(
-                color: Colors.white,
+                color: t.colorScheme.surfaceContainerHigh,
                 borderRadius: BorderRadius.circular(12),
                 border: Border.all(color: t.colorScheme.outlineVariant)),
             child: NetworkLogo(n, size: 26)),
@@ -100,14 +181,20 @@ class _NetworksPageState extends State<NetworksPage> {
           Text(n.name, style: t.textTheme.titleMedium),
           Text(status,
               style: t.textTheme.bodyMedium?.copyWith(color: bad ? t.colorScheme.error : t.colorScheme.onSurfaceVariant)),
+          if (loading != null) ...[
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: loading.fraction, borderRadius: BorderRadius.circular(4)),
+            const SizedBox(height: 4),
+            Text(loading.long, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          ],
         ])),
         const SizedBox(width: 12),
         if (accounts != null && (account == null || !account.ok))
-          FilledButton.tonal(onPressed: () => _connect(n), child: Text(tr('Connect')))
+          FilledButton.tonal(onPressed: left > 0 ? null : () => _connect(n), child: Text(tr('Connect')))
         else if (account != null)
           TextButton(onPressed: () => _disconnect(n, account), child: Text(tr('Disconnect')))
         else if (error != null)
-          IconButton(tooltip: tr('Retry'), onPressed: _load, icon: const Icon(Icons.refresh)),
+          IconButton(tooltip: tr('Retry'), onPressed: _refresh, icon: const Icon(Icons.refresh)),
       ]),
     );
   }
@@ -116,7 +203,7 @@ class _NetworksPageState extends State<NetworksPage> {
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(tr('Networks'))),
         body: RefreshIndicator(
-          onRefresh: _load,
+          onRefresh: _refresh,
           child: Align(
             alignment: Alignment.topCenter,
             child: ConstrainedBox(

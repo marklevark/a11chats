@@ -7,32 +7,47 @@ import 'package:material_ui/material_ui.dart';
 import '../core/account.dart';
 import '../core/device.dart';
 import '../core/format.dart';
+import '../core/fuzzy.dart';
+import '../core/imports.dart';
 import '../core/networks.dart';
+import '../core/search.dart';
 import '../theme.dart';
+import '../update_page.dart';
 import 'avatar.dart';
+import 'chat_actions.dart';
 import 'chat_page.dart';
 import 'new_chat_page.dart';
 import 'search_view.dart';
+import 'swipe.dart';
 import '../core/i18n.dart';
 
-/// Auswahl und Reihenfolge der Chatliste, getrennt von der Anzeige.
-List<Room> filterRooms(Iterable<Room> rooms, {required String filter, String query = ''}) {
-  final q = query.trim().toLowerCase();
+/// Auswahl und Reihenfolge der Chatliste, getrennt von der Anzeige. Netzwerke und Labels
+/// ergänzen sich untereinander, alles andere schränkt weiter ein.
+List<Room> filterRooms(Iterable<Room> rooms,
+    {Set<String> filters = const {}, String query = '', Set<String> snoozed = const {}}) {
+  final find = Fuzzy(query);
+  final score = <String, int>{};
+  Set<String> named(String kind) => {for (final f in filters) if (f.startsWith(kind)) f.substring(kind.length)};
+  final nets = named('net:'), labels = named('label:');
+  final archive = filters.contains('archive'), later = filters.contains('snoozed');
   final list = rooms.where((r) {
     if (r.membership != Membership.join || r.isSpace || r.isBridgeControl) return false;
-    if (q.isNotEmpty) return r.title.toLowerCase().contains(q);
-    if (filter == 'archive') return r.archived;
-    if (r.archived) return false;
-    return switch (filter) {
-      'all' => true,
-      'unread' => r.isUnread,
-      'groups' => r.isGroup,
-      _ when filter.startsWith('net:') => r.network?.id == filter.substring(4),
-      _ when filter.startsWith('label:') => r.labels.contains(filter.substring(6)),
-      _ => true,
-    };
+    if (archive || later) {
+      if (!(archive && r.archived || later && snoozed.contains(r.id))) return false;
+    } else if (find.isEmpty && (r.archived || snoozed.contains(r.id))) {
+      return false;
+    }
+    if (filters.contains('unread') && !r.isUnread || filters.contains('groups') && !r.isGroup) return false;
+    if (nets.isNotEmpty && !nets.contains(r.network?.id)) return false;
+    if (labels.isNotEmpty && !r.labels.any(labels.contains)) return false;
+    if (find.isEmpty) return true;
+    final n = find.score(r.title);
+    if (n != null) score[r.id] = n;
+    return n != null;
   }).toList();
   list.sort((a, b) {
+    final d = (score[a.id] ?? 0).compareTo(score[b.id] ?? 0);
+    if (d != 0) return d;
     if (a.isFavourite != b.isFavourite) return a.isFavourite ? -1 : 1;
     return b.latestEventReceivedTime.compareTo(a.latestEventReceivedTime);
   });
@@ -69,7 +84,9 @@ class ChatsPage extends StatefulWidget {
 class _ChatsPageState extends State<ChatsPage> {
   final _search = TextEditingController();
   late final StreamSubscription<SyncUpdate> _sync;
-  String _filter = 'all';
+  final _on = <String>{};
+  Kind _kind = Kind.any;
+  DateTimeRange? _range;
   String? _selected;
   Event? _focus;
   bool _wide = false, _filters = true;
@@ -88,7 +105,11 @@ class _ChatsPageState extends State<ChatsPage> {
 
   void _changed() => mounted ? setState(() {}) : null;
 
-  void _openId(String id) {
+  Future<void> _openId(String id) async {
+    // Ein neuer Chat erscheint erst mit der nächsten Synchronisierung.
+    for (var i = 0; i < 40 && _client.getRoomById(RoomId(id)) == null; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
     final room = _client.getRoomById(RoomId(id));
     if (room == null || !mounted) return;
     Navigator.of(context).popUntil((r) => r.isFirst);
@@ -119,20 +140,7 @@ class _ChatsPageState extends State<ChatsPage> {
   Future<void> _newChat() async {
     final id = await Navigator.of(context)
         .push<String>(MaterialPageRoute(builder: (_) => NewChatPage(account: widget.account)));
-    if (id == null || !mounted) return;
-    // Der Chat erscheint mit der nächsten Synchronisierung.
-    for (var i = 0; i < 40 && _client.getRoomById(RoomId(id)) == null; i++) {
-      await Future<void>.delayed(const Duration(milliseconds: 250));
-    }
-    _openId(id);
-  }
-
-  Future<void> _merge(Room r) async {
-    final same = await widget.account.contacts.samePerson(r);
-    if (!mounted) return;
-    final other = await showDialog<Room>(
-        context: context, builder: (_) => _PickRoom(client: _client, self: r, suggested: same));
-    if (other != null) await widget.account.store.mergePeople(r.id, other.id);
+    if (id != null && mounted) await _openId(id);
   }
 
   Future<void> _do(Future<void> Function() action) async {
@@ -152,6 +160,7 @@ class _ChatsPageState extends State<ChatsPage> {
         showDragHandle: true,
         isScrollControlled: true,
         builder: (c) {
+          final snoozed = widget.account.store.isSnoozed(r.id);
           Widget item(IconData i, String t, Future<void> Function() f) => ListTile(
               leading: Icon(i),
               title: Text(t),
@@ -160,67 +169,24 @@ class _ChatsPageState extends State<ChatsPage> {
                 _do(f);
               });
           return SafeArea(
-              child: Column(mainAxisSize: MainAxisSize.min, children: [
+              child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             item(Icons.push_pin_outlined, r.isFavourite ? tr('Unpin') : tr('Pin'),
                 () => r.setFavourite(!r.isFavourite)),
             item(r.isUnread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined,
-                r.isUnread ? tr('Mark as read') : tr('Mark as unread'), () => _toggleRead(r)),
+                r.isUnread ? tr('Mark as read') : tr('Mark as unread'), () => toggleRead(r)),
             item(r.muted ? Icons.notifications_outlined : Icons.notifications_off_outlined,
                 r.muted ? tr('Unmute') : tr('Mute'),
-                () => r.setPushRuleState(r.muted ? PushRuleState.notify : PushRuleState.dontNotify)),
+                () => toggleMute(r)),
+            item(Icons.snooze, snoozed ? tr('Bring back now') : tr('Snooze'), () => snoozeChat(context, widget.account, r)),
             item(r.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
                 r.archived ? tr('Unarchive') : tr('Archive'), () => r.setLowPriority(!r.archived)),
-            item(Icons.sell_outlined, tr('Edit labels'), () => _editLabels(r)),
-            if (r.isDirectChat) item(Icons.merge, tr('Merge with another chat'), () => _merge(r)),
+            item(Icons.sell_outlined, tr('Edit labels'), () => editLabels(context, r)),
+            if (r.isDirectChat) item(Icons.merge, tr('Merge with another chat'), () => mergeChat(context, widget.account, r)),
             if (widget.account.store.personOf(r.id).length > 1)
               item(Icons.call_split, tr('Split merged chats'), () => widget.account.store.splitPerson(r.id)),
-          ]));
+          ])));
         },
       );
-
-  Future<void> _toggleRead(Room r) async {
-    if (!r.isUnread) return r.markUnread(true);
-    if (r.markedUnread) await r.markUnread(false);
-    final last = r.lastEvent;
-    if (last != null) await r.setReadMarker(EventId(last.eventId), mRead: last.eventId);
-  }
-
-  Future<void> _editLabels(Room r) async {
-    final known = {for (final x in _client.rooms) ...x.labels};
-    final chosen = {...r.labels};
-    final input = TextEditingController();
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => StatefulBuilder(
-            builder: (c, update) => AlertDialog(
-                  title: Text(tr('Labels')),
-                  content: SingleChildScrollView(
-                      child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Wrap(spacing: 8, children: [
-                      for (final l in {...known, ...chosen}.toList()..sort())
-                        FilterChip(
-                            label: Text(l),
-                            selected: chosen.contains(l),
-                            onSelected: (v) => update(() => v ? chosen.add(l) : chosen.remove(l))),
-                    ]),
-                    TextField(controller: input, decoration: InputDecoration(labelText: tr('New label'))),
-                  ])),
-                  actions: [
-                    TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
-                    TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Save'))),
-                  ],
-                )));
-    final added = input.text.trim();
-    input.dispose();
-    if (ok != true) return;
-    if (added.isNotEmpty) chosen.add(added);
-    for (final l in chosen.difference(r.labels.toSet())) {
-      await r.addTag('$labelPrefix$l');
-    }
-    for (final l in r.labels.toSet().difference(chosen)) {
-      await r.removeTag('$labelPrefix$l');
-    }
-  }
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
@@ -247,20 +213,47 @@ class _ChatsPageState extends State<ChatsPage> {
   Widget _list(bool wide) {
     final t = Theme.of(context);
     final all = _client.rooms;
-    final active = filterRooms(all, filter: 'all');
+    final now = DateTime.now();
+    final snoozed = {
+      for (final MapEntry(:key, :value) in widget.account.store.snoozed.entries)
+        if (value.isAfter(now)) key
+    };
+    final active = filterRooms(all, snoozed: snoozed);
+    final query = _search.text.trim();
+    final searching = query.length > 1 || _range != null || _kind != Kind.any;
     final shown = groupPeople(
-        filterRooms(all, filter: _filter, query: _search.text), all, widget.account.store.personOf);
-    final searching = _search.text.trim().length > 1;
-    final archived = filterRooms(all, filter: 'archive').length;
+        filterRooms(all, filters: _on, query: query, snoozed: snoozed), all, widget.account.store.personOf);
+    final archived = filterRooms(all, filters: {'archive'}).length;
+    final later = filterRooms(all, filters: {'snoozed'}, snoozed: snoozed).length;
     final nets = {for (final r in active) ?r.network}.toList();
     final labels = {for (final r in active) ...r.labels}.toList()..sort();
     final chips = <(String, String)>[
-      ('all', tr('All')),
       ('unread', tr('Unread')),
       ('groups', tr('Groups')),
       for (final n in nets) ('net:${n.id}', n.name),
       for (final l in labels) ('label:$l', l),
-      if (archived > 0) ('archive', tr('Archive ({0})', [archived])),
+      if (later > 0 || _on.contains('snoozed')) ('snoozed', tr('Snoozed ({0})', [later])),
+      if (archived > 0 || _on.contains('archive')) ('archive', tr('Archive ({0})', [archived])),
+    ];
+    final row = <Widget>[
+      // Während einer Suche geht es zuerst darum, was gesucht wird.
+      if (searching) ...kindChips(_kind, (k) => setState(() => _kind = k)),
+      ChoiceChip(
+          showCheckmark: false,
+          label: Text(tr('All')),
+          selected: _on.isEmpty && !searching,
+          onSelected: (_) => setState(() {
+                _on.clear();
+                _kind = Kind.any;
+                _range = null;
+              })),
+      DateChip(range: _range, onChanged: (r) => setState(() => _range = r)),
+      for (final (id, label) in chips)
+        FilterChip(
+            showCheckmark: false,
+            label: Text(label),
+            selected: _on.contains(id),
+            onSelected: (v) => setState(() => v ? _on.add(id) : _on.remove(id))),
     ];
     return Scaffold(
       floatingActionButton: FloatingActionButton(
@@ -296,13 +289,11 @@ class _ChatsPageState extends State<ChatsPage> {
                     child: ListView.separated(
                         scrollDirection: Axis.horizontal,
                         padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: chips.length,
+                        itemCount: row.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (_, i) => ChoiceChip(
-                            showCheckmark: false,
-                            label: Text(chips[i].$2),
-                            selected: _filter == chips[i].$1,
-                            onSelected: (_) => setState(() => _filter = chips[i].$1)))))),
+                        itemBuilder: (_, i) => Center(child: row[i]))))),
+        const UpdateLine(),
+        _ImportLine(widget.account.imports, onTap: widget.onOpenNetworks),
         if (widget.account.cryptoProblem != null)
           Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -310,11 +301,15 @@ class _ChatsPageState extends State<ChatsPage> {
         Expanded(
             child: searching
                 ? SearchView(
-                    key: ValueKey(_search.text.trim()),
+                    key: ValueKey((query, _kind, _range, _on.join(' '))),
                     client: _client,
-                    query: _search.text.trim(),
-                    chats: [for (final p in shown) _tile(p, wide)],
-                    rooms: [for (final r in all) if (r.membership == Membership.join && !r.isSpace && !r.isBridgeControl) r],
+                    query: query,
+                    kind: _kind,
+                    range: _range,
+                    chats: [if (query.length > 1 && _range == null && _kind == Kind.any) for (final p in shown) _tile(p, wide)],
+                    rooms: _on.isEmpty
+                        ? [for (final r in all) if (r.membership == Membership.join && !r.isSpace && !r.isBridgeControl) r]
+                        : filterRooms(all, filters: _on, snoozed: snoozed),
                     onOpen: (e) => _open(_person(e.room), focus: e))
                 : shown.isEmpty
                 ? _empty(active.isEmpty)
@@ -364,17 +359,17 @@ class _ChatsPageState extends State<ChatsPage> {
     final own = last != null && last.senderId == _client.userID;
     final text = typing
         ? tr('typing …')
+        : person.any((x) => widget.account.store.obscured.contains(x.id))
+            ? tr('Message hidden')
         : last == null
             ? ''
             : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
-    return Dismissible(
+    return Swipe(
       key: ValueKey('${r.id}${r.archived}'),
+      threshold: 0.4,
       background: _swipe(Alignment.centerLeft, Icons.mark_chat_read_outlined, s.secondaryContainer),
       secondaryBackground: _swipe(Alignment.centerRight, Icons.archive_outlined, s.tertiaryContainer),
-      confirmDismiss: (d) async {
-        await _do(() => d == DismissDirection.startToEnd ? _toggleRead(r) : r.setLowPriority(!r.archived));
-        return false;
-      },
+      onSwipe: (d) => _do(() => d == DismissDirection.startToEnd ? toggleRead(r) : r.setLowPriority(!r.archived)),
       child: GestureDetector(
         onSecondaryTap: () => _menu(r),
         child: ListTile(
@@ -416,47 +411,34 @@ class _ChatsPageState extends State<ChatsPage> {
       Container(color: c, alignment: a, padding: const EdgeInsets.symmetric(horizontal: 24), child: Icon(i));
 }
 
-/// Auswahl eines zweiten Chats derselben Person.
-class _PickRoom extends StatefulWidget {
-  const _PickRoom({required this.client, required this.self, required this.suggested});
-  final Client client;
-  final Room self;
-  final List<Room> suggested;
+/// Hinweis über der Liste, solange alte Nachrichten geladen werden.
+class _ImportLine extends StatelessWidget {
+  const _ImportLine(this.imports, {required this.onTap});
+  final Imports imports;
+  final VoidCallback onTap;
   @override
-  State<_PickRoom> createState() => _PickRoomState();
-}
-
-class _PickRoomState extends State<_PickRoom> {
-  String _query = '';
-  @override
-  Widget build(BuildContext context) {
-    final rooms = [
-      ...widget.suggested,
-      for (final r in filterRooms(widget.client.rooms, filter: 'all', query: _query))
-        if (r.isDirectChat && !widget.suggested.contains(r)) r,
-    ].where((r) => r.id != widget.self.id && r.title.toLowerCase().contains(_query.toLowerCase())).toList();
-    return AlertDialog(
-      title: Text(tr('Merge with {0}', [widget.self.title])),
-      content: SizedBox(
-          width: 400,
-          height: 420,
-          child: Column(children: [
-            TextField(
-                onChanged: (v) => setState(() => _query = v),
-                decoration: InputDecoration(isDense: true, prefixIcon: Icon(Icons.search), hintText: tr('Search chat'))),
-            const SizedBox(height: 8),
-            Expanded(
-                child: ListView(children: [
-              for (final r in rooms)
-                ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: A11Avatar(client: widget.client, name: r.title, uri: r.avatar, network: r.network, size: 40),
-                    title: Text(r.title),
-                    subtitle: Text(widget.suggested.contains(r) ? tr('Same phone number') : r.network?.name ?? ''),
-                    onTap: () => Navigator.pop(context, r)),
-            ])),
-          ])),
-      actions: [TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel')))],
-    );
-  }
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: imports,
+      builder: (context, _) {
+        final active = imports.active;
+        if (active.isEmpty) return const SizedBox();
+        final s = Theme.of(context).colorScheme;
+        // Nur wenn alle Netzwerke ihr Ende kennen, lässt sich ein gemeinsamer Anteil nennen.
+        final whole = active.values.every((p) => p.waiting != null);
+        final done = active.values.fold(0, (n, p) => n + p.messages);
+        final sum = active.values.fold(done, (n, p) => n + (p.waiting ?? 0));
+        return InkWell(
+            onTap: onTap,
+            child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  Text(describeImports(active),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
+                  const SizedBox(height: 6),
+                  LinearProgressIndicator(
+                      value: whole && sum > 0 ? done / sum : null, minHeight: 3, borderRadius: BorderRadius.circular(2)),
+                ])));
+      });
 }

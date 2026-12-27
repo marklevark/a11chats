@@ -2,10 +2,11 @@
 <resources>
     <string name="channel_messages">Nachrichten</string>
     <string name="channel_connection">Verbindung im Hintergrund</string>
-    <string name="connected">a11chats ist verbunden</string>
+    <string name="connected">A11Chats ist verbunden</string>
     <string name="you">Du</string>
     <string name="reply">Antworten</string>
     <string name="message">Nachricht</string>
     <string name="mark_read">Gelesen</string>
     <string name="new_message">Neue Nachricht</string>
+    <string name="finishing_sign_in">Anmeldung wird abgeschlossen …</string>
 </resources>

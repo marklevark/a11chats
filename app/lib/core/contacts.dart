@@ -35,6 +35,14 @@ String? normalPhone(String input) {
   return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(s) ? s : null;
 }
 
+/// Erster echter Name. Fehlt einer, trägt die Bridge die Nummer als Namen ein.
+String? bestName(Iterable<String> names) {
+  for (final n in names) {
+    if (n.contains(RegExp(r'\p{L}', unicode: true)) && n != 'Unbekannt') return n.trim();
+  }
+  return null;
+}
+
 /// Telefonnummer aus der Kennung, falls das Netzwerk sie dort nennt.
 String? phoneFromId(String? mxid) {
   final m = RegExp(r'^@whatsapp_([1-9][0-9]{6,14}):').firstMatch(mxid ?? '');
@@ -54,31 +62,49 @@ class Contacts {
     return _cache[network] = list;
   }
 
+  final _everyone = <String, Future<List<Contact>>>{};
+
+  /// Auch Personen, die nicht im Telefonbuch stehen. Nur sie haben sonst weder Nummer noch Namen.
+  Future<List<Contact>> _known(String network) => _everyone[network] ??= () async {
+        final out = <Contact>[];
+        // Nur WhatsApp sucht ohne Text im eigenen Verzeichnis, andere fragen dafür ihren Anbieter.
+        for (final load in [() => of(network), if (network == 'whatsapp') () => api.searchUsers(network, '')]) {
+          try {
+            out.addAll(await load());
+          } on ApiException {
+            // Nicht jedes Netzwerk liefert eine Kontaktliste.
+          }
+        }
+        if (out.isEmpty) _everyone.remove(network)?.ignore();
+        return out;
+      }();
+
   /// Person hinter einem Direktchat.
   Future<Contact?> forRoom(Room room) async {
     final net = room.network?.id;
     final other = room.directChatMatrixID;
     if (net == null || other == null) return null;
-    List<Contact> all = const [];
-    try {
-      all = await of(net);
-    } on ApiException {
-      // Nicht jedes Netzwerk liefert eine Kontaktliste.
-    }
-    final hit = all.where((c) => c.room == room.id || c.mxid == other).firstOrNull;
+    final hits = [for (final c in await _known(net)) if (c.room == room.id || c.mxid == other) c];
+    final hit = hits.firstOrNull;
+    final title = room.title;
+    final phone = hits.map((c) => c.phone).nonNulls.firstOrNull ?? phoneFromId(other) ?? normalPhone(title);
     return Contact(
         network: net,
         id: hit?.id ?? other,
-        name: hit?.name ?? room.title,
+        name: bestName([for (final c in hits) c.name, title]) ?? phone ?? title,
         avatar: hit?.avatar ?? room.avatar,
-        phone: hit?.phone ?? phoneFromId(other),
+        phone: phone,
         username: hit?.username,
         mxid: other,
         room: room.id);
   }
 
   /// Alle Personen mit Direktchat, wie sie ins Telefonbuch sollen.
-  Future<List<Contact>> direct() async {
+  Future<List<Contact>> direct({bool refresh = false}) async {
+    if (refresh) {
+      _everyone.clear();
+      _cache.clear();
+    }
     final out = <Contact>[];
     for (final r in client.rooms) {
       if (r.membership != Membership.join || !r.isDirectChat || r.isBridgeControl) continue;

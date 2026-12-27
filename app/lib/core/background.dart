@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/widgets.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
@@ -22,6 +23,7 @@ class Background {
       account.client.onSync.stream.listen((_) => _previews()),
     ];
     _previews();
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) => _wake());
     Device.instance
       ..onReply = (room, text) async {
         final r = account.client.getRoomById(RoomId(room));
@@ -36,6 +38,29 @@ class Background {
   final AccountService account;
   late final List<StreamSubscription<Object?>> _subs;
   final _shown = <String>{};
+  late final Timer _clock;
+  bool _waking = false;
+
+  /// Holt zurückgestellte Chats zurück, sobald ihre Zeit gekommen ist.
+  Future<void> _wake() async {
+    if (_waking) return;
+    _waking = true;
+    try {
+      for (final MapEntry(key: id, value: until) in account.store.snoozed.entries) {
+        if (until.isAfter(DateTime.now())) continue;
+        await account.store.setSnooze(id, null);
+        final r = account.client.getRoomById(RoomId(id));
+        final last = r?.lastEvent;
+        if (r == null) continue;
+        if (!r.isUnread) await r.markUnread(true);
+        if (last != null) await _show(r, last, DateTime.now());
+      }
+    } catch (e) {
+      Logs().w('Snoozed chat could not be restored', e);
+    } finally {
+      _waking = false;
+    }
+  }
 
   /// Gerade sichtbare Chats, sie brauchen keine Benachrichtigung.
   static final visible = <String>{};
@@ -53,14 +78,18 @@ class Background {
     final r = e.room;
     if (r.isBridgeControl || r.archived || !isFresh(e)) return;
     if (e.relationshipType == RelationshipTypes.edit || preview(e).isEmpty) return;
-    if (_inFront && visible.contains(r.id)) return;
+    if (_inFront && visible.contains(r.id) || account.store.isSnoozed(r.id)) return;
+    await _show(r, e, e.originServerTs);
+  }
+
+  Future<void> _show(Room r, Event e, DateTime at) async {
     _shown.add(r.id);
     await Device.instance.notify(
         room: r.id,
         title: r.title,
         sender: e.senderFromMemoryOrFallback.calcDisplayname(),
-        text: e.type == EventTypes.Encrypted ? tr('New message') : preview(e),
-        at: e.originServerTs,
+        text: e.type == EventTypes.Encrypted || account.store.obscured.contains(r.id) ? tr('New message') : preview(e),
+        at: at,
         group: r.isGroup);
   }
 
@@ -96,20 +125,54 @@ class Background {
       }
       for (final r in [...account.client.rooms]) {
         final last = r.lastEvent;
-        if (last == null || last.type != EventTypes.Encrypted) continue;
+        if (last == null || last.type != EventTypes.Encrypted && !_isEdit(last)) continue;
         final before = _tried[last.eventId];
         if (before != null && DateTime.now().difference(before) < const Duration(minutes: 1)) continue;
         _tried[last.eventId] = DateTime.now();
-        final open = await account.client.encryption?.decryptRoomEvent(last, waitForKeyBackupAndRetry: true);
-        if (open == null || open.type == EventTypes.Encrypted || r.lastEvent?.eventId != open.eventId) continue;
-        // Der Schlüssel ist jetzt da, damit liest und speichert das SDK sie neu.
-        await r.refreshLastEvent();
-        account.store.touch();
+        if (last.type == EventTypes.Encrypted) {
+          final open = await account.client.encryption?.decryptRoomEvent(last, waitForKeyBackupAndRetry: true);
+          if (open != null && open.type != EventTypes.Encrypted && r.lastEvent?.eventId == open.eventId) {
+            // Der Schlüssel ist jetzt da, damit liest und speichert das SDK sie neu.
+            await r.refreshLastEvent();
+            account.store.touch();
+          }
+        }
+        if (r.lastEvent case final e? when _isEdit(e)) await _skipEdits(r, e);
       }
     } catch (e) {
       Logs().w('Preview could not be decrypted', e);
     } finally {
       _decrypting = false;
+    }
+  }
+
+  static bool _isEdit(Event e) => e.relationshipType == RelationshipTypes.edit;
+
+  /// Eine Bearbeitung trägt die Zeit, zu der sie ankam. Meldet WhatsApp alte Medien als verloren,
+  /// stünde der Chat sonst mit der heutigen Uhrzeit ganz oben. Es zählt die letzte echte Nachricht.
+  Future<void> _skipEdits(Room r, Event edit) async {
+    final client = r.client;
+    final filter = jsonEncode(StateFilter(types: client.roomPreviewLastEvents.toList()).toJson());
+    String? from;
+    for (var page = 0; page < 20; page++) {
+      final part = await client.getRoomEvents(r.id, Direction.b, from: from, limit: 100, filter: filter);
+      for (final m in part.chunk) {
+        var e = Event.fromMatrixEvent(m, r, status: EventStatus.synced);
+        if (_isEdit(e)) continue;
+        if (e.type == EventTypes.Encrypted) {
+          e = await client.encryption?.decryptRoomEvent(e, waitForKeyBackupAndRetry: true) ?? e;
+        }
+        // Inzwischen kam etwas Neues.
+        if (r.lastEvent?.eventId != edit.eventId) return;
+        // ignore: invalid_use_of_internal_member
+        r.lastEvent = withEdit(e, edit);
+        // ignore: invalid_use_of_internal_member
+        await client.database.transaction(() => client.storeFetchedLastEvents([r]));
+        account.store.touch();
+        return;
+      }
+      from = part.end;
+      if (from == null) return;
     }
   }
 
@@ -143,6 +206,7 @@ class Background {
   }
 
   void dispose() {
+    _clock.cancel();
     for (final s in _subs) {
       s.cancel();
     }

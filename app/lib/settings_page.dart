@@ -1,61 +1,250 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' show Logs;
+import 'package:url_launcher/url_launcher.dart';
 
+import 'api.dart';
+import 'chats/bookmarks_page.dart';
+import 'chats/chat_page.dart';
+import 'chats/info_page.dart' show problemUrl;
 import 'core/account.dart';
 import 'core/device.dart';
+import 'core/i18n.dart';
 import 'core/networks.dart';
 import 'core/store.dart';
+import 'core/updates.dart';
+import 'permissions_page.dart';
 import 'planned_page.dart';
 import 'theme.dart';
-import 'core/i18n.dart';
+import 'update_page.dart';
 
-class SettingsPage extends StatefulWidget {
+/// Übersicht der Einstellungen, jede Zeile führt auf eine eigene Seite.
+class SettingsPage extends StatelessWidget {
   const SettingsPage({super.key, required this.account, required this.theme});
   final AccountService account;
   final ThemeSettings theme;
+
+  Future<void> _signOut(BuildContext context) async {
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+              title: Text(tr('Sign out?')),
+              content: Text(tr('Your chats stay on your server. You need your username and password to sign in again.')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Sign out'))),
+              ],
+            ));
+    if (yes == true) await account.logout();
+  }
+
   @override
-  State<SettingsPage> createState() => _SettingsPageState();
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    final session = account.api.session;
+    final user = session.userId.split(':').first.substring(1);
+    void go(Widget page) => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => page));
+    Widget row(IconData i, String title, String sub, VoidCallback tap) =>
+        ListTile(leading: Icon(i), title: Text(title), subtitle: Text(sub), onTap: tap);
+    return Scaffold(
+      appBar: AppBar(title: Text(tr('Settings'))),
+      body: Align(
+        alignment: Alignment.topCenter,
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 640),
+          child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Row(spacing: 16, children: [
+                  CircleAvatar(
+                      radius: 28,
+                      backgroundColor: t.colorScheme.primaryContainer,
+                      child: Text(user.isEmpty ? '#' : user[0].toUpperCase(),
+                          style: t.textTheme.headlineSmall?.copyWith(color: t.colorScheme.onPrimaryContainer))),
+                  Expanded(
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                    Text(user, style: t.textTheme.titleLarge),
+                    Text(session.server.host, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+                  ])),
+                ])),
+            const Divider(height: 1),
+            row(Icons.palette_outlined, tr('Appearance'), tr('Mode, colors, background, text size'), () => go(_Appearance(theme))),
+            row(Icons.language, tr('Language'), languages[language]!.$1, () => go(_LanguagePage(theme))),
+            if (Device.android)
+              row(Icons.verified_user_outlined, tr('Permissions'), tr('Notifications, background, contacts, microphone'),
+                  () => go(const PermissionsPage())),
+            row(Icons.notifications_outlined, tr('Notifications'),
+                kIsWeb ? tr('While A11Chats is open in the browser') : tr('Even when the app is closed'),
+                () => go(_Notifications(account))),
+            if (Device.android)
+              row(Icons.contacts_outlined, tr('Contacts'), tr('Copy to the address book or remove'), () => go(_ContactsPage(account))),
+            row(Icons.auto_awesome_outlined, tr('AI and stickers'), tr('Voice messages as text, summaries, GIF search'),
+                () => go(_Keys(account))),
+            const Divider(height: 24),
+            row(Icons.bookmark_outline, tr('Bookmarks'), tr('Messages you bookmarked'), () => go(BookmarksPage(
+                account: account,
+                onOpen: (e) => go(ChatPage(rooms: [e.room], account: account, theme: theme, focus: e))))),
+            row(Icons.schedule_send_outlined, tr('Scheduled messages'), tr('Edit, move or delete'),
+                () => go(PlannedPage(account: account))),
+            row(Icons.bolt_outlined, tr('Automatic rules'), tr('Label, archive or mute by themselves'), () => go(_Rules(account))),
+            const Divider(height: 24),
+            if (Device.android)
+              ListenableBuilder(
+                  listenable: Updates.instance,
+                  builder: (_, _) => row(Icons.system_update_outlined, tr('App update'),
+                      switch (Updates.instance.available) {
+                        final r? => tr('Version {0} is available', [r.version]),
+                        _ => tr('Version {0}', [Updates.instance.installed ?? '…']),
+                      },
+                      () => go(const UpdatePage()))),
+            row(Icons.flag_outlined, tr('Report a problem'), tr('On GitHub, visible to everyone. Don\'t include private data.'),
+                () => launchUrl(Uri.parse(problemUrl), mode: LaunchMode.externalApplication)),
+            row(Icons.logout, tr('Sign out'), tr('Only on this device'), () => _signOut(context)),
+          ]),
+        ),
+      ),
+    );
+  }
 }
 
-class _SettingsPageState extends State<SettingsPage> {
-  bool _busy = false;
+/// Unterseite mit Titel, begrenzter Breite und Fortschrittsanzeige.
+class _Sub extends StatelessWidget {
+  const _Sub({required this.title, this.busy = false, required this.children});
+  final String title;
+  final bool busy;
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        appBar: AppBar(
+            title: Text(title),
+            bottom: busy
+                ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3))
+                : null),
+        body: Align(
+            alignment: Alignment.topCenter,
+            child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 640),
+                child: ListView(padding: const EdgeInsets.only(bottom: 32), children: children))),
+      );
+}
 
-  Store get _store => widget.account.store;
+/// Gemeinsames für Seiten, die etwas auf dem Server oder Gerät ändern.
+mixin _Work<T extends StatefulWidget> on State<T> {
+  bool busy = false;
 
-  void _say(String text) {
+  void say(String text) {
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
   }
 
-  Future<void> _try(Future<void> Function() action) async {
-    setState(() => _busy = true);
+  Future<void> run(Future<void> Function() action) async {
+    setState(() => busy = true);
     try {
       await action();
     } catch (e, s) {
       Logs().e('Setting failed', e, s);
-      _say(tr('That didn\'t work. Please try again.'));
+      say(e is ApiException ? e.message : tr('That didn\'t work. Please try again.'));
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) setState(() => busy = false);
     }
   }
+}
 
-  Future<void> _syncContacts() => _try(() async {
-        if (!await Device.instance.askContacts()) return _say(tr('Please allow access to your contacts.'));
-        final list = await widget.account.contacts.direct();
+Widget _hint(BuildContext context, String text) => Padding(
+    padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+    child: Text(text, style: Theme.of(context).textTheme.bodyMedium?.copyWith(color: Theme.of(context).colorScheme.onSurfaceVariant)));
+
+class _LanguagePage extends StatelessWidget {
+  const _LanguagePage(this.theme);
+  final ThemeSettings theme;
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: theme,
+      builder: (context, _) => _Sub(title: tr('Language'), children: [
+            for (final MapEntry(key: code, value: l) in languages.entries)
+              ListTile(
+                  title: Text(l.$1),
+                  trailing: language == code ? const Icon(Icons.check) : null,
+                  onTap: () => theme.update(language: code)),
+          ]));
+}
+
+class _Notifications extends StatefulWidget {
+  const _Notifications(this.account);
+  final AccountService account;
+  @override
+  State<_Notifications> createState() => _NotificationsState();
+}
+
+class _NotificationsState extends State<_Notifications> with _Work {
+  @override
+  Widget build(BuildContext context) => _Sub(title: tr('Notifications'), busy: busy, children: [
+        ListTile(
+            leading: const Icon(Icons.notifications_active_outlined),
+            title: Text(tr('Turn on notifications')),
+            onTap: () => run(() async {
+                  final ok = await Device.instance.askNotifications();
+                  if (!ok) {
+                    return say(tr('Notifications are blocked for A11Chats. Please allow them in your device settings.'));
+                  }
+                  if (!await Device.instance.batteryExempt()) await Device.instance.askBatteryExempt();
+                  say(tr('Notifications are on.'));
+                })),
+        if (Device.android)
+          ListTile(
+              leading: const Icon(Icons.settings_outlined),
+              title: Text(tr('System notification settings')),
+              subtitle: Text(tr('Sound, vibration, lock screen')),
+              onTap: () => Device.instance.openSettings(notifications: true)),
+        _hint(context, tr('You can mute, snooze or hide the text of a single chat in its info.')),
+      ]);
+}
+
+class _ContactsPage extends StatefulWidget {
+  const _ContactsPage(this.account);
+  final AccountService account;
+  @override
+  State<_ContactsPage> createState() => _ContactsPageState();
+}
+
+class _ContactsPageState extends State<_ContactsPage> with _Work {
+  Future<void> _copy() => run(() async {
+        if (!await Device.instance.askContacts()) return say(tr('Please allow access to your contacts.'));
+        final list = await widget.account.contacts.direct(refresh: true);
         final n = await Device.instance.syncContacts([
           for (final c in list)
             {'room': c.room, 'name': c.name, 'phone': c.phone, 'network': networkStyles[c.network]!.name},
         ]);
-        _say(tr('{0} contacts are now in your address book.', [n]));
+        say(tr('{0} contacts are now in your address book.', [n]));
       });
 
-  Future<void> _notifications() => _try(() async {
-        final ok = await Device.instance.askNotifications();
-        if (!ok) return _say(tr('Notifications are blocked for a11chats. Please allow them in your device settings.'));
-        if (!await Device.instance.batteryExempt()) await Device.instance.askBatteryExempt();
-        _say(tr('Notifications are on.'));
-      });
+  @override
+  Widget build(BuildContext context) => _Sub(title: tr('Contacts'), busy: busy, children: [
+        _hint(context, tr('Everyone you have a chat with, with name and number where the network knows them. They are kept separately, your own contacts stay unchanged. Copy again to update them.')),
+        ListTile(
+            leading: const Icon(Icons.person_add_alt),
+            title: Text(tr('Copy contacts to the address book')),
+            onTap: busy ? null : _copy),
+        ListTile(
+            leading: const Icon(Icons.person_remove_outlined),
+            title: Text(tr('Remove copied contacts')),
+            onTap: busy
+                ? null
+                : () => run(() async {
+                      if (!await Device.instance.askContacts()) return;
+                      await Device.instance.removeContacts();
+                      say(tr('The copied contacts have been removed.'));
+                    })),
+      ]);
+}
 
+class _Keys extends StatefulWidget {
+  const _Keys(this.account);
+  final AccountService account;
+  @override
+  State<_Keys> createState() => _KeysState();
+}
+
+class _KeysState extends State<_Keys> with _Work {
   Future<void> _secret(String title, String hint, String value, Future<void> Function(String) save) async {
     final input = TextEditingController(text: value);
     final ok = await showDialog<bool>(
@@ -76,8 +265,45 @@ class _SettingsPageState extends State<SettingsPage> {
                 TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Save'))),
               ],
             ));
-    if (ok == true) await _try(() => save(input.text));
+    if (ok == true) await run(() => save(input.text));
   }
+
+  @override
+  Widget build(BuildContext context) {
+    final store = widget.account.store;
+    return ListenableBuilder(
+        listenable: store,
+        builder: (context, _) => _Sub(title: tr('AI and stickers'), busy: busy, children: [
+              ListTile(
+                  leading: const Icon(Icons.auto_awesome_outlined),
+                  title: Text(tr('Groq key')),
+                  subtitle: Text(store.groqKey.isEmpty
+                      ? tr('For voice messages as text, summaries and suggested replies')
+                      : tr('Saved')),
+                  onTap: () => _secret(
+                      tr('Groq key'),
+                      tr('Audio and text are only sent to Groq when you tap for it or turn it on for a chat. Check in your Groq account under “Data Controls” that storage is turned off.'),
+                      store.groqKey,
+                      store.setGroqKey)),
+              ListTile(
+                  leading: const Icon(Icons.gif_box_outlined),
+                  title: Text(tr('Giphy key')),
+                  subtitle: Text(store.giphyKey.isEmpty ? tr('For GIF search, optional') : tr('Saved')),
+                  onTap: () => _secret(tr('Giphy key'), tr('Your search terms are sent to Giphy when you search.'),
+                      store.giphyKey, store.setGiphyKey)),
+            ]));
+  }
+}
+
+class _Rules extends StatefulWidget {
+  const _Rules(this.account);
+  final AccountService account;
+  @override
+  State<_Rules> createState() => _RulesState();
+}
+
+class _RulesState extends State<_Rules> with _Work {
+  Store get _store => widget.account.store;
 
   String _describe(Rule r) {
     final who = r.network.isEmpty ? tr('Any message') : tr('Messages from {0}', [networkStyles[r.network]?.name]);
@@ -92,16 +318,34 @@ class _SettingsPageState extends State<SettingsPage> {
 
   Future<void> _addRule() async {
     final r = await showDialog<Rule>(context: context, builder: (_) => const _RuleDialog());
-    if (r != null) await _try(() => _store.addRule(r));
+    if (r != null) await run(() => _store.addRule(r));
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: _store,
+      builder: (context, _) => _Sub(title: tr('Automatic rules'), busy: busy, children: [
+            _hint(context, tr('What A11Chats does by itself when a message arrives.')),
+            for (final r in _store.rules)
+              ListTile(
+                  title: Text(_describe(r)),
+                  trailing: IconButton(
+                      tooltip: tr('Delete rule'),
+                      icon: const Icon(Icons.delete_outline),
+                      onPressed: () => run(() => _store.removeRule(r)))),
+            ListTile(leading: const Icon(Icons.add), title: Text(tr('Add rule')), onTap: _addRule),
+          ]));
+}
+
+class _Appearance extends StatelessWidget {
+  const _Appearance(this.theme);
+  final ThemeSettings theme;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(listenable: theme, builder: (c, _) => _page(c));
+
+  Widget _page(BuildContext context) {
     final t = Theme.of(context);
-    final theme = widget.theme;
-    Widget title(String s) => Padding(
-        padding: const EdgeInsets.fromLTRB(20, 28, 20, 8),
-        child: Text(s, style: t.textTheme.titleSmall?.copyWith(color: t.colorScheme.primary)));
     Widget chips(String label, List<Widget> children) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -116,139 +360,58 @@ class _SettingsPageState extends State<SettingsPage> {
         selected: on,
         onSelected: (_) => tap());
     final dark = t.brightness == Brightness.dark;
-    return Scaffold(
-      appBar: AppBar(
-          title: Text(tr('Settings')),
-          bottom: _busy
-              ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3))
-              : null),
-      body: ListenableBuilder(
-        listenable: Listenable.merge([theme, _store]),
-        builder: (context, _) => Align(
-          alignment: Alignment.topCenter,
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 640),
-            child: ListView(children: [
-              ListTile(
-                  leading: const Icon(Icons.schedule_send_outlined),
-                  title: Text(tr('Scheduled messages')),
-                  onTap: () => Navigator.of(context).push(
-                      MaterialPageRoute<void>(builder: (_) => PlannedPage(account: widget.account)))),
-              ListTile(
-                  leading: const Icon(Icons.notifications_outlined),
-                  title: Text(tr('Turn on notifications')),
-                  subtitle: Text(kIsWeb ? tr('While a11chats is open in the browser') : tr('Even when the app is closed')),
-                  onTap: _notifications),
-              if (Device.android) ...[
-                ListTile(
-                    leading: const Icon(Icons.contacts_outlined),
-                    title: Text(tr('Copy contacts to the address book')),
-                    subtitle: Text(tr('Everyone you have a chat with')),
-                    onTap: _syncContacts),
-                ListTile(
-                    leading: const Icon(Icons.person_remove_outlined),
-                    title: Text(tr('Remove copied contacts')),
-                    subtitle: Text(tr('Your own contacts stay unchanged')),
-                    onTap: () => _try(() async {
-                          if (!await Device.instance.askContacts()) return;
-                          await Device.instance.removeContacts();
-                          _say(tr('The copied contacts have been removed.'));
-                        })),
-              ],
-              title(tr('Appearance')),
-              chips(tr('Language'), [
-                for (final MapEntry(key: code, value: l) in languages.entries)
-                  chip(l.$1, language == code, () => theme.update(language: code)),
-              ]),
-              chips(tr('Mode'), [
-                for (final (look, label) in [
-                  (Look.system, tr('Same as device')),
-                  (Look.light, tr('Light')),
-                  (Look.dark, tr('Dark')),
-                  (Look.black, tr('Black')),
-                ])
-                  chip(label, theme.look == look, () => theme.update(look: look)),
-              ]),
-              chips(tr('Accent color'), [
-                for (final MapEntry(key: name, value: color) in accents.entries)
-                  chip(tr(name), theme.accent == name, () => theme.update(accent: name), color),
-              ]),
-              chips(tr('Your message bubbles'), [
-                for (final MapEntry(key: name, value: c) in bubbleColors.entries)
-                  chip(tr(name), theme.bubble == name, () => theme.update(bubble: name),
-                      c == null ? accents[theme.accent]! : (dark ? c.$2 : c.$1)),
-              ]),
-              chips(tr('Bubble shape'), [
-                for (final (shape, label) in [
-                  (BubbleShape.round, tr('Round')),
-                  (BubbleShape.soft, tr('Soft')),
-                  (BubbleShape.square, tr('Square')),
-                ])
-                  chip(label, theme.shape == shape, () => theme.update(shape: shape)),
-              ]),
-              chips(tr('Chat background'), [
-                for (final MapEntry(key: name, value: c) in backgrounds.entries)
-                  chip(tr(name), theme.background == name, () => theme.update(background: name), dark ? c.$2 : c.$1),
-              ]),
-              SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  title: Text(tr('Background pattern')),
-                  value: theme.pattern,
-                  onChanged: (v) => theme.update(pattern: v)),
-              SwitchListTile(
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 20),
-                  title: Text(tr('Compact chat list')),
-                  value: theme.dense,
-                  onChanged: (v) => theme.update(dense: v)),
-              Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: Text(tr('Text size'), style: t.textTheme.bodyLarge)),
-              Slider(
-                  value: theme.textScale,
-                  min: 0.8,
-                  max: 1.6,
-                  divisions: 8,
-                  label: '${(theme.textScale * 100).round()} %',
-                  onChanged: (v) => theme.update(textScale: v)),
-              title(tr('AI and stickers')),
-              ListTile(
-                  leading: const Icon(Icons.auto_awesome_outlined),
-                  title: Text(tr('Groq key')),
-                  subtitle: Text(_store.groqKey.isEmpty
-                      ? tr('For voice messages as text, summaries and suggested replies')
-                      : tr('Saved')),
-                  onTap: () => _secret(
-                      tr('Groq key'),
-                      tr('Audio and text are only sent to Groq when you tap for it or turn it on for a chat. Check in your Groq account under “Data Controls” that storage is turned off.'),
-                      _store.groqKey,
-                      _store.setGroqKey)),
-              ListTile(
-                  leading: const Icon(Icons.gif_box_outlined),
-                  title: Text(tr('Giphy key')),
-                  subtitle: Text(_store.giphyKey.isEmpty ? tr('For GIF search, optional') : tr('Saved')),
-                  onTap: () => _secret(tr('Giphy key'), tr('Your search terms are sent to Giphy when you search.'),
-                      _store.giphyKey, _store.setGiphyKey)),
-              title(tr('Automatic rules')),
-              for (final r in _store.rules)
-                ListTile(
-                    title: Text(_describe(r)),
-                    trailing: IconButton(
-                        tooltip: tr('Delete rule'),
-                        icon: const Icon(Icons.delete_outline),
-                        onPressed: () => _try(() => _store.removeRule(r)))),
-              ListTile(leading: const Icon(Icons.add), title: Text(tr('Add rule')), onTap: _addRule),
-              title(tr('Account')),
-              ListTile(
-                  leading: const Icon(Icons.logout),
-                  title: Text(tr('Sign out')),
-                  subtitle: Text(widget.account.api.session.userId),
-                  onTap: widget.account.logout),
-              const SizedBox(height: 32),
-            ]),
-          ),
-        ),
-      ),
-    );
+    return _Sub(title: tr('Appearance'), children: [
+      chips(tr('Mode'), [
+        for (final (look, label) in [
+          (Look.system, tr('Same as device')),
+          (Look.light, tr('Light')),
+          (Look.dark, tr('Dark')),
+          (Look.black, tr('Black')),
+        ])
+          chip(label, theme.look == look, () => theme.update(look: look)),
+      ]),
+      chips(tr('Accent color'), [
+        for (final MapEntry(key: name, value: color) in accents.entries)
+          chip(tr(name), theme.accent == name, () => theme.update(accent: name), color),
+      ]),
+      chips(tr('Your message bubbles'), [
+        for (final MapEntry(key: name, value: c) in bubbleColors.entries)
+          chip(tr(name), theme.bubble == name, () => theme.update(bubble: name),
+              c == null ? accents[theme.accent]! : (dark ? c.$2 : c.$1)),
+      ]),
+      chips(tr('Bubble shape'), [
+        for (final (shape, label) in [
+          (BubbleShape.round, tr('Round')),
+          (BubbleShape.soft, tr('Soft')),
+          (BubbleShape.square, tr('Square')),
+        ])
+          chip(label, theme.shape == shape, () => theme.update(shape: shape)),
+      ]),
+      chips(tr('Chat background'), [
+        for (final MapEntry(key: name, value: c) in backgrounds.entries)
+          chip(tr(name), theme.background == name, () => theme.update(background: name), dark ? c.$2 : c.$1),
+      ]),
+      SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          title: Text(tr('Background pattern')),
+          value: theme.pattern,
+          onChanged: (v) => theme.update(pattern: v)),
+      SwitchListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+          title: Text(tr('Compact chat list')),
+          value: theme.dense,
+          onChanged: (v) => theme.update(dense: v)),
+      Padding(
+          padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
+          child: Text(tr('Text size'), style: t.textTheme.bodyLarge)),
+      Slider(
+          value: theme.textScale,
+          min: 0.8,
+          max: 1.6,
+          divisions: 8,
+          label: '${(theme.textScale * 100).round()} %',
+          onChanged: (v) => theme.update(textScale: v)),
+    ]);
   }
 }
 

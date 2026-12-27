@@ -1,5 +1,4 @@
 import 'dart:async';
-
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
@@ -12,11 +11,15 @@ import '../core/contacts.dart';
 import '../core/device.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
+import '../core/search.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'bubble.dart';
+import 'chat_actions.dart';
 import 'composer.dart';
 import 'dialogs.dart';
+import 'info_page.dart';
+import 'search_view.dart';
 import 'stickers.dart';
 import '../core/i18n.dart';
 
@@ -77,6 +80,13 @@ class _ChatPageState extends State<ChatPage> {
   Event? _edit;
   bool _loadingMore = false;
   bool _atEnd = true;
+
+  /// Netzwerk zum Senden selbst gewählt, dann wechselt es nicht mehr von allein.
+  bool _manual = false;
+  bool _recording = false;
+
+  /// Nur der Verlauf dieses Chats, wenn mehrere zusammengefasst sind.
+  String? _only;
   bool _thinking = false;
   Contact? _contact;
   Map<String, String> _transcripts = const {};
@@ -93,19 +103,26 @@ class _ChatPageState extends State<ChatPage> {
     }
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600) _more();
+      if (_found != null && _scroll.position.pixels < 400) _newer();
       final end = _scroll.position.pixels < 300;
       if (end != _atEnd) setState(() => _atEnd = end);
     });
+    widget.account.store.addListener(_changed);
+    // Nur was diese Chats betrifft: sonst baut jede Nachricht, Lesebestätigung
+    // oder Tippanzeige in irgendeinem anderen Chat den ganzen Verlauf neu auf.
     _sync = widget.account.client.onSync.stream.listen((s) {
       if (!mounted) return;
+      final mine = [for (final r in widget.rooms) s.rooms?.join?[r.id]].nonNulls;
+      if (mine.isEmpty) return;
       setState(() {});
-      if (s.rooms?.join?.values.any((r) => r.accountData?.isNotEmpty ?? false) ?? false) _loadTranscripts();
+      if (mine.any((r) => r.accountData?.isNotEmpty ?? false)) _loadTranscripts();
     });
   }
 
   @override
   void dispose() {
     Background.visible.removeAll([for (final r in widget.rooms) r.id]);
+    widget.account.store.removeListener(_changed);
     _sync.cancel();
     for (final t in _timelines.values) {
       t.cancelSubscriptions();
@@ -115,6 +132,8 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.dispose();
     super.dispose();
   }
+
+  void _changed() => mounted ? setState(() {}) : null;
 
   Future<void> _loadTranscripts() async {
     final all = <String, String>{};
@@ -131,7 +150,7 @@ class _ChatPageState extends State<ChatPage> {
           eventContextId: found == null ? null : EventId(found.eventId),
           onUpdate: () {
             if (!mounted) return;
-            setState(() {});
+            setState(_follow);
             _markRead();
           });
       if (!mounted) return t.cancelSubscriptions();
@@ -139,26 +158,61 @@ class _ChatPageState extends State<ChatPage> {
       t.requestKeys(onlineKeyBackupOnly: false);
     }
     if (found != null) {
+      // Der Server liefert rundherum nur wenige Nachrichten, das füllt keinen Bildschirm.
+      final t = _timelines[found.room.id];
+      try {
+        if (t != null && t.canRequestFuture) await t.requestFuture(historyCount: 30);
+        if (t != null && t.canRequestHistory) await t.requestHistory(historyCount: 30);
+      } catch (_) {
+        // Beim Scrollen wird erneut geladen.
+      }
+      if (!mounted) return;
+      setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final c = _target.currentContext;
         if (c != null) Scrollable.ensureVisible(c, alignment: 0.5);
       });
       return;
     }
+    setState(_follow);
     _markRead();
     if (_events.length < 20) await _more();
   }
 
+  /// Ohne eigene Wahl wird über das Netzwerk geschrieben, über das zuletzt
+  /// etwas kam. Solange getippt oder aufgenommen wird, bleibt es, wie es ist.
+  void _follow() {
+    if (widget.rooms.length < 2 || _manual || _found != null) return;
+    if (_reply != null || _edit != null || _recording || _input.text.isNotEmpty) return;
+    final own = widget.account.client.userID;
+    final last = _events.where((e) => e.senderId != own).firstOrNull;
+    if (last != null) _room = last.room;
+  }
+
+  /// Zeigt nur den Verlauf eines Chats oder mit null wieder alle.
+  Future<void> _filter(Room? r) async {
+    setState(() {
+      _only = r?.id;
+      if (r != null && _reply == null && _edit == null && !_recording && _input.text.isEmpty) _room = r;
+      _follow();
+    });
+    if (_scroll.hasClients) _scroll.jumpTo(0);
+    if (_found != null) {
+      _drop();
+      setState(() => _found = null);
+      await _load();
+    } else if (_events.length < 20) {
+      await _more();
+    }
+  }
+
+  Iterable<Timeline> get _shown => _timelines.values.where((t) => _only == null || t.room.id == _only);
+
   /// Von einer Fundstelle zurück zu den neuesten Nachrichten.
   Future<void> _toEnd() async {
     if (_found != null) {
-      for (final t in _timelines.values) {
-        t.cancelSubscriptions();
-      }
-      setState(() {
-        _timelines.clear();
-        _found = null;
-      });
+      _drop();
+      setState(() => _found = null);
       await _load();
     }
     if (_scroll.hasClients) {
@@ -167,13 +221,12 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   List<Event> get _events => mergeTimelines([
-        for (final t in _timelines.values)
-          (events: t.events.where(isVisible).toList(), complete: !t.canRequestHistory),
+        for (final t in _shown) (events: t.events.where(isVisible).toList(), complete: !t.canRequestHistory),
       ], (e) => e.originServerTs);
 
   Future<void> _more() async {
     if (_loadingMore) return;
-    final open = _timelines.values.where((t) => t.canRequestHistory && t.events.isNotEmpty).toList()
+    final open = _shown.where((t) => t.canRequestHistory && t.events.isNotEmpty).toList()
       ..sort((a, b) => b.events.last.originServerTs.compareTo(a.events.last.originServerTs));
     if (open.isEmpty) return;
     setState(() => _loadingMore = true);
@@ -185,10 +238,36 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() => _loadingMore = false);
   }
 
+  bool _loadingNewer = false;
+
+  /// Hinter einer Fundstelle weiterlesen. Neues kommt unten dazu, der sichtbare Teil bleibt stehen.
+  Future<void> _newer() async {
+    final t = _timelines.values.firstOrNull;
+    if (_loadingNewer || t == null || !t.canRequestFuture) return;
+    _loadingNewer = true;
+    try {
+      final before = _scroll.position.maxScrollExtent;
+      await t.requestFuture(historyCount: 50);
+      if (!mounted) return;
+      setState(() {});
+      await WidgetsBinding.instance.endOfFrame;
+      if (_scroll.hasClients) {
+        final grown = _scroll.position.maxScrollExtent - before;
+        if (grown > 0) _scroll.jumpTo(_scroll.position.pixels + grown);
+      }
+    } catch (_) {
+      // Beim nächsten Scrollen erneut versuchen.
+    } finally {
+      _loadingNewer = false;
+    }
+  }
+
   void _markRead() {
     if (_found != null) return;
     if (WidgetsBinding.instance.lifecycleState case final s? when s != AppLifecycleState.resumed) return;
     for (final MapEntry(key: id, value: t) in _timelines.entries) {
+      // Was gerade ausgeblendet ist, hat niemand gelesen.
+      if (_only != null && id != _only) continue;
       final last = t.events.where((e) => e.status.isSynced).firstOrNull;
       if (last == null || last.eventId == _lastRead[id]) continue;
       _lastRead[id] = last.eventId;
@@ -251,8 +330,12 @@ class _ChatPageState extends State<ChatPage> {
                   () => Clipboard.setData(ClipboardData(text: display.plaintextBody))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
               item(Icons.notes, tr('Convert to text'), () => _transcribe(e)),
+            if (e.status.isSynced)
+              item(store.isBookmarked(e.eventId) ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
+                  store.isBookmarked(e.eventId) ? tr('Remove bookmark') : tr('Bookmark'),
+                  () => store.setBookmark(e.room.id, e.eventId, !store.isBookmarked(e.eventId))),
             if (e.messageType == MessageTypes.Sticker || isGif(e))
-              item(Icons.bookmark_add_outlined, tr('Add to collection'), () async {
+              item(Icons.add_reaction_outlined, tr('Add to collection'), () async {
                 await rememberSticker(widget.account, e);
                 _say(tr('Saved. You\'ll find it under Stickers when writing.'));
               }),
@@ -333,24 +416,55 @@ class _ChatPageState extends State<ChatPage> {
         if (!ok) throw ApiException(tr('No phone number is known for this contact.'));
       });
 
-  Future<void> _background() async {
-    final store = widget.account.store;
-    final current = englishName(store.backgrounds[widget.rooms.first.id] ?? '');
-    final pick = await showDialog<String>(
-        context: context,
-        builder: (c) => SimpleDialog(title: Text(tr('Background of this chat')), children: [
-              for (final name in ['', ...backgrounds.keys])
-                ListTile(
-                    leading: CircleAvatar(
-                        backgroundColor: widget.theme
-                            .chatBackground(Theme.of(c).colorScheme, name.isEmpty ? widget.theme.background : name)),
-                    title: Text(tr(name.isEmpty ? 'Same as in settings' : name)),
-                    trailing: name == current ? const Icon(Icons.check) : null,
-                    onTap: () => Navigator.pop(c, name)),
-            ]));
-    if (pick == null) return;
-    await _try(() => store.setBackground(widget.rooms.first.id, pick.isEmpty ? null : pick));
-    if (mounted) setState(() {});
+  /// Zeigt den Verlauf rund um eine Nachricht.
+  Future<void> _goTo(Event e) async {
+    _drop();
+    setState(() => (_found = e, _room = e.room, _reply = null, _edit = null));
+    await _load();
+  }
+
+  void _drop() {
+    for (final t in _timelines.values) {
+      t.cancelSubscriptions();
+    }
+    _timelines.clear();
+  }
+
+  Future<void> _info() async {
+    final e = await Navigator.of(context).push<Event>(MaterialPageRoute(
+        builder: (_) => InfoPage(
+            rooms: widget.rooms,
+            account: widget.account,
+            theme: widget.theme,
+            contact: _contact,
+            onCall: _call)));
+    if (e != null && mounted) await _try(() => _goTo(e));
+  }
+
+  Future<void> _search() async {
+    final e = await Navigator.of(context)
+        .push<Event>(MaterialPageRoute(builder: (_) => SearchPage(rooms: widget.rooms)));
+    if (e != null && mounted) await _try(() => _goTo(e));
+  }
+
+  Future<void> _toDate() async {
+    final now = DateTime.now();
+    final day = await showDatePicker(
+        context: context, firstDate: DateTime(2005), lastDate: now, initialDate: _found?.originServerTs ?? now);
+    if (day == null) return;
+    await _try(() async {
+      Event? first;
+      for (final r in widget.rooms) {
+        // Die Stelle kann auch eine unsichtbare Änderung sein, dann ist sie nur der Anker.
+        final id = await eventAt(r, dayOf(day), Direction.f) ?? await eventAt(r, dayOf(day), Direction.b);
+        final e = id == null ? null : await r.getEventById(EventId(id));
+        if (e == null) continue;
+        final near = (e.originServerTs.difference(day)).abs();
+        if (first == null || near < first.originServerTs.difference(day).abs()) first = e;
+      }
+      if (first == null) throw ApiException(tr('No messages were found around this day.'));
+      if (mounted) await _goTo(first);
+    });
   }
 
   @override
@@ -372,7 +486,7 @@ class _ChatPageState extends State<ChatPage> {
           bottom: _thinking
               ? const PreferredSize(preferredSize: Size.fromHeight(3), child: LinearProgressIndicator(minHeight: 3))
               : null,
-          title: Row(children: [
+          title: InkWell(onTap: _info, child: Row(children: [
             A11Avatar(client: _room.client, name: _room.title, uri: _room.avatar, size: 40),
             const SizedBox(width: 12),
             Expanded(
@@ -387,7 +501,7 @@ class _ChatPageState extends State<ChatPage> {
                     overflow: TextOverflow.ellipsis,
                     style: t.textTheme.bodySmall?.copyWith(color: typing ? s.primary : s.onSurfaceVariant)),
             ])),
-          ]),
+          ])),
           actions: [
             if (canCall && mobile)
               IconButton(
@@ -401,6 +515,10 @@ class _ChatPageState extends State<ChatPage> {
                 tooltip: tr('More'),
                 onSelected: (f) => f(),
                 itemBuilder: (_) => [
+                      PopupMenuItem(
+                          value: _info, child: Text(_room.isGroup ? tr('Group info') : tr('Contact info'))),
+                      PopupMenuItem(value: _search, child: Text(tr('Search'))),
+                      PopupMenuItem(value: _toDate, child: Text(tr('Go to date'))),
                       PopupMenuItem(
                           value: () => _ask((ai) async {
                                 final text = await ai.summarize(_material(150));
@@ -420,13 +538,16 @@ class _ChatPageState extends State<ChatPage> {
                                 await store.setAutoTranscribe(_room.id, !auto);
                               }),
                           child: Text(tr('Always convert voice messages'))),
-                      PopupMenuItem(value: _background, child: Text(tr('Change background'))),
+                      PopupMenuItem(
+                          value: () => _try(() => pickBackground(context, widget.account, widget.theme, widget.rooms.first)),
+                          child: Text(tr('Change background'))),
                     ]),
           ]),
       body: ChatBackdrop(
         color: widget.theme.chatBackground(s, store.backgrounds[widget.rooms.first.id]),
         pattern: widget.theme.pattern,
         child: Column(children: [
+          if (widget.rooms.length > 1) _filters(s),
           Expanded(
               child: Stack(children: [
             Positioned.fill(child: _messages()),
@@ -451,7 +572,8 @@ class _ChatPageState extends State<ChatPage> {
               reply: _reply,
               edit: _edit,
               others: widget.rooms,
-              onRoom: (r) => setState(() => (_room = r, _reply = null, _edit = null)),
+              onRoom: (r) => setState(() => (_room = r, _reply = null, _edit = null, _manual = true)),
+              onRecording: (on) => _recording = on,
               onDone: () {
                 if (mounted) setState(() => _reply = _edit = null);
               }),
@@ -460,17 +582,56 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
+  /// Schmale Leiste über dem Verlauf, um nur ein Netzwerk zu zeigen.
+  Widget _filters(ColorScheme s) {
+    Widget chip(String label, Widget? logo, bool on, Future<void> Function() tap) => ChoiceChip(
+        label: Text(label),
+        avatar: logo == null ? null : ExcludeSemantics(child: logo),
+        selected: on,
+        showCheckmark: false,
+        visualDensity: VisualDensity.compact,
+        labelStyle: Theme.of(context).textTheme.labelMedium,
+        side: BorderSide.none,
+        backgroundColor: s.surface.withValues(alpha: 0.7),
+        selectedColor: s.secondaryContainer,
+        onSelected: (_) => _try(tap));
+    return Semantics(
+        container: true,
+        label: tr('Show messages from'),
+        child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 0),
+            child: Row(spacing: 6, children: [
+              chip(tr('All'), null, _only == null, () => _filter(null)),
+              for (final r in widget.rooms)
+                chip(r.network?.name ?? r.title, switch (r.network) { final n? => NetworkLogo(n, size: 14), null => null },
+                    _only == r.id, () => _filter(r)),
+            ])));
+  }
+
   Widget _messages() {
     if (_timelines.isEmpty) return const Center(child: CircularProgressIndicator());
     final events = _events;
+    // Bei einem Datum kann die Stelle unsichtbar sein, dann gilt die nächste sichtbare Nachricht.
+    final focus = switch (_found) {
+      null => null,
+      final f when events.any((e) => e.eventId == f.eventId) => f.eventId,
+      final f => events.where((e) => !e.originServerTs.isBefore(f.originServerTs)).lastOrNull?.eventId,
+    };
     if (events.isEmpty && !_loadingMore) return Center(child: Text(tr('No messages yet.')));
-    final many = widget.rooms.length > 1;
+    final many = widget.rooms.length > 1 && _only == null;
+    final store = widget.account.store;
+    final marks = {for (final b in store.bookmarks) b.event};
+    final small = store.collapsed;
+    final receipts = <String, ReadReceipts>{};
     return ListView.builder(
       controller: _scroll,
       reverse: true,
       padding: const EdgeInsets.symmetric(vertical: 8),
       // Rund um eine Fundstelle wird alles aufgebaut, damit sie anspringbar ist.
-      scrollCacheExtent: _found == null ? null : const ScrollCacheExtent.pixels(20000),
+      // Sonst etwas mehr als üblich im Voraus, damit Bilder schon geladen sind,
+      // wenn sie ins Bild kommen.
+      scrollCacheExtent: ScrollCacheExtent.pixels(_found == null ? 1000 : 20000),
       itemCount: events.length + (_loadingMore ? 1 : 0),
       itemBuilder: (context, i) {
         if (i == events.length) {
@@ -479,7 +640,7 @@ class _ChatPageState extends State<ChatPage> {
         final e = events[i];
         final older = i + 1 < events.length ? events[i + 1] : null;
         final newDay = older == null || dayOf(older.originServerTs) != dayOf(e.originServerTs);
-        final found = e.eventId == _found?.eventId;
+        final found = e.eventId == focus;
         return Column(key: found ? _target : ValueKey(e.transactionId ?? e.eventId), children: [
           if (newDay) _DayMark(dayLabel(e.originServerTs)),
           ColoredBox(
@@ -487,11 +648,15 @@ class _ChatPageState extends State<ChatPage> {
               child: MessageBubble(
                   event: e,
                   timeline: _timelines[e.room.id]!,
+                  receipts: receipts[e.room.id] ??= ReadReceipts(_timelines[e.room.id]!),
                   theme: widget.theme,
                   first: newDay || older.senderId != e.senderId,
                   showName: e.room.isGroup,
-                  network: many && (newDay || older.room.id != e.room.id) ? e.room.network?.name : null,
+                  network: many ? e.room.network : null,
+                  showNetwork: newDay || older.room.id != e.room.id,
                   transcript: _transcripts[e.eventId],
+                  collapsed: small.contains(e.room.id),
+                  bookmarked: marks.contains(e.eventId),
                   onReply: e.room.can('reply') ? () => _startReply(e) : null,
                   onActions: () => _actions(e),
                   onReact: (k) => _react(e, k))),

@@ -1,6 +1,6 @@
 {
-    "name": "a11chats",
-    "short_name": "a11chats",
+    "name": "A11Chats",
+    "short_name": "A11Chats",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#ffffff",

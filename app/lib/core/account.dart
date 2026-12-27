@@ -15,6 +15,7 @@ import '../api.dart';
 import 'background.dart';
 import 'contacts.dart';
 import 'device.dart';
+import 'imports.dart';
 import 'store.dart';
 import 'i18n.dart';
 
@@ -60,6 +61,8 @@ class AccountService extends ChangeNotifier {
   Contacts? _contacts;
   Api? _api;
   Api get api => _api ??= Api(session);
+  Imports? _imports;
+  Imports get imports => _imports ??= Imports(session);
   Contacts get contacts => _contacts ??= Contacts(api, client);
 
   /// Falls die alten Nachrichtenschlüssel nicht geladen werden konnten.
@@ -81,7 +84,7 @@ class AccountService extends ChangeNotifier {
     }
     final client = Client('a11chats',
         database: database,
-        importantStateEvents: {'m.bridge', 'uk.half-shot.bridge', 'com.beeper.room_features'},
+        importantStateEvents: {'m.bridge', 'uk.half-shot.bridge', 'com.beeper.room_features', 'com.beeper.disappearing_timer'},
         roomPreviewLastEvents: {'org.matrix.msc3381.poll.start'},
         verificationMethods: const {},
         shareKeysWith: ShareKeysWith.all,
@@ -165,7 +168,7 @@ class AccountService extends ChangeNotifier {
   Future<void> _login(String user, String password) => client.login(LoginType.mLoginPassword,
       identifier: AuthenticationUserIdentifier(user: user),
       password: password,
-      initialDeviceDisplayName: kIsWeb ? 'a11chats Web' : 'a11chats Android');
+      initialDeviceDisplayName: kIsWeb ? 'A11Chats Web' : 'A11Chats Android');
 
   /// Der Server nennt seinen Namen selbst, die Adresse kann davon abweichen.
   Future<String> _serverName(Uri server) async {
@@ -174,7 +177,7 @@ class AccountService extends ChangeNotifier {
       final base = ((jsonDecode(r.body) as Map)['m.homeserver'] as Map)['base_url'] as String;
       return Uri.parse(base).host;
     } catch (_) {
-      throw ApiException(tr('No a11chats server was found at this address.'));
+      throw ApiException(tr('No A11Chats server was found at this address.'));
     }
   }
 
@@ -213,6 +216,8 @@ class AccountService extends ChangeNotifier {
     _background = null;
     _api = null;
     _contacts = null;
+    _imports?.dispose();
+    _imports = null;
     await Device.instance.stopBackground();
     await store.setKey(null);
     await _prefs.remove(_pendingKey);

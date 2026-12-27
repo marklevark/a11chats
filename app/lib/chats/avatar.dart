@@ -7,7 +7,7 @@ import '../core/networks.dart';
 
 final _cache = <String, Future<Uint8List?>>{};
 
-Future<Uint8List?> _load(Client client, Uri mxc) => _cache.putIfAbsent('$mxc', () async {
+Future<Uint8List?> loadAvatar(Client client, Uri mxc) => _cache.putIfAbsent('$mxc', () async {
       try {
         final r = await client.getContentThumbnail(mxc.host, mxc.pathSegments.first, 128, 128, method: Method.crop);
         return r.data;
@@ -46,7 +46,7 @@ class A11Avatar extends StatelessWidget {
                   child: uri == null
                       ? fallback
                       : FutureBuilder(
-                          future: _load(client, uri!),
+                          future: loadAvatar(client, uri!),
                           builder: (_, d) => d.data == null
                               ? fallback
                               : Image.memory(d.data!, fit: BoxFit.cover, gaplessPlayback: true)))),
@@ -59,7 +59,7 @@ class A11Avatar extends StatelessWidget {
                     height: size * 0.42,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                        color: Colors.white, shape: BoxShape.circle, border: Border.all(color: s.surface, width: 2)),
+                        color: s.surface, shape: BoxShape.circle, border: Border.all(color: s.surface, width: 2)),
                     child: NetworkLogo(n, size: size * 0.31))),
         ]),
       ),

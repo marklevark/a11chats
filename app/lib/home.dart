@@ -1,8 +1,12 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart' show Membership;
 
 import 'chats/chats_page.dart';
 import 'core/account.dart';
+import 'core/networks.dart';
+import 'core/updates.dart';
 import 'networks_page.dart';
+import 'permissions_page.dart';
 import 'settings_page.dart';
 import 'theme.dart';
 import 'core/i18n.dart';
@@ -20,6 +24,13 @@ class _HomeState extends State<Home> {
   late final _api = widget.account.api;
 
   @override
+  void initState() {
+    super.initState();
+    Updates.instance.start();
+    WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? PermissionsPage.showOnce(context) : null);
+  }
+
+  @override
   Widget build(BuildContext context) {
     final items = [
       (Icons.forum_outlined, Icons.forum, tr('Chats')),
@@ -28,7 +39,14 @@ class _HomeState extends State<Home> {
     ];
     final pages = IndexedStack(index: _tab, children: [
       ChatsPage(account: widget.account, theme: widget.theme, onOpenNetworks: () => setState(() => _tab = 1)),
-      NetworksPage(api: _api, onLogout: widget.account.logout),
+      NetworksPage(
+          api: _api,
+          onLogout: widget.account.logout,
+          chatsLeft: (id) => widget.account.client.rooms
+              .where((r) => r.membership == Membership.join && !r.isBridgeControl && r.network?.id == id)
+              .length,
+          changes: widget.account.client.onSync.stream,
+          imports: widget.account.imports),
       SettingsPage(account: widget.account, theme: widget.theme),
     ]);
     return LayoutBuilder(builder: (context, box) {

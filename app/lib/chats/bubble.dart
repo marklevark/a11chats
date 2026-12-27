@@ -3,40 +3,84 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/format.dart';
+import '../core/networks.dart';
+import '../core/search.dart' show linkPattern;
 import '../theme.dart';
+import 'link_preview.dart';
 import 'media.dart';
+import 'swipe.dart';
 import '../core/i18n.dart';
 
 String? reactionKey(Event e) => e.content.tryGetMap<String, Object?>('m.relates_to')?.tryGet<String>('key');
 
-final _link = RegExp(r'https?://[^\s<>"]+', caseSensitive: false);
-
 enum _Progress { failed, sent, delivered, read }
+
+/// Wie weit die anderen in einem Verlauf sind. Wird einmal je Aufbau der Liste
+/// berechnet und nicht für jede eigene Nachricht neu durch den ganzen Verlauf.
+class ReadReceipts {
+  ReadReceipts(Timeline t) {
+    final own = t.room.client.userID;
+    final state = t.room.receiptState;
+    final seen = <String>{
+      for (final MapEntry(:key, :value) in [...state.global.otherUsers.entries, ...?state.mainThread?.otherUsers.entries])
+        if (key != own) value.eventId,
+    };
+    for (final (i, e) in t.events.indexed) {
+      _index[e.eventId] = i;
+      if (_read == null && seen.contains(e.eventId)) _read = i;
+      if (_answer == null && e.type == EventTypes.Message && e.senderId != own) _answer = i;
+    }
+  }
+  final _index = <String, int>{};
+
+  /// Stelle der neuesten Nachricht mit einer Lesebestätigung der anderen und
+  /// der neuesten Nachricht von jemand anderem. 0 ist die neueste im Verlauf.
+  int? _read, _answer;
+
+  int _at(Event e) => _index[e.eventId] ?? _index.length;
+
+  /// Was gelesen wurde, gilt auch für alles davor.
+  bool read(Event e) => _read != null && _read! <= _at(e);
+
+  /// Wer später geschrieben hat, hat die Nachricht bekommen.
+  bool answered(Event e) => _answer != null && _answer! < _at(e);
+}
 
 class MessageBubble extends StatelessWidget {
   const MessageBubble(
       {super.key,
       required this.event,
       required this.timeline,
+      required this.receipts,
       required this.theme,
       required this.first,
       required this.showName,
       this.network,
+      this.showNetwork = false,
       this.transcript,
+      this.collapsed = false,
+      this.bookmarked = false,
       required this.onReply,
       required this.onActions,
       required this.onReact});
   final Event event;
   final Timeline timeline;
+  final ReadReceipts receipts;
   final ThemeSettings theme;
 
   /// Erste Nachricht einer Folge derselben Person.
   final bool first;
   final bool showName;
 
-  /// Netzwerk, wenn mehrere Chats zusammen angezeigt werden.
-  final String? network;
+  /// Netzwerk, wenn mehrere Chats zusammen angezeigt werden. Der Screenreader
+  /// nennt es an jeder Nachricht, sichtbar ist es nur, wo es wechselt.
+  final NetworkStyle? network;
+  final bool showNetwork;
   final String? transcript;
+
+  /// Linkvorschauen in diesem Chat nur einzeilig zeigen.
+  final bool collapsed;
+  final bool bookmarked;
   final VoidCallback? onReply;
   final VoidCallback onActions;
   final void Function(String) onReact;
@@ -46,12 +90,8 @@ class MessageBubble extends StatelessWidget {
   /// Wie weit eine eigene Nachricht gekommen ist. Was danach gelesen wurde, gilt
   /// auch für sie, und wer später antwortet, hat sie bekommen.
   _Progress get _progress {
-    var delivered = false;
-    for (final e in timeline.events) {
-      if (e.receipts.any((r) => r.user.id != event.room.client.userID)) return _Progress.read;
-      if (e.eventId == event.eventId) break;
-      if (e.type == EventTypes.Message && e.senderId != event.senderId && event.room.isDirectChat) delivered = true;
-    }
+    if (receipts.read(event)) return _Progress.read;
+    var delivered = event.room.isDirectChat && receipts.answered(event);
     for (final e in event.aggregatedEvents(timeline, RelationshipTypes.reference)) {
       if (e.type != 'com.beeper.message_send_status') continue;
       if ('${e.content['status']}'.startsWith('FAIL')) return _Progress.failed;
@@ -68,7 +108,7 @@ class MessageBubble extends StatelessWidget {
     final bg = _own ? theme.ownBubble(s) : (dark ? s.surfaceContainerHighest : s.surface);
     final fg = s.onSurface;
     final display = event.getDisplayEvent(timeline);
-    final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit);
+    final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit) && lostMedia(display) == null;
     final reactions = <String, ({int count, bool mine})>{};
     for (final r in event.aggregatedEvents(timeline, RelationshipTypes.reaction)) {
       final k = reactionKey(r);
@@ -80,24 +120,33 @@ class MessageBubble extends StatelessWidget {
     final big = Radius.circular(theme.radius);
     const small = Radius.circular(3);
     final meta = t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.7));
-    final sticker = event.messageType == MessageTypes.Sticker && !event.redacted;
+    final sticker = display.hasAttachment && isStickerImage(display) && !event.redacted;
+    final link = event.redacted ? null : LinkPreview.of(display);
+    final text = _isText(display);
+    final quote = event.inReplyToEventId() != null;
     final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-      if (network != null) Text(network!, style: meta),
+      if (network case final n? when showNetwork) ...[
+        NetworkLogo(n, size: 12),
+        Text(n.name, style: meta, semanticsLabel: tr('via {0}', [n.name])),
+      ],
+      if (bookmarked) Icon(Icons.bookmark, size: 13, color: meta?.color, semanticLabel: tr('Bookmarked')),
       if (edited) Text(tr('edited'), style: meta),
-      Text(clock(event.originServerTs), style: meta),
+      Text(clock(event.originServerTs),
+          style: meta,
+          semanticsLabel: switch (network) {
+            final n? when !showNetwork => '${clock(event.originServerTs)}, ${tr('via {0}', [n.name])}',
+            _ => null,
+          }),
       if (_own) _status(s, fg),
     ]);
 
-    return Dismissible(
+    return Swipe(
       key: ValueKey('s${event.eventId}'),
       direction: onReply == null ? DismissDirection.none : DismissDirection.startToEnd,
-      dismissThresholds: const {DismissDirection.startToEnd: 0.2},
+      threshold: 0.3,
       background: Container(
           alignment: Alignment.centerLeft, padding: const EdgeInsets.only(left: 20), child: const Icon(Icons.reply)),
-      confirmDismiss: (_) async {
-        onReply?.call();
-        return false;
-      },
+      onSwipe: (_) async => onReply?.call(),
       child: Align(
         alignment: _own ? Alignment.centerRight : Alignment.centerLeft,
         child: Padding(
@@ -119,15 +168,20 @@ class MessageBubble extends StatelessWidget {
                     boxShadow: sticker || dark
                         ? null
                         : [BoxShadow(color: Colors.black.withValues(alpha: 0.08), offset: const Offset(0, 1), blurRadius: 1)]),
-                child: IntrinsicWidth(
-                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                // Ein Zitat und die Uhrzeit unter Medien gehen über die ganze Blase.
+                // Dafür muss erst ihre Breite feststehen, was einen zweiten
+                // Durchgang kostet. Reiner Text kommt ohne aus.
+                child: _intrinsic(
+                  !text || quote,
+                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     if (showName && first && !_own)
                       Padding(
                           padding: const EdgeInsets.only(bottom: 2),
                           child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
                               style: t.textTheme.labelLarge?.copyWith(color: _nameColor(dark)))),
-                    if (event.inReplyToEventId() != null) _Quote(event: event, timeline: timeline, color: fg),
-                    if (_isText(display))
+                    if (quote) _Quote(event: event, timeline: timeline, color: fg),
+                    if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
+                    if (text)
                       Stack(children: [
                         _text(display, t, fg, info),
                         Positioned(right: 0, bottom: 0, child: info),
@@ -164,6 +218,8 @@ class MessageBubble extends StatelessWidget {
       ),
     );
   }
+
+  static Widget _intrinsic(bool on, Widget child) => on ? IntrinsicWidth(child: child) : child;
 
   /// Feste Farbe je Person, damit Gruppen übersichtlich bleiben.
   Color _nameColor(bool dark) => HSLColor.fromAHSL(
@@ -224,7 +280,7 @@ class MessageBubble extends StatelessWidget {
     final text = e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;
     final spans = <InlineSpan>[];
     var pos = 0;
-    for (final m in _link.allMatches(text)) {
+    for (final m in linkPattern.allMatches(text)) {
       spans.add(TextSpan(text: text.substring(pos, m.start)));
       final url = m[0]!;
       spans.add(WidgetSpan(
@@ -245,16 +301,33 @@ class MessageBubble extends StatelessWidget {
   }
 }
 
-class _Quote extends StatelessWidget {
+class _Quote extends StatefulWidget {
   const _Quote({required this.event, required this.timeline, required this.color});
   final Event event;
   final Timeline timeline;
   final Color color;
   @override
+  State<_Quote> createState() => _QuoteState();
+}
+
+/// Die zitierte Nachricht wird einmal gesucht, nicht bei jedem Neuaufbau.
+class _QuoteState extends State<_Quote> {
+  late Future<Event?> _reply = widget.event.getReplyEvent(widget.timeline);
+
+  @override
+  void didUpdateWidget(_Quote old) {
+    super.didUpdateWidget(old);
+    if (old.event.inReplyToEventId() != widget.event.inReplyToEventId() || old.timeline != widget.timeline) {
+      _reply = widget.event.getReplyEvent(widget.timeline);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => FutureBuilder(
-      future: event.getReplyEvent(timeline),
+      future: _reply,
       builder: (context, d) {
-        final e = d.data?.getDisplayEvent(timeline);
+        final color = widget.color;
+        final e = d.data?.getDisplayEvent(widget.timeline);
         final t = Theme.of(context).textTheme;
         return Container(
             width: double.infinity,

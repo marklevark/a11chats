@@ -226,7 +226,7 @@ class _ConnectPageState extends State<ConnectPage> {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text('${widget.network.name} verbinden')),
+      appBar: AppBar(title: Text(tr('Connect {0}', [widget.network.name]))),
       body: Align(
         alignment: Alignment.topCenter,
         child: SingleChildScrollView(

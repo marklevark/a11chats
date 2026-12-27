@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/i18n.dart';
 
 /// Fragt Tag und Uhrzeit ab. Termine in der Vergangenheit werden abgelehnt.
-Future<DateTime?> pickMoment(BuildContext context) async {
+Future<DateTime?> pickMoment(BuildContext context, [String? title]) async {
   final now = DateTime.now();
   // Vorschlag in einer Stunde, spätabends ist das schon morgen.
   final later = now.add(const Duration(hours: 1));
@@ -11,7 +11,7 @@ Future<DateTime?> pickMoment(BuildContext context) async {
       initialDate: later,
       firstDate: now,
       lastDate: now.add(const Duration(days: 360)),
-      helpText: tr('When should the message be sent?'));
+      helpText: title ?? tr('When should the message be sent?'));
   if (day == null || !context.mounted) return null;
   final time = await showTimePicker(
       context: context, initialTime: TimeOfDay.fromDateTime(later), helpText: tr('Time'));

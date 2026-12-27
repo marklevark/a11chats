@@ -16,6 +16,13 @@ class NetworkStyle {
   /// Anmeldewege in bevorzugter Reihenfolge.
   final List<String> appFlows, webFlows;
   List<String> get preferred => kIsWeb ? webFlows : appFlows;
+
+  /// Dunkle Markenfarben sind auf dunklem Grund kaum zu sehen.
+  Color colorOn(Brightness b) {
+    if (b == Brightness.light || color.computeLuminance() > 0.22) return color;
+    return HSLColor.fromColor(color).withLightness(0.7).toColor();
+  }
+
   String get hint => tr(kIsWeb ? _webHint : _appHint);
 }
 
@@ -38,14 +45,16 @@ class NetworkLogo extends StatelessWidget {
   final NetworkStyle network;
   final double size;
   @override
-  Widget build(BuildContext context) => CustomPaint(size: Size.square(size), painter: _LogoPainter(network));
+  Widget build(BuildContext context) => CustomPaint(
+      size: Size.square(size), painter: _LogoPainter(network, network.colorOn(Theme.of(context).brightness)));
 }
 
 final _logos = <String, Path>{};
 
 class _LogoPainter extends CustomPainter {
-  const _LogoPainter(this.network);
+  const _LogoPainter(this.network, this.color);
   final NetworkStyle network;
+  final Color color;
   static const _gradient = LinearGradient(
       begin: Alignment.bottomLeft,
       end: Alignment.topRight,
@@ -60,13 +69,13 @@ class _LogoPainter extends CustomPainter {
     });
     // Die Vorlagen sind 24 Einheiten breit.
     canvas.scale(size.width / 24);
-    final paint = Paint()..color = network.color;
+    final paint = Paint()..color = color;
     if (network.id == 'instagram') paint.shader = _gradient.createShader(const Rect.fromLTWH(0, 0, 24, 24));
     canvas.drawPath(path, paint);
   }
 
   @override
-  bool shouldRepaint(_LogoPainter old) => old.network.id != network.id;
+  bool shouldRepaint(_LogoPainter old) => old.network.id != network.id || old.color != color;
 }
 
 class _PathBuilder extends PathProxy {
@@ -122,18 +131,18 @@ extension A11Room on Room {
 
   /// Was das Netzwerk in diesem Chat kann. Ohne Angabe der Bridge gilt alles als möglich.
   bool can(String feature) {
-    final caps = _features;
+    final caps = features;
     if (caps == null) return true;
     final v = caps[feature];
     return v is bool ? v : v is num && v > 0;
   }
 
   bool canSendType(String type) {
-    final files = _features?['file'];
+    final files = features?['file'];
     return files is! Map || files.containsKey(type);
   }
 
-  Map<String, Object?>? get _features => states['com.beeper.room_features']?.values.firstOrNull?.content;
+  Map<String, Object?>? get features => states['com.beeper.room_features']?.values.firstOrNull?.content;
 
   /// Tippt gerade jemand anderes?
   bool get othersTyping => typingUsers.any((u) => u.id != client.userID);
