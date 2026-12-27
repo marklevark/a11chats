@@ -3,18 +3,26 @@ import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:http/http.dart' as http;
-import 'package:matrix/matrix.dart';
+import 'package:matrix/matrix.dart' hide Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/account.dart';
-import 'media.dart';
+import '../core/device.dart';
 import '../core/i18n.dart';
+import '../core/sticker.dart';
+import 'media.dart';
+import 'sticker_import.dart';
 
 /// Sticker und GIFs werden als fertiger Nachrichteninhalt gemerkt und beim
-/// Senden nur noch einmal verschickt, ohne sie neu hochzuladen.
-Future<void> sendSticker(Room room, Map<String, dynamic> content) {
-  final gif = content['kind'] == 'gif';
-  return room.sendEvent({...content}..remove('kind'), type: gif ? EventTypes.Message : EventTypes.Sticker);
+/// Senden nur noch einmal verschickt, ohne sie neu hochzuladen. Was nur die
+/// Sammlung betrifft, bleibt dabei weg.
+Future<void> sendStored(Room room, Map<String, dynamic> item, {Event? inReplyTo}) {
+  final content = {...item}
+    ..remove('kind')
+    ..remove('from');
+  return item['kind'] == 'gif'
+      ? room.sendEvent(content, inReplyTo: inReplyTo)
+      : sendStickerContent(room, content, inReplyTo: inReplyTo);
 }
 
 bool isGif(Event e) => e.messageType == MessageTypes.Image && e.attachmentMimetype == 'image/gif';
@@ -28,28 +36,17 @@ Future<void> rememberSticker(AccountService account, Event e) async {
     'info': c['info'],
     if (c['file'] != null) 'file': c['file'] else 'url': c['url'],
   };
-  await account.store.addSticker(item);
+  await account.store.addStickers([item]);
 }
 
-/// Lädt ein Bild verschlüsselt hoch und macht daraus einen Sticker oder ein GIF.
-Future<Map<String, dynamic>> uploadSticker(Client client, MatrixFile file, {required bool gif}) async {
-  final sealed = await file.encrypt();
-  final url = await client.uploadContent(sealed.data, filename: 'crypt', contentType: 'application/octet-stream');
-  return {
-    'kind': gif ? 'gif' : 'sticker',
-    'body': gif ? 'GIF' : tr('Sticker'),
-    if (gif) 'msgtype': MessageTypes.Image,
-    'info': file.info,
-    'file': {
-      'url': '$url',
-      'mimetype': file.mimeType,
-      'v': 'v2',
-      'key': {'alg': 'A256CTR', 'ext': true, 'k': sealed.k, 'key_ops': ['encrypt', 'decrypt'], 'kty': 'oct'},
-      'iv': sealed.iv,
-      'hashes': {'sha256': sealed.sha256},
-    },
-  };
-}
+/// Lädt ein Bild hoch und macht daraus einen Eintrag der Sammlung. [from] ist der
+/// Name der Datei bei WhatsApp, damit sie nicht zweimal angeboten wird.
+Future<Map<String, dynamic>> uploadSticker(Client client, MatrixFile file, {required bool gif, String? from}) async => {
+      'kind': gif ? 'gif' : 'sticker',
+      'from': ?from,
+      if (gif) 'msgtype': MessageTypes.Image,
+      ...await uploadPicture(client, file, body: gif ? 'GIF' : 'Sticker'),
+    };
 
 class StickerSheet extends StatefulWidget {
   const StickerSheet({super.key, required this.account});
@@ -106,7 +103,7 @@ class _StickerSheetState extends State<StickerSheet> {
       final f = await source();
       if (f == null) return;
       final item = await uploadSticker(widget.account.client, f.file, gif: f.gif);
-      if (f.keep) await widget.account.store.addSticker(item);
+      if (f.keep) await widget.account.store.addStickers([item]);
       if (mounted) Navigator.pop(context, item);
     } catch (e, s) {
       Logs().e('Sticker could not be prepared', e, s);
@@ -130,6 +127,12 @@ class _StickerSheetState extends State<StickerSheet> {
     await widget.account.store.removeSticker(item);
     if (mounted) setState(() {});
   }
+
+  Widget _tile(String text, VoidCallback onTap) => OutlinedButton(
+      style: OutlinedButton.styleFrom(
+          padding: EdgeInsets.zero, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+      onPressed: _busy ? null : onTap,
+      child: Text(text, textAlign: TextAlign.center));
 
   @override
   Widget build(BuildContext context) {
@@ -160,26 +163,27 @@ class _StickerSheetState extends State<StickerSheet> {
                       onTap: _busy
                           ? null
                           : () => _take(() async => (
-                                file: MatrixImageFile(
-                                    bytes: await http.readBytes(Uri.parse(g.full)), name: 'gif.gif', mimeType: 'image/gif'),
+                                file: await asGif(await http.readBytes(Uri.parse(g.full))),
                                 gif: true,
                                 keep: false
                               )),
                       child: Image.network(g.preview, fit: BoxFit.cover))
               else ...[
-                OutlinedButton(
-                    style: OutlinedButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
-                    onPressed: _busy
-                        ? null
-                        : () => _take(() async {
-                              final f = (await FilePicker.pickFiles(type: FileType.image)).firstOrNull;
-                              if (f == null) return null;
-                              final file = MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name);
-                              return (file: file, gif: file.mimeType == 'image/gif', keep: true);
-                            }),
-                    child: Text(tr('Your\nimage'), textAlign: TextAlign.center)),
+                _tile(
+                    tr('Your\nimage'),
+                    () => _take(() async {
+                          final f = (await FilePicker.pickFiles(type: FileType.image)).firstOrNull;
+                          if (f == null) return null;
+                          final bytes = await f.readAsBytes();
+                          final gif = pictureType(bytes) == 'image/gif';
+                          return (file: gif ? await asGif(bytes) : await asSticker(bytes), gif: gif, keep: true);
+                        })),
+                if (Device.android)
+                  _tile(tr('From\nWhatsApp'), () async {
+                    await Navigator.of(context).push<void>(
+                        MaterialPageRoute(builder: (_) => StickerImportPage(account: widget.account)));
+                    if (mounted) setState(() {});
+                  }),
                 for (final i in items)
                   InkWell(
                       onTap: () => Navigator.pop(context, i),

@@ -30,6 +30,17 @@ Future<MatrixFile> loadAttachment(Event e, {bool thumbnail = false}) {
 Future<MatrixFile> _loadPending(Event e) async {
   final id = e.transactionId;
   final bytes = id == null ? null : await e.room.client.database.getFile(pendingFile(id));
+  // Weitergeleitetes und Sticker aus der Sammlung liegen schon auf dem Server.
+  if (bytes == null && e.hasAttachment) {
+    return Event(
+            content: e.content,
+            type: e.type,
+            eventId: EventId(e.eventId),
+            senderId: UserId(e.senderId),
+            originServerTs: e.originServerTs,
+            room: e.room)
+        .downloadAndDecryptAttachment();
+  }
   if (bytes == null) throw StateError('File is gone');
   return MatrixFile(
       bytes: bytes, name: e.content.tryGet<String>('filename') ?? e.text, mimeType: e.attachmentMimetype);
@@ -39,8 +50,10 @@ Future<MatrixFile> _loadPending(Event e) async {
 bool hasFile(Event e) =>
     e.hasAttachment ||
     !e.status.isSent &&
-        e.type == EventTypes.Message &&
-        const {MessageTypes.Image, MessageTypes.Video, MessageTypes.Audio, MessageTypes.File}.contains(e.messageType);
+        (e.type == EventTypes.Sticker ||
+            e.type == EventTypes.Message &&
+                const {MessageTypes.Image, MessageTypes.Video, MessageTypes.Audio, MessageTypes.File}
+                    .contains(e.messageType));
 
 void forgetAttachment(Event e) => _files.removeWhere((k, _) => k.startsWith(e.eventId));
 

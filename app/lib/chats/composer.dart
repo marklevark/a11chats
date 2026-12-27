@@ -13,7 +13,9 @@ import '../core/account.dart';
 import '../core/files.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
+import '../core/outbox.dart';
 import '../core/schedule.dart';
+import '../core/sticker.dart';
 import 'dialogs.dart';
 import 'stickers.dart';
 import 'voice.dart';
@@ -176,12 +178,47 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _sticker() async {
-    final room = _room;
+    final room = _room, reply = widget.reply;
     final content = await showModalBottomSheet<Map<String, dynamic>>(
         context: context, showDragHandle: true, builder: (_) => StickerSheet(account: widget.account));
     if (content == null) return;
-    await _try(() => sendSticker(room, content));
+    if (mounted && reply != null) widget.onDone();
+    await _try(() => sendStored(room, content, inReplyTo: reply));
   }
+
+  /// Sticker und GIFs aus der Tastatur gehen sofort raus. Ein Foto aus der Zwischenablage
+  /// ist dort schnell versehentlich angetippt, deshalb zeigt die App es erst.
+  Future<void> _fromKeyboard(KeyboardInsertedContent c) => _try(() async {
+        final room = _room, reply = widget.reply, outbox = widget.account.outbox;
+        final bytes = c.data;
+        if (bytes == null || bytes.isEmpty) throw const FormatException('Empty picture');
+        if (!room.canSendType(MessageTypes.Sticker) && !room.canSendType(MessageTypes.Image)) {
+          return _say(tr('You can\'t send stickers here.'));
+        }
+        final kind = await pictureKind(bytes);
+        if (kind == Picture.photo && !await _confirmPhoto(bytes)) return;
+        final Outgoing m = switch (kind) {
+          Picture.sticker => outbox.sticker(room, await asSticker(bytes), inReplyTo: reply),
+          Picture.gif => outbox.file(room, await asGif(bytes), inReplyTo: reply),
+          Picture.photo => outbox.file(room, MatrixFile.fromMimeType(bytes: bytes, name: 'image.png'), inReplyTo: reply),
+        };
+        if (mounted && reply != null) widget.onDone();
+        if (!await m.sent) _say(tr('Sending failed. Please try again.'));
+      }, tr('The image couldn\'t be used.'));
+
+  Future<bool> _confirmPhoto(Uint8List bytes) async =>
+      mounted &&
+      await showDialog<bool>(
+              context: context,
+              builder: (c) => AlertDialog(
+                    title: Text(tr('Send this image?')),
+                    content: Image.memory(bytes, fit: BoxFit.contain),
+                    actions: [
+                      TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                      TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Send'))),
+                    ],
+                  )) ==
+          true;
 
   Future<void> _attach() => showModalBottomSheet<void>(
       context: context,
@@ -338,6 +375,15 @@ class _ComposerState extends State<Composer> {
                                   child: TextField(
                                       controller: widget.input,
                                       focusNode: widget.focus,
+                                      contentInsertionConfiguration: ContentInsertionConfiguration(
+                                          // Der erste Eintrag bringt Tastaturen dazu, Sticker wie für WhatsApp zu liefern.
+                                          allowedMimeTypes: const [
+                                            'image/webp.wasticker',
+                                            'image/webp',
+                                            'image/png',
+                                            'image/gif',
+                                          ],
+                                          onContentInserted: _fromKeyboard),
                                       minLines: 1,
                                       maxLines: 6,
                                       textCapitalization: TextCapitalization.sentences,

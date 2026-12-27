@@ -100,11 +100,11 @@ Alles läuft über den Bildschirm „Netzwerke“ in Android- und Web-App, nie �
 | Für alle löschen | ja | ja | nein, nur eigenes Gerät | ja | ja |
 | Sprachnachricht senden | testen | ja | testen | ja | nein |
 | Umfragen | ja | ja | nein | testen | nein |
-| Sticker senden | testen | ja | nein | testen | nein |
+| Sticker senden | ja | ja, bewegte stehen still | als Bild | als Bild | als Bild |
 
 Die App blendet aus, was ein Netzwerk nicht kann. „Testen“ heißt: Die Bridge-Dokumentation ist dazu nicht eindeutig, wir prüfen es in Phase 1.
 
-- **C5 Sticker und GIFs:** eigene Sammlung, verschlüsselt auf allen Geräten gleich. GIF-Suche über Giphy, nur mit eigenem Schlüssel.
+- **C5 Sticker und GIFs:** eigene Sammlung, verschlüsselt auf allen Geräten gleich. Sticker und GIFs aus der Android-Tastatur gehen direkt raus. Sticker aus WhatsApp lassen sich am Handy aus dessen Ordner übernehmen, den man dafür einmal freigibt. GIF-Suche über Giphy, nur mit eigenem Schlüssel.
 - **C9 Neue Chats:** Suche im Telefonbuch und über die Kontakt-API der Bridges. Bei LinkedIn eventuell nur aus bestehenden Chats.
 - **C10 Verlauf:** Wie viel ankommt, bestimmt das jeweilige Netzwerk. Signal am knappsten einplanen.
 

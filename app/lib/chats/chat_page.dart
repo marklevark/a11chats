@@ -30,6 +30,7 @@ import 'media.dart';
 import 'search_view.dart';
 import 'stickers.dart';
 import '../core/i18n.dart';
+import '../core/sticker.dart';
 
 /// Nachrichten, die im Verlauf eine eigene Zeile bekommen.
 bool isVisible(Event e) {
@@ -415,7 +416,7 @@ class _ChatPageState extends State<ChatPage> {
                       },
                       icon: Text(emoji, style: const TextStyle(fontSize: 26))),
               ]),
-            if (e.status.isError) item(Icons.refresh, tr('Send again'), () async => e.sendAgain()),
+            if (e.status.isError) item(Icons.refresh, tr('Send again'), () => widget.account.outbox.retry(e)),
             if (e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
             if (text || poll != null)
               item(Icons.copy_outlined, tr('Copy'),
@@ -518,7 +519,8 @@ class _ChatPageState extends State<ChatPage> {
     if (rooms == null) return;
     await _try(() async {
       for (final r in rooms) {
-        await r.sendEvent(forwardContent(d, r));
+        final content = forwardContent(d, r);
+        await (d.type == EventTypes.Sticker ? sendStickerContent(r, content) : r.sendEvent(content));
       }
       _say(tr('Forwarded.'));
     });

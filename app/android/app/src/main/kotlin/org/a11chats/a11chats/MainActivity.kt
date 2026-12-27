@@ -63,5 +63,6 @@ class MainActivity : FlutterActivity() {
     override fun onActivityResult(code: Int, result: Int, data: Intent?) {
         super.onActivityResult(code, result, data)
         if (code == Bridge.WEB_LOGIN) Bridge.webLoginResult(data)
+        if (code == Bridge.STICKER_FOLDER) Bridge.stickerFolderResult(data?.data)
     }
 }

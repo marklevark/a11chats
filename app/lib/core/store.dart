@@ -131,7 +131,11 @@ class Store extends ChangeNotifier {
 
   /// Gespeicherte Sticker und GIFs als fertiger Nachrichteninhalt.
   List<Map<String, dynamic>> get stickers => _list('stickers', (x) => (x as Map).cast());
-  Future<void> addSticker(Map<String, dynamic> s) => _set('stickers', () => [s, ...stickers].take(80).toList());
+  Future<void> addStickers(List<Map<String, dynamic>> s) =>
+      _set('stickers', () => [...s, ...stickers].take(stickerLimit).toList());
+
+  /// Die Sammlung geht bei jeder geänderten Einstellung mit an den Server.
+  static const stickerLimit = 300;
   Future<void> removeSticker(Map<String, dynamic> s) {
     final id = jsonEncode(s);
     return _set('stickers', () => [for (final x in stickers) if (jsonEncode(x) != id) x]);

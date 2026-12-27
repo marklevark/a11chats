@@ -19,6 +19,9 @@ class SharedFile {
   String get type => MatrixFile.msgTypeFromMime(mime ?? '');
 }
 
+/// Ein Sticker, den WhatsApp auf dem Gerät abgelegt hat.
+typedef DeviceSticker = ({String uri, String name});
+
 /// Was eine andere App über das Teilen-Menü geschickt hat.
 class Shared {
   const Shared({this.room, this.text = '', this.files = const []});
@@ -125,6 +128,16 @@ class Device {
   /// Kopiert eine geteilte Datei und liefert den Pfad, oder null, wenn sie größer als [limit] ist.
   Future<String?> copyShared(SharedFile f, int limit) => _call('copyShared', {'uri': f.uri, 'limit': limit});
   Future<Uint8List?> sharedThumbnail(SharedFile f) => _call('sharedThumbnail', {'uri': f.uri});
+
+  /// Fragt nach dem Ordner mit den Stickern von WhatsApp. Android merkt sich die Freigabe.
+  Future<bool> askStickerFolder() async => await _call<bool>('askStickerFolder') ?? false;
+
+  /// Sticker aus dem freigegebenen Ordner, der neueste zuerst. Ohne Freigabe null.
+  Future<List<DeviceSticker>?> stickers() async => (await _call<List<Object?>>('stickers'))
+      ?.cast<Map<Object?, Object?>>()
+      .map((m) => (uri: m['uri'] as String, name: m['name'] as String))
+      .toList();
+  Future<Uint8List?> readSticker(DeviceSticker s) => _call('readSticker', {'uri': s.uri});
 
   /// Chats, die Android oben im Teilen-Menü anbietet, der wichtigste zuerst.
   Future<bool> setShareTargets(List<Map<String, Object?>> chats) async =>

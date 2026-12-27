@@ -4,6 +4,9 @@ import 'dart:ui' as ui;
 
 import 'package:matrix/matrix.dart';
 
+import 'networks.dart';
+import 'sticker.dart';
+
 /// Unter dieser Adresse hebt das SDK eine Datei auf, bis sie verschickt ist.
 Uri pendingFile(String txid) => Uri(scheme: 'cache', host: 'file', path: txid);
 
@@ -73,11 +76,48 @@ class Outbox {
     });
   }
 
+  /// Wie [file], nur kommt das Bild als Sticker an. Netzwerke ohne Sticker bekommen ein Bild.
+  Outgoing sticker(Room room, MatrixImageFile file, {Event? inReplyTo}) {
+    if (!room.canSendType(EventTypes.Sticker)) return this.file(room, file, inReplyTo: inReplyTo);
+    return _add(room, () => {'body': 'Sticker', 'info': file.info},
+        {if (inReplyTo != null) 'in_reply_to': inReplyTo.eventId},
+        type: EventTypes.Sticker,
+        prepare: (txid) => _client.database.storeFile(pendingFile(txid), file.bytes, DateTime.now().millisecondsSinceEpoch),
+        send: (txid) => _sendSticker(room, file, txid, inReplyTo));
+  }
+
+  Future<EventId?> _sendSticker(Room room, MatrixFile file, String txid, Event? inReplyTo) async {
+    final content = await uploadPicture(_client, file, body: 'Sticker');
+    final id = await sendStickerContent(room, content, txid: txid, inReplyTo: inReplyTo);
+    if (id != null) await _client.database.deleteFile(pendingFile(txid));
+    return id;
+  }
+
+  /// Sendet etwas Gescheitertes noch einmal. Das SDK allein machte aus einem Sticker eine leere Nachricht.
+  Future<void> retry(Event e) async {
+    if (e.type != EventTypes.Sticker) {
+      await e.sendAgain();
+      return;
+    }
+    final txid = e.transactionId ?? e.eventId;
+    if (e.hasAttachment) {
+      await sendStickerContent(e.room, e.content, txid: txid);
+      return;
+    }
+    final bytes = await _client.database.getFile(pendingFile(txid));
+    if (bytes == null) throw StateError('File is gone');
+    final quoted = e.unsigned?['in_reply_to'];
+    await during(() async => _sendSticker(e.room, await asSticker(bytes), txid,
+        quoted is String ? await e.room.getEventById(EventId(quoted)) : null));
+  }
+
   Outgoing text(Room room, String text) => _add(room, () => {'msgtype': MessageTypes.Text, 'body': text}, const {},
       send: (txid) => room.sendTextEvent(text, txid: txid, parseCommands: false));
 
   Outgoing _add(Room room, Map<String, dynamic> Function() content, Map<String, Object?> extra,
-      {Future<void> Function(String txid)? prepare, required Future<Object?> Function(String txid) send}) {
+      {String type = EventTypes.Message,
+      Future<void> Function(String txid)? prepare,
+      required Future<Object?> Function(String txid) send}) {
     final txid = _client.generateUniqueTransactionId(), round = _round, before = _last[room.id];
     _waiting[txid] = DateTime.now();
     // Sonst hält das SDK die Nachricht nach einer Minute Warten für gescheitert.
@@ -86,7 +126,7 @@ class Outbox {
     Future<void> show() async {
       try {
         await prepare?.call(txid);
-        if (round == _round) await _put(room, txid, content(), extra, EventStatus.sending);
+        if (round == _round) await _put(room, type, txid, content(), extra, EventStatus.sending);
       } catch (e, s) {
         // Verschickt wird sie trotzdem.
         Logs().w('Pending message could not be shown', e, s);
@@ -102,7 +142,7 @@ class Outbox {
       } catch (e, s) {
         Logs().e('Sending failed', e, s);
         if (round == _round) {
-          await _put(room, txid, content(), extra, EventStatus.error)
+          await _put(room, type, txid, content(), extra, EventStatus.error)
               .catchError((Object e) => Logs().w('Failed message could not be marked', e));
         }
         return false;
@@ -122,7 +162,7 @@ class Outbox {
 
   /// Zeigt eine Nachricht im Chat, die der Server noch nicht kennt. So macht es auch das SDK beim Senden.
   Future<void> _put(
-          Room room, String txid, Map<String, dynamic> content, Map<String, Object?> extra, EventStatus status) =>
+          Room room, String type, String txid, Map<String, dynamic> content, Map<String, Object?> extra, EventStatus status) =>
       _client.database.transaction(() => _client.handleSync(SyncUpdate(
           nextBatch: '',
           rooms: RoomsUpdate(join: {
@@ -130,7 +170,7 @@ class Outbox {
                 timeline: TimelineUpdate(events: [
               MatrixEvent(
                   content: content,
-                  type: EventTypes.Message,
+                  type: type,
                   eventId: EventId(txid),
                   senderId: _client.userID!,
                   originServerTs: DateTime.now(),

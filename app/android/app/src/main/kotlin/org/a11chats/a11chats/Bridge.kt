@@ -25,6 +25,7 @@ import kotlin.concurrent.thread
 @SuppressLint("StaticFieldLeak") // Die Activity meldet sich in onDestroy selbst ab.
 object Bridge {
     const val WEB_LOGIN = 71
+    const val STICKER_FOLDER = 75
     private const val ASK_NOTIFICATIONS = 72
     private const val ASK_CONTACTS = 73
     private const val ASK_MICROPHONE = 74
@@ -159,6 +160,15 @@ object Bridge {
                 Incoming.copy(app, Uri.parse(call.argument<String>("uri")!!), call.argument<Number>("limit")!!.toLong())
             }
             "sharedThumbnail" -> work(result) { Incoming.thumbnail(app, Uri.parse(call.argument<String>("uri")!!)) }
+            "askStickerFolder" -> {
+                val a = activity
+                if (a == null || pending != null) return result.success(false)
+                pending = result
+                @Suppress("DEPRECATION")
+                runCatching { a.startActivityForResult(Stickers.choose(), STICKER_FOLDER) }.onFailure { stickerFolderResult(null) }
+            }
+            "stickers" -> work(result) { Stickers.list(app) }
+            "readSticker" -> work(result) { Stickers.read(app, Uri.parse(call.argument<String>("uri")!!)) }
             "shareTargets" -> work(result) { Shortcuts.setTargets(app, call.argument<List<Map<String, Any?>>>("chats")!!) }
             "chatUsed" -> work(result) { Shortcuts.used(app, call.argument<String>("room")!!) }
             "appInfo" -> result.success(Updater.info(app))
@@ -232,6 +242,11 @@ object Bridge {
     fun permissionResult(code: Int) {
         if (code !in ASK_NOTIFICATIONS..ASK_MICROPHONE) return
         pending?.success(granted(asked))
+        pending = null
+    }
+
+    fun stickerFolderResult(folder: Uri?) {
+        pending?.success(folder != null && runCatching { Stickers.keep(app, folder) }.isSuccess)
         pending = null
     }
 
