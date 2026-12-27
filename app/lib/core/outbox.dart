@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 
 import 'package:matrix/matrix.dart';
 
+import 'link_draft.dart';
 import 'networks.dart';
 import 'sticker.dart';
 
@@ -20,7 +21,7 @@ class Outbox {
   Outbox(this._client);
   final Client _client;
 
-  /// Letzte Nachricht in der Schlange jedes Chats.
+  /// Letzte Nachricht in der Schlange jedes Chats. Texte haben eine eigene, sie warten nicht auf große Dateien.
   final _last = <String, Future<bool>>{};
 
   /// Damit auch das Anzeigen in der richtigen Reihenfolge geschieht.
@@ -114,11 +115,37 @@ class Outbox {
   Outgoing text(Room room, String text) => _add(room, () => {'msgtype': MessageTypes.Text, 'body': text}, const {},
       send: (txid) => room.sendTextEvent(text, txid: txid, parseCommands: false));
 
+  /// Verschickt eine Textnachricht. Lädt die Vorschau zu [link] noch, steht der Text schon im Chat
+  /// und geht raus, sobald sie da ist. Was man danach schreibt, überholt ihn nicht.
+  Future<bool> message(Room room, Map<String, dynamic> content,
+      {Event? inReplyTo, EventId? edit, Future<LinkDraft?>? link}) async {
+    if (edit != null) {
+      return during(() async =>
+          await room.sendEvent(await withLink(_client, content, link), inReplyTo: inReplyTo, editEventId: edit) != null);
+    }
+    final lane = '${room.id} text';
+    if (link == null && !_last.containsKey(lane)) return await room.sendEvent(content, inReplyTo: inReplyTo) != null;
+    LinkDraft? ready;
+    link?.then((d) => ready = d).ignore();
+    return _add(
+        room,
+        () => {
+              ...content,
+              if (ready case final d?) previewKey: [d.content()],
+              if (inReplyTo != null) 'm.relates_to': {'m.in_reply_to': {'event_id': '${inReplyTo.eventId}'}},
+            },
+        {if (inReplyTo != null) 'in_reply_to': inReplyTo.eventId},
+        lane: lane,
+        send: (txid) async =>
+            room.sendEvent(await withLink(_client, content, link), txid: txid, inReplyTo: inReplyTo)).sent;
+  }
+
   Outgoing _add(Room room, Map<String, dynamic> Function() content, Map<String, Object?> extra,
       {String type = EventTypes.Message,
+      String? lane,
       Future<void> Function(String txid)? prepare,
       required Future<Object?> Function(String txid) send}) {
-    final txid = _client.generateUniqueTransactionId(), round = _round, before = _last[room.id];
+    final txid = _client.generateUniqueTransactionId(), round = _round, queue = lane ?? room.id, before = _last[queue];
     _waiting[txid] = DateTime.now();
     // Sonst hält das SDK die Nachricht nach einer Minute Warten für gescheitert.
     room.sendingQueueEventsByTxId.add(txid);
@@ -153,9 +180,9 @@ class Outbox {
     }
 
     final sent = during(run);
-    _last[room.id] = sent;
+    _last[queue] = sent;
     sent.whenComplete(() {
-      if (identical(_last[room.id], sent)) _last.remove(room.id);
+      if (identical(_last[queue], sent)) _last.remove(queue);
     });
     return (shown: shown, sent: sent);
   }

@@ -13,6 +13,7 @@ import '../core/account.dart';
 import '../core/files.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
+import '../core/link_draft.dart';
 import '../core/mentions.dart';
 import '../core/networks.dart';
 import '../core/outbox.dart';
@@ -21,6 +22,7 @@ import '../core/sticker.dart';
 import '../snippets_page.dart';
 import 'avatar.dart';
 import 'dialogs.dart';
+import 'link_preview.dart';
 import 'stickers.dart';
 import 'voice.dart';
 import '../core/i18n.dart';
@@ -78,6 +80,9 @@ class _ComposerState extends State<Composer> {
 
   /// Eine Datei für später wird gerade hochgeladen.
   bool _uploading = false;
+
+  /// Vorschau zum ersten Link im Text.
+  final _link = LinkWatcher();
 
   /// Vorschläge zum Getippten: Mitglieder hinter einem @, Textbausteine hinter einem / am Anfang.
   ({int start, List<({String label, User? user, String insert})> items})? get _suggestions {
@@ -156,12 +161,14 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
+    _watchLink();
     widget.input.addListener(_onInput);
   }
 
   @override
   void didUpdateWidget(Composer old) {
     super.didUpdateWidget(old);
+    if (old.edit?.eventId != widget.edit?.eventId) _watchLink();
     if (_typing && old.room.id != _room.id) {
       old.room.setTyping(false).ignore();
       _room.setTyping(true, timeout: 20000).ignore();
@@ -171,13 +178,17 @@ class _ComposerState extends State<Composer> {
   @override
   void dispose() {
     widget.input.removeListener(_onInput);
+    _link.dispose();
     if (_typing) _room.setTyping(false).ignore();
     _tick?.cancel();
     _recorder?.cancel().whenComplete(() => _recorder?.dispose()).ignore();
     super.dispose();
   }
 
+  void _watchLink() => _link.watch(widget.input.text, known: switch (widget.edit) { final e? => sentDraft(e), null => null });
+
   void _onInput() {
+    _watchLink();
     final typing = widget.input.text.trim().isNotEmpty && widget.edit == null;
     if (typing != _typing) {
       _typing = typing;
@@ -210,10 +221,12 @@ class _ComposerState extends State<Composer> {
     if (text.isEmpty) return;
     final reply = widget.reply, edit = widget.edit;
     final room = _room, content = textContent(room, text, picked: _named, inReplyTo: reply);
+    final link = _link.take();
     widget.input.clear();
     widget.onDone();
     _named.clear();
-    await _try(() => room.sendEvent(content, inReplyTo: reply, editEventId: edit == null ? null : EventId(edit.eventId)));
+    await _try(() => widget.account.outbox.message(room, content,
+        inReplyTo: reply, edit: edit == null ? null : EventId(edit.eventId), link: link));
   }
 
   Future<void> _plan() async {
@@ -221,9 +234,11 @@ class _ComposerState extends State<Composer> {
     if (text.isEmpty) return _say(tr('Write the message first, then pick a time.'));
     final room = _room, reply = widget.reply;
     final at = await pickMoment(context);
-    if (at == null) return;
+    if (at == null || !mounted) return;
+    final link = _link.take();
     await _try(() async {
-      await room.client.plan(room, textContent(room, text, picked: _named, inReplyTo: reply), at, inReplyTo: reply);
+      final content = textContent(room, text, picked: _named, inReplyTo: reply);
+      await room.client.plan(room, await withLink(room.client, content, link), at, inReplyTo: reply);
       _planned(at);
     }, tr('The scheduled time couldn\'t be saved.'));
   }
@@ -549,6 +564,7 @@ class _ComposerState extends State<Composer> {
                                   icon: const Icon(Icons.close),
                                   onPressed: _cancel),
                             ]))),
+                      LinkDraftCard(_link),
                       if (recording)
                         SizedBox(
                             height: 52,

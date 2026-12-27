@@ -28,7 +28,7 @@ Future<ui.Image> decodeLimited(Uint8List bytes, int limit) async {
   }
 }
 
-Uint8List _jpeg(({ByteData pixels, int width, int height}) a) => img.encodeJpg(
+Uint8List encodeJpeg(({ByteData pixels, int width, int height}) a) => img.encodeJpg(
     img.Image.fromBytes(width: a.width, height: a.height, bytes: a.pixels.buffer, numChannels: 4),
     quality: 90);
 
@@ -146,7 +146,7 @@ class _ImageEditorState extends State<ImageEditor> {
       picture.dispose();
       final (w, h) = (out.width, out.height);
       out.dispose();
-      final bytes = await compute(_jpeg, (pixels: pixels!, width: w, height: h));
+      final bytes = await compute(encodeJpeg, (pixels: pixels!, width: w, height: h));
       navigator.pop(MatrixImageFile(bytes: bytes, name: 'photo.jpg', mimeType: 'image/jpeg', width: w, height: h));
     } catch (e, s) {
       Logs().e('Image could not be edited', e, s);

@@ -30,6 +30,7 @@ WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one in
 - Replies, reactions, editing, deleting, media, voice messages, stickers, GIFs and polls, as far as each network allows
 - @mentions in groups, with notifications only for mentions if you like
 - Drafts and text snippets
+- Link previews are sent along. Your phone loads them directly from the website while you write, never through a third party. In the browser, links are sent without a preview
 - Scheduled messages, photos and files that go out even if your phone is off
 - Share from other apps, with your most used chats right in the Android share menu
 - Copy contacts to your address book and start calls in the original app

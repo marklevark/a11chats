@@ -6,6 +6,7 @@ import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/share_page.dart';
 import 'package:a11chats/core/device.dart';
 import 'package:a11chats/core/networks.dart';
+import 'package:a11chats/core/link_draft.dart';
 import 'package:a11chats/core/outbox.dart';
 import 'package:a11chats/core/share.dart';
 import 'package:flutter/rendering.dart';
@@ -220,12 +221,26 @@ void main() {
 
     testWidgets('Nur Text lässt sich vor dem Senden ändern', (t) async {
       final a = room('a', 'Anna', 'whatsapp');
-      await open(t, const Shared(text: 'https://example.org'), [a]);
+      await open(t, const Shared(text: 'Lies das'), [a]);
       await save(t, 'text');
-      await t.enterText(find.byType(TextField), 'Lies das: https://example.org');
+      await t.enterText(find.byType(TextField), 'Lies das: morgen');
       await t.tap(find.byTooltip('Send'));
       await settle(t);
-      expect(a.sent, ['Lies das: https://example.org']);
+      expect(a.sent, ['Lies das: morgen']);
+    });
+
+    testWidgets('Ein geteilter Link zeigt seine Vorschau und nimmt sie zu allen Chats mit', (t) async {
+      LinkWatcher.load = (url) async => LinkDraft(url, title: 'Ein Titel');
+      addTearDown(() => LinkWatcher.load = loadLink);
+      final a = room('a', 'Anna', 'whatsapp'), b = room('b', 'Bernd', 'signal');
+      await open(t, const Shared(text: 'https://example.org'), [a, b]);
+      expect(find.text('Ein Titel'), findsOneWidget);
+      await save(t, 'link');
+      await t.tap(find.byTooltip('Send'));
+      await settle(t);
+      for (final r in [a, b]) {
+        expect(r.sent, ['https://example.org Ein Titel']);
+      }
     });
 
     testWidgets('Unlesbar oder zu groß: verständlicher Hinweis auch nach dem Schließen, nichts geht raus', (t) async {
@@ -302,6 +317,20 @@ class _Room extends Room {
     if (broken) throw StateError('offline');
     sent.add('${file.name} ${file.msgType} ${extraContent?['body']}');
     return EventId('\$1');
+  }
+
+  @override
+  Future<EventId?> sendEvent(Map<String, dynamic> content,
+      {String type = EventTypes.Message,
+      String? txid,
+      Event? inReplyTo,
+      EventId? editEventId,
+      EventId? threadRootEventId,
+      EventId? threadLastEventId,
+      bool displayPendingEvent = true}) async {
+    final link = (content[previewKey] as List?)?.single as Map?;
+    sent.add('${content['body']} ${link?['og:title']}');
+    return EventId('\$3');
   }
 
   @override

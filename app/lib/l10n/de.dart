@@ -21,6 +21,8 @@ const de = <String, String>{
   'That didn\'t work. Please try again.': 'Das hat nicht geklappt. Bitte erneut versuchen.',
   'React with {0}': 'Mit {0} reagieren',
   'Send again': 'Erneut senden',
+  'Loading link preview …': 'Linkvorschau wird geladen …',
+  'Send without preview': 'Ohne Vorschau senden',
   'Reply': 'Antworten',
   'Copy': 'Kopieren',
   'Convert to text': 'In Text umwandeln',

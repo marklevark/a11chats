@@ -5,6 +5,7 @@ import 'chats/dialogs.dart';
 import 'core/account.dart';
 import 'core/format.dart';
 import 'core/i18n.dart';
+import 'core/link_draft.dart';
 import 'core/mentions.dart';
 import 'core/networks.dart';
 import 'core/schedule.dart';
@@ -42,7 +43,7 @@ class _PlannedPageState extends State<PlannedPage> {
         content: p.isFile
             // Ohne Unterschrift steht im Text wieder nur der Dateiname.
             ? {...old, 'body': text.isEmpty ? old['filename'] : text}
-            : textContent(p.room!, text)));
+            : {...textContent(p.room!, text), previewKey: ?keptPreviews(old, text)}));
   }
 
   Future<void> _move(Planned p) async {
