@@ -91,6 +91,13 @@ object Bridge {
             }
             "pinChat" -> result.success(Shortcuts.pin(app, call.argument<String>("room")!!, call.argument<String>("name")!!,
                 call.argument<ByteArray>("picture")))
+            "share" -> {
+                activity?.let {
+                    ShareProvider.share(it, call.argument<String>("name")!!, call.argument<String>("mime")!!,
+                        call.argument<ByteArray>("bytes")!!)
+                }
+                result.success(activity != null)
+            }
             "appInfo" -> result.success(Updater.info(app))
             "installUpdate" -> work(result) { Updater.install(app, call.argument<String>("path")!!, call.argument<String>("sha256")) }
             "startBackground" -> { SyncService.start(app); result.success(null) }

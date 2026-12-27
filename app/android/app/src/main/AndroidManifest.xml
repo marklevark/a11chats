@@ -61,6 +61,9 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
             </intent-filter>
         </receiver>
+        <!-- Bilder über das Teilen-Menü weitergeben, nur an die gewählte App -->
+        <provider android:name=".ShareProvider" android:authorities="${applicationId}.share"
+            android:exported="false" android:grantUriPermissions="true"/>
         <receiver android:name=".NotificationReceiver" android:exported="false"/>
         <receiver android:name=".UpdateReceiver" android:exported="false"/>
         <service android:name=".AccountService" android:exported="false">

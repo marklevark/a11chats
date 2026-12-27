@@ -59,28 +59,39 @@ bool isStickerImage(Event e) =>
         (e.infoMap.tryGet<num>('w') ?? 999) <= 190 &&
         (e.infoMap.tryGet<num>('h') ?? 999) <= 190;
 
+/// Eine Bildunterschrift steht im Text, wenn der Dateiname getrennt vorliegt.
+String? captionOf(Event e) {
+  final name = e.content.tryGet<String>('filename');
+  // [Event.text] statt body: body erfindet einen Fehlertext, wenn nichts dabei steht.
+  final text = e.text;
+  return name != null && name != text && text.isNotEmpty ? text : null;
+}
+
+/// Manche Netzwerke schicken nur winzige Vorschaubilder mit, die im Verlauf
+/// verwaschen aussehen. Dann lieber gleich das Original. Bei Videos wäre das
+/// der ganze Film.
+bool useThumbnail(Event e) {
+  if (!e.hasThumbnail) return false;
+  if (e.messageType == MessageTypes.Video) return true;
+  final w = e.thumbnailInfoMap.tryGet<num>('w') ?? 0, h = e.thumbnailInfoMap.tryGet<num>('h') ?? 0;
+  return w == 0 || h == 0 || (w > h ? w : h) >= 480;
+}
+
+/// Sticker, Sprachnachrichten und Dateien. Fotos und Videos zeigt gallery.dart.
 class MediaContent extends StatelessWidget {
   const MediaContent({super.key, required this.event, required this.color});
   final Event event;
   final Color color;
 
-  /// Eine Bildunterschrift steht im Text, wenn der Dateiname getrennt vorliegt.
-  String? get _caption {
-    final name = event.content.tryGet<String>('filename');
-    // [Event.text] statt body: body erfindet einen Fehlertext, wenn nichts dabei steht.
-    final text = event.text;
-    return name != null && name != text && text.isNotEmpty ? text : null;
-  }
-
   @override
   Widget build(BuildContext context) {
     final type = event.messageType;
     final media = switch (type) {
-      MessageTypes.Image || MessageTypes.Sticker => _ImageView(event, sticker: isStickerImage(event)),
+      MessageTypes.Image || MessageTypes.Sticker => _StickerView(event),
       MessageTypes.Audio => _AudioView(event, color),
       _ => _FileView(event, color, video: type == MessageTypes.Video),
     };
-    final caption = _caption;
+    final caption = captionOf(event);
     if (caption == null) return media;
     return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
       media,
@@ -90,63 +101,49 @@ class MediaContent extends StatelessWidget {
   }
 }
 
-class _ImageView extends StatefulWidget {
-  const _ImageView(this.event, {required this.sticker});
+class _StickerView extends StatefulWidget {
+  const _StickerView(this.event);
   final Event event;
-  final bool sticker;
   @override
-  State<_ImageView> createState() => _ImageViewState();
+  State<_StickerView> createState() => _StickerViewState();
 }
 
-class _ImageViewState extends State<_ImageView> {
+class _StickerViewState extends State<_StickerView> {
   // Die Vorschau eines Stickers ist ein Standbild, bewegt ist nur die ganze Datei.
-  Future<MatrixFile> _load() => loadAttachment(widget.event, thumbnail: !widget.sticker && widget.event.hasThumbnail);
-  late Future<MatrixFile> _file = _load();
+  late Future<MatrixFile> _file = loadAttachment(widget.event);
 
   Widget _broken() => Center(
       child: IconButton(
           tooltip: tr('Load again'),
           onPressed: () {
             forgetAttachment(widget.event);
-            setState(() => _file = _load());
+            setState(() => _file = loadAttachment(widget.event));
           },
           icon: const Icon(Icons.refresh)));
 
   @override
   Widget build(BuildContext context) {
-    final event = widget.event, sticker = widget.sticker;
-    final w = event.infoMap.tryGet<num>('w')?.toDouble() ?? 0;
-    final h = event.infoMap.tryGet<num>('h')?.toDouble() ?? 0;
-    final width = sticker ? 160.0 : 260.0;
-    final ratio = (w > 0 && h > 0 ? w / h : (sticker ? 1 : 4 / 3)).clamp(0.6, 2.2).toDouble();
-    // Nur so groß entpacken, wie das Bild gezeigt wird. Fotos kommen oft in
-    // voller Kameraauflösung, das kostet beim Scrollen viel Zeit und Speicher.
-    // Ist ein Foto breiter als sein Rahmen, füllt es ihn in der Höhe und
-    // braucht entsprechend mehr Breite.
-    final wider = !sticker && w > 0 && h > 0 ? (w / h / ratio).clamp(1, 4) : 1;
-    final decode = (width * wider * MediaQuery.devicePixelRatioOf(context)).round();
+    const width = 160.0;
+    final w = widget.event.infoMap.tryGet<num>('w')?.toDouble() ?? 0;
+    final h = widget.event.infoMap.tryGet<num>('h')?.toDouble() ?? 0;
     return Semantics(
       image: true,
-      label: sticker ? tr('Sticker') : tr('Photo'),
+      label: tr('Sticker'),
       child: SizedBox(
         width: width,
         child: AspectRatio(
-          aspectRatio: ratio,
+          aspectRatio: (w > 0 && h > 0 ? w / h : 1).clamp(0.6, 2.2).toDouble(),
           child: FutureBuilder(
             future: _file,
-            builder: (context, d) {
-              if (d.hasError) return _broken();
-              if (!d.hasData) return const Center(child: CircularProgressIndicator());
-              return GestureDetector(
-                  onTap: sticker ? null : () => openImage(context, event, d.data!.bytes),
-                  child: ClipRRect(
-                      borderRadius: BorderRadius.circular(sticker ? 0 : 10),
-                      child: Image.memory(d.data!.bytes,
-                          cacheWidth: decode,
-                          fit: sticker ? BoxFit.contain : BoxFit.cover,
-                          gaplessPlayback: true,
-                          errorBuilder: (_, _, _) => _broken())));
-            },
+            builder: (context, d) => d.hasError
+                ? _broken()
+                : !d.hasData
+                    ? const Center(child: CircularProgressIndicator())
+                    : Image.memory(d.data!.bytes,
+                        cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
+                        fit: BoxFit.contain,
+                        gaplessPlayback: true,
+                        errorBuilder: (_, _, _) => _broken()),
           ),
         ),
       ),
@@ -196,32 +193,6 @@ class _MediaTileState extends State<MediaTile> {
     final wide = (info.tryGet<num>('w') ?? 0) > (info.tryGet<num>('h') ?? 0);
     return ResizeImage(MemoryImage(bytes), width: wide ? null : side, height: wide ? side : null);
   }
-}
-
-void openImage(BuildContext context, Event event, Uint8List preview) =>
-    Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => _FullImage(event, preview)));
-
-class _FullImage extends StatelessWidget {
-  const _FullImage(this.event, this.preview);
-  final Event event;
-  final Uint8List preview;
-  @override
-  Widget build(BuildContext context) => Scaffold(
-        backgroundColor: Colors.black,
-        appBar: AppBar(backgroundColor: Colors.black, foregroundColor: Colors.white, actions: [
-          IconButton(
-              tooltip: tr('Save'),
-              icon: const Icon(Icons.download_outlined),
-              onPressed: () => saveAttachment(context, event)),
-        ]),
-        body: Center(
-            child: InteractiveViewer(
-                maxScale: 6,
-                child: FutureBuilder(
-                    future: loadAttachment(event),
-                    builder: (_, d) =>
-                        Image.memory(d.data?.bytes ?? preview, fit: BoxFit.contain, gaplessPlayback: true)))),
-      );
 }
 
 class _FileView extends StatelessWidget {

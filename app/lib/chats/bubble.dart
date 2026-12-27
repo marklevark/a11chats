@@ -6,6 +6,7 @@ import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/search.dart' show linkPattern;
 import '../theme.dart';
+import 'gallery.dart';
 import 'link_preview.dart';
 import 'media.dart';
 import 'swipe.dart';
@@ -13,6 +14,7 @@ import '../core/i18n.dart';
 
 String? reactionKey(Event e) => e.content.tryGetMap<String, Object?>('m.relates_to')?.tryGet<String>('key');
 
+/// Aufsteigend, damit ein Stapel den schlechtesten Stand zeigen kann.
 enum _Progress { failed, sent, delivered, read }
 
 /// Wie weit die anderen in einem Verlauf sind. Wird einmal je Aufbau der Liste
@@ -50,6 +52,7 @@ class MessageBubble extends StatelessWidget {
   const MessageBubble(
       {super.key,
       required this.event,
+      this.stack = const [],
       required this.timeline,
       required this.receipts,
       required this.theme,
@@ -62,8 +65,12 @@ class MessageBubble extends StatelessWidget {
       this.bookmarked = false,
       required this.onReply,
       required this.onActions,
+      required this.onOpen,
       required this.onReact});
   final Event event;
+
+  /// Alle Bilder eines Stapels, ältestes zuerst. [event] ist dann das erste.
+  final List<Event> stack;
   final Timeline timeline;
   final ReadReceipts receipts;
   final ThemeSettings theme;
@@ -83,13 +90,18 @@ class MessageBubble extends StatelessWidget {
   final bool bookmarked;
   final VoidCallback? onReply;
   final VoidCallback onActions;
-  final void Function(String) onReact;
+
+  /// Öffnet ein Foto oder Video im Vollbild.
+  final VoidCallback onOpen;
+  final void Function(Event event, String key) onReact;
+
+  List<Event> get _all => stack.isEmpty ? [event] : stack;
 
   bool get _own => event.senderId == event.room.client.userID;
 
   /// Wie weit eine eigene Nachricht gekommen ist. Was danach gelesen wurde, gilt
   /// auch für sie, und wer später antwortet, hat sie bekommen.
-  _Progress get _progress {
+  _Progress _progressOf(Event event) {
     if (receipts.read(event)) return _Progress.read;
     var delivered = event.room.isDirectChat && receipts.answered(event);
     for (final e in event.aggregatedEvents(timeline, RelationshipTypes.reference)) {
@@ -100,6 +112,9 @@ class MessageBubble extends StatelessWidget {
     return delivered ? _Progress.delivered : _Progress.sent;
   }
 
+  _Progress get _progress =>
+      _all.map(_progressOf).reduce((a, b) => a.index < b.index ? a : b);
+
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
@@ -109,13 +124,16 @@ class MessageBubble extends StatelessWidget {
     final fg = s.onSurface;
     final display = event.getDisplayEvent(timeline);
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit) && lostMedia(display) == null;
-    final reactions = <String, ({int count, bool mine})>{};
-    for (final r in event.aggregatedEvents(timeline, RelationshipTypes.reaction)) {
-      final k = reactionKey(r);
-      if (k == null || r.redacted) continue;
-      final old = reactions[k];
-      reactions[k] =
-          (count: (old?.count ?? 0) + 1, mine: (old?.mine ?? false) || r.senderId == event.room.client.userID);
+    final reactions = <String, ({int count, bool mine, Event on})>{};
+    for (final e in _all) {
+      for (final r in e.aggregatedEvents(timeline, RelationshipTypes.reaction)) {
+        final k = reactionKey(r);
+        if (k == null || r.redacted) continue;
+        final old = reactions[k];
+        final mine = r.senderId == event.room.client.userID;
+        // Antippen nimmt die eigene Reaktion dort zurück, wo sie steht.
+        reactions[k] = (count: (old?.count ?? 0) + 1, mine: (old?.mine ?? false) || mine, on: mine ? e : old?.on ?? e);
+      }
     }
     final big = Radius.circular(theme.radius);
     const small = Radius.circular(3);
@@ -123,6 +141,8 @@ class MessageBubble extends StatelessWidget {
     final sticker = display.hasAttachment && isStickerImage(display) && !event.redacted;
     final link = event.redacted ? null : LinkPreview.of(display);
     final text = _isText(display);
+    final visual = !event.redacted && isVisual(display);
+    final at = _all.last.originServerTs;
     final quote = event.inReplyToEventId() != null;
     final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
       if (network case final n? when showNetwork) ...[
@@ -131,14 +151,22 @@ class MessageBubble extends StatelessWidget {
       ],
       if (bookmarked) Icon(Icons.bookmark, size: 13, color: meta?.color, semanticLabel: tr('Bookmarked')),
       if (edited) Text(tr('edited'), style: meta),
-      Text(clock(event.originServerTs),
+      Text(clock(at),
           style: meta,
           semanticsLabel: switch (network) {
-            final n? when !showNetwork => '${clock(event.originServerTs)}, ${tr('via {0}', [n.name])}',
+            final n? when !showNetwork => '${clock(at)}, ${tr('via {0}', [n.name])}',
             _ => null,
           }),
       if (_own) _status(s, fg),
     ]);
+
+    final name = showName && first && !_own
+        ? Padding(
+            padding: const EdgeInsets.only(bottom: 2),
+            child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
+                style: t.textTheme.labelLarge?.copyWith(color: _nameColor(dark))))
+        : null;
+    final quoted = quote ? _Quote(event: event, timeline: timeline, color: fg) : null;
 
     return Swipe(
       key: ValueKey('s${event.eventId}'),
@@ -155,7 +183,7 @@ class MessageBubble extends StatelessWidget {
             GestureDetector(
               onLongPress: onActions,
               onSecondaryTap: onActions,
-              child: Container(
+              child: visual ? _visual(t, bg, fg, info, name: name, quote: quoted) : Container(
                 constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.8).clamp(0, 520)),
                 padding: sticker ? EdgeInsets.zero : const EdgeInsets.fromLTRB(10, 6, 10, 5),
                 decoration: BoxDecoration(
@@ -174,16 +202,12 @@ class MessageBubble extends StatelessWidget {
                 child: _intrinsic(
                   !text || quote,
                   Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    if (showName && first && !_own)
-                      Padding(
-                          padding: const EdgeInsets.only(bottom: 2),
-                          child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
-                              style: t.textTheme.labelLarge?.copyWith(color: _nameColor(dark)))),
-                    if (quote) _Quote(event: event, timeline: timeline, color: fg),
+                    ?name,
+                    ?quoted,
                     if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
                     if (text)
                       Stack(children: [
-                        _text(display, t, fg, info),
+                        _text(_words(display), t, fg, info),
                         Positioned(right: 0, bottom: 0, child: info),
                       ])
                     else ...[
@@ -205,7 +229,7 @@ class MessageBubble extends StatelessWidget {
                     for (final MapEntry(:key, :value) in reactions.entries)
                       InkWell(
                           borderRadius: BorderRadius.circular(10),
-                          onTap: () => onReact(key),
+                          onTap: () => onReact(value.on, key),
                           child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                               decoration: BoxDecoration(
@@ -230,7 +254,7 @@ class MessageBubble extends StatelessWidget {
     final failed = (Icons.error_outline, tr('not sent'), s.error);
     final (icon, label, color) = switch (event.status) {
       EventStatus.error => failed,
-      EventStatus.sending => (Icons.schedule, tr('sending'), fg),
+      _ when _all.any((e) => e.status.isSending) => (Icons.schedule, tr('sending'), fg),
       _ => switch (_progress) {
           _Progress.failed => failed,
           _Progress.sent => (Icons.done, tr('sent'), fg),
@@ -274,10 +298,54 @@ class MessageBubble extends StatelessWidget {
       !e.hasAttachment &&
       lostMedia(e) == null;
 
+  String _words(Event e) => e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;
+
+  /// Fotos und Videos sind selbst die Blase, ohne Rand. Ein Zitat hängt oben
+  /// daran, der mitgeschickte Text unten. Ohne Text steht die Uhrzeit darunter.
+  Widget _visual(ThemeData t, Color bg, Color fg, Widget info, {Widget? name, Widget? quote}) {
+    final shown = [for (final e in _all) e.getDisplayEvent(timeline)];
+    final (caption, link) = shown
+            .map((e) => (captionOf(e), LinkPreview.of(e)))
+            .where((c) => c.$1 != null)
+            .firstOrNull ??
+        (null, null);
+    final round = Radius.circular(theme.radius);
+    final below = caption == null
+        ? null
+        : Container(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 5),
+            decoration: BoxDecoration(
+                color: bg,
+                borderRadius:
+                    BorderRadius.vertical(top: stack.isEmpty ? Radius.zero : round, bottom: round)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
+              SizedBox(
+                  width: double.infinity,
+                  child: Stack(children: [
+                    _text(caption, t, fg, info),
+                    Positioned(right: 0, bottom: 0, child: info),
+                  ])),
+            ]));
+    final above = quote == null
+        ? null
+        : Container(
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 0),
+            decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.vertical(top: round)),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [?name, quote]));
+    return Column(crossAxisAlignment: _own ? CrossAxisAlignment.end : CrossAxisAlignment.start, children: [
+      if (above == null) ?name,
+      if (stack.isEmpty)
+        MediaFrame(event: shown.first, radius: theme.radius, onOpen: onOpen, above: above, below: below)
+      else
+        MediaStack(events: shown, radius: theme.radius, onOpen: onOpen, below: below),
+      if (below == null) Padding(padding: const EdgeInsets.only(top: 3), child: info),
+    ]);
+  }
+
   /// Am Ende bleibt Platz für die Uhrzeit, die unten rechts darüberliegt.
-  Widget _text(Event e, ThemeData t, Color fg, Widget info) {
+  Widget _text(String text, ThemeData t, Color fg, Widget info) {
     final style = t.textTheme.bodyLarge?.copyWith(color: fg);
-    final text = e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;
     final spans = <InlineSpan>[];
     var pos = 0;
     for (final m in linkPattern.allMatches(text)) {

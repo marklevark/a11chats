@@ -72,6 +72,10 @@ class Device {
   Future<bool> pinChat(String room, String name, Uint8List? picture) async =>
       await _call<bool>('pinChat', {'room': room, 'name': name, 'picture': picture}) ?? false;
 
+  /// Öffnet das Teilen-Menü von Android.
+  Future<bool> share(String name, String mime, Uint8List bytes) async =>
+      await _call<bool>('share', {'name': name, 'mime': mime, 'bytes': bytes}) ?? false;
+
   /// Installierte Version und passende Prozessortypen, der beste zuerst.
   Future<(String, List<String>)?> appInfo() async {
     final i = await _call<Map<Object?, Object?>>('appInfo');

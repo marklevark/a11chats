@@ -18,7 +18,11 @@ import 'bubble.dart';
 import 'chat_actions.dart';
 import 'composer.dart';
 import 'dialogs.dart';
+import 'forward_page.dart';
+import 'gallery.dart';
+import 'image_editor.dart';
 import 'info_page.dart';
+import 'media.dart';
 import 'search_view.dart';
 import 'stickers.dart';
 import '../core/i18n.dart';
@@ -291,7 +295,7 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _actions(Event e) async {
+  Future<void> _actions(Event e, {bool stack = false}) async {
     final tl = _timelines[e.room.id]!;
     final own = e.senderId == e.room.client.userID;
     final display = e.getDisplayEvent(tl);
@@ -345,7 +349,8 @@ class _ChatPageState extends State<ChatPage> {
                 _input.text = display.plaintextBody;
                 _focusNode.requestFocus();
               }),
-            if (own && e.canRedact)
+            // Bei einem Stapel wäre nicht klar, welches Bild gemeint ist. Einzeln geht es im Vollbild.
+            if (own && e.canRedact && !stack)
               e.room.can('delete')
                   ? item(Icons.delete_outline, tr('Delete for everyone'), () async => e.redactEvent())
                   : item(Icons.delete_outline, tr('Delete only here'), () async => e.redactEvent()),
@@ -355,6 +360,116 @@ class _ChatPageState extends State<ChatPage> {
                   child: Text(tr('To convert voice messages to text, add your Groq key in the settings.'))),
           ])));
         });
+  }
+
+  Event _display(Event e) => switch (_timelines[e.room.id]) { final t? => e.getDisplayEvent(t), null => e };
+
+  List<Event> _visuals() => _events.where((e) => isVisual(_display(e))).toList();
+
+  /// Öffnet ein Bild im Vollbild, von dort geht es zu allen anderen im Verlauf.
+  Future<void> _open(Event e) async {
+    final all = _visuals();
+    final at = all.indexWhere((x) => x.eventId == e.eventId);
+    if (at < 0) return;
+    await Navigator.of(context).push(PageRouteBuilder<void>(
+        transitionDuration: const Duration(milliseconds: 180),
+        reverseTransitionDuration: const Duration(milliseconds: 140),
+        transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child),
+        pageBuilder: (_, _, _) => MediaViewer(
+            events: all, start: at, display: _display, actions: _mediaActions, older: _olderVisuals,
+            onForward: _forward,
+            canReply: (e) => e.room.canSendDefaultMessages && e.room.can('reply') && e.status.isSent,
+            onReply: _replyTo,
+            canReact: (e) => e.room.can('reaction') && e.status.isSent,
+            reactions: _ownReactions,
+            onReact: _react)));
+  }
+
+  /// Lädt den Verlauf weiter, bis wieder Bilder dabei sind.
+  Future<List<Event>> _olderVisuals(Event oldest) async {
+    while (mounted) {
+      final all = _visuals();
+      final at = all.indexWhere((x) => x.eventId == oldest.eventId);
+      if (at >= 0 && at < all.length - 1) return all.sublist(at + 1);
+      int loaded() => _shown.fold(0, (n, t) => n + t.events.length);
+      final before = loaded();
+      if (_loadingMore) {
+        await Future<void>.delayed(const Duration(milliseconds: 200));
+        continue;
+      }
+      if (!_shown.any((t) => t.canRequestHistory && t.events.isNotEmpty)) break;
+      await _more();
+      // Ohne Verbindung kommt nichts dazu, dann beim nächsten Wischen erneut.
+      if (loaded() == before && _shown.any((t) => t.canRequestHistory)) throw TimeoutException('No older messages');
+    }
+    return const [];
+  }
+
+  Future<bool> _replyTo(Event e, String text) async {
+    var ok = false;
+    await _try(() async {
+      await e.room.sendTextEvent(text, inReplyTo: e, parseCommands: false);
+      ok = true;
+      _say(tr('Reply sent.'));
+    });
+    return ok;
+  }
+
+  Set<String> _ownReactions(Event e) => switch (_timelines[e.room.id]) {
+        final t? => {
+            for (final r in e.aggregatedEvents(t, RelationshipTypes.reaction))
+              if (!r.redacted && r.senderId == e.room.client.userID) ?reactionKey(r),
+          },
+        null => const {},
+      };
+
+  Future<void> _forward(Event e) async {
+    final d = _display(e);
+    final rooms = await Navigator.of(context).push<List<Room>>(
+        MaterialPageRoute(builder: (_) => ForwardPage(client: widget.account.client, type: d.messageType)));
+    if (rooms == null) return;
+    await _try(() async {
+      for (final r in rooms) {
+        await r.sendEvent(forwardContent(d));
+      }
+      _say(tr('Forwarded.'));
+    });
+  }
+
+  /// Das bearbeitete Bild geht als neues Foto in denselben Chat.
+  Future<void> _editImage(Event e) => _try(() async {
+        final bytes = (await loadAttachment(_display(e))).bytes;
+        if (!mounted) return;
+        final file = await Navigator.of(context)
+            .push<MatrixImageFile>(MaterialPageRoute(builder: (_) => ImageEditor(bytes: bytes)));
+        if (file == null) return;
+        await e.room.sendFileEvent(file);
+        _say(tr('Edited photo sent.'));
+      });
+
+  Future<void> _share(Event e) => _try(() async {
+        final f = await loadAttachment(_display(e));
+        await Device.instance.share(f.name, f.mimeType, f.bytes);
+      });
+
+  List<MediaAction> _mediaActions(Event e) {
+    final store = widget.account.store;
+    final marked = store.isBookmarked(e.eventId);
+    final own = e.senderId == e.room.client.userID;
+    final d = _display(e);
+    return [
+      if (d.messageType == MessageTypes.Image && !isGif(d) && e.room.canSendDefaultMessages && e.room.canSendType('m.image'))
+        MediaAction(Icons.edit_outlined, tr('Edit'), () => _editImage(e)),
+      if (Device.android) MediaAction(Icons.share_outlined, tr('Share'), () => _share(e)),
+      if (e.status.isSynced)
+        MediaAction(marked ? Icons.star : Icons.star_outline, marked ? tr('Remove bookmark') : tr('Bookmark'),
+            () => _try(() => store.setBookmark(e.room.id, e.eventId, !marked))),
+      MediaAction(Icons.chat_outlined, tr('Show in chat'), () => _try(() => _goTo(e)), closes: true),
+      if (own && e.canRedact)
+        MediaAction(Icons.delete_outline, e.room.can('delete') ? tr('Delete for everyone') : tr('Delete only here'),
+            () => _try(() async => e.redactEvent()),
+            closes: true, apart: true),
+    ];
   }
 
   void _startReply(Event e) {
@@ -624,6 +739,7 @@ class _ChatPageState extends State<ChatPage> {
     final marks = {for (final b in store.bookmarks) b.event};
     final small = store.collapsed;
     final receipts = <String, ReadReceipts>{};
+    final rows = groupMedia(events, _display);
     return ListView.builder(
       controller: _scroll,
       reverse: true,
@@ -632,21 +748,24 @@ class _ChatPageState extends State<ChatPage> {
       // Sonst etwas mehr als üblich im Voraus, damit Bilder schon geladen sind,
       // wenn sie ins Bild kommen.
       scrollCacheExtent: ScrollCacheExtent.pixels(_found == null ? 1000 : 20000),
-      itemCount: events.length + (_loadingMore ? 1 : 0),
+      itemCount: rows.length + (_loadingMore ? 1 : 0),
       itemBuilder: (context, i) {
-        if (i == events.length) {
+        if (i == rows.length) {
           return const Padding(padding: EdgeInsets.all(16), child: Center(child: CircularProgressIndicator()));
         }
-        final e = events[i];
-        final older = i + 1 < events.length ? events[i + 1] : null;
+        final row = rows[i];
+        // Ein Stapel steht für sein ältestes Bild, das liegt auch vorn.
+        final e = row.last;
+        final older = i + 1 < rows.length ? rows[i + 1].first : null;
         final newDay = older == null || dayOf(older.originServerTs) != dayOf(e.originServerTs);
-        final found = e.eventId == focus;
+        final found = focus != null && row.any((x) => x.eventId == focus);
         return Column(key: found ? _target : ValueKey(e.transactionId ?? e.eventId), children: [
           if (newDay) _DayMark(dayLabel(e.originServerTs)),
           ColoredBox(
               color: found ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.18) : Colors.transparent,
               child: MessageBubble(
                   event: e,
+                  stack: row.length > 1 ? row.reversed.toList() : const [],
                   timeline: _timelines[e.room.id]!,
                   receipts: receipts[e.room.id] ??= ReadReceipts(_timelines[e.room.id]!),
                   theme: widget.theme,
@@ -656,10 +775,11 @@ class _ChatPageState extends State<ChatPage> {
                   showNetwork: newDay || older.room.id != e.room.id,
                   transcript: _transcripts[e.eventId],
                   collapsed: small.contains(e.room.id),
-                  bookmarked: marks.contains(e.eventId),
+                  bookmarked: row.any((x) => marks.contains(x.eventId)),
                   onReply: e.room.can('reply') ? () => _startReply(e) : null,
-                  onActions: () => _actions(e),
-                  onReact: (k) => _react(e, k))),
+                  onActions: () => _actions(e, stack: row.length > 1),
+                  onOpen: () => _open(e),
+                  onReact: _react)),
         ]);
       },
     );
