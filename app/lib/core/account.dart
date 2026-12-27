@@ -17,6 +17,7 @@ import 'contacts.dart';
 import 'device.dart';
 import 'imports.dart';
 import 'push.dart';
+import 'server_update.dart';
 import 'share.dart';
 import 'store.dart';
 import 'i18n.dart';
@@ -70,6 +71,8 @@ class AccountService extends ChangeNotifier {
   Contacts? _contacts;
   Api? _api;
   Api get api => _api ??= Api(session);
+  ServerUpdate? _serverUpdate;
+  ServerUpdate get serverUpdate => _serverUpdate ??= ServerUpdate(api);
   Imports? _imports;
   Imports get imports => _imports ??= Imports(session);
   Contacts get contacts => _contacts ??= Contacts(api, client);
@@ -234,6 +237,8 @@ class AccountService extends ChangeNotifier {
     _background?.dispose();
     _background = null;
     _api = null;
+    _serverUpdate?.dispose();
+    _serverUpdate = null;
     _contacts = null;
     _imports?.dispose();
     _imports = null;

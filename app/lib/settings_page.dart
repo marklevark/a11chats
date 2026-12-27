@@ -15,6 +15,7 @@ import 'core/store.dart';
 import 'core/updates.dart';
 import 'permissions_page.dart';
 import 'planned_page.dart';
+import 'server_update_page.dart';
 import 'theme.dart';
 import 'update_page.dart';
 
@@ -97,6 +98,7 @@ class SettingsPage extends StatelessWidget {
                         _ => tr('Version {0}', [Updates.instance.installed ?? '…']),
                       },
                       () => go(const UpdatePage()))),
+            ServerUpdateRow(account.serverUpdate),
             row(Icons.flag_outlined, tr('Report a problem'), tr('On GitHub, visible to everyone. Don\'t include private data.'),
                 () => launchUrl(Uri.parse(problemUrl), mode: LaunchMode.externalApplication)),
             row(Icons.logout, tr('Sign out'), tr('Only on this device'), () => _signOut(context)),

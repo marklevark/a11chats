@@ -73,9 +73,17 @@ Nach einem Totalausfall: auf dem neuen Gerät `install.sh` mit derselben Adresse
 
 ## Aktualisieren
 
+Am einfachsten per App. Einmal auf dem Server einschalten, das Backup muss dafür eingerichtet sein:
+
 ```sh
-git pull && scripts/setup.sh
+scripts/update.sh on
 ```
+
+Danach gibt es in der App „Einstellungen → Server-Update“. Der Server macht ein Backup, prüft die Signatur der neuen Version, spielt sie ein und startet neu. Chats, Medien, Schlüssel und `.env` bleiben. Läuft danach etwas nicht, kehrt er von selbst zur vorherigen Version zurück. Eigene Änderungen an den mitgelieferten Dateien gehen beim Update verloren. Was passiert ist, steht in `update.log` im Datenordner.
+
+Die App kann das Update nur anstoßen, und nur mit dem Konto aus `OWNER`. Was eingespielt wird, entscheidet der Server: die neueste Version aus den [Releases](https://github.com/tp-97/a11chats/releases), signiert mit dem Schlüssel aus `config/release-signers` und neuer als die jetzige. Neue Hauptversionen von PostgreSQL gehen nur von Hand.
+
+Ohne App geht es mit `scripts/update.sh now`, aus dem Quellcode mit `git pull && scripts/setup.sh`. Beides nicht mischen, `update.sh` tauscht auch die Dateien im Git-Ordner aus.
 
 Die Android-App sucht selbst nach neuen Versionen in den [Releases](https://github.com/tp-97/a11chats/releases) und aktualisiert sich nach einem Tipp, zu finden unter „Einstellungen → App-Update“. Die Suche lässt sich dort abschalten.
 

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Baut die Android-App und veröffentlicht sie auf GitHub. Installierte Apps finden sie dort als Update.
+# Baut Android-App und Server-Paket und veröffentlicht beides auf GitHub. Installierte Apps und
+# Server finden es dort als Update.
 # Aufruf: scripts/release.sh "Was ist neu"   (der Text steht in der App unter „Neuerungen“)
 # Vorher in app/pubspec.yaml Version und Zahl hinter dem + erhöhen, committen und pushen.
 set -euo pipefail
@@ -8,8 +9,11 @@ die() { echo "Fehler: $*" >&2; exit 1; }
 
 notes=${1:-}
 [ -n "$notes" ] || die 'Neuerungen fehlen. Aufruf: scripts/release.sh "Was ist neu"'
-for p in flutter gh unzip; do command -v "$p" >/dev/null || die "$p fehlt"; done
+for p in flutter gh unzip ssh-keygen; do command -v "$p" >/dev/null || die "$p fehlt"; done
 [ -f app/android/key.properties ] || die "app/android/key.properties fehlt. Ohne den eigenen Schlüssel nehmen installierte Apps das Update nicht an."
+sign=${A11_UPDATE_KEY:-$HOME/.config/a11chats/server-update}
+[ -f "$sign" ] || die "$sign fehlt. Damit werden Server-Updates signiert, der öffentliche Teil steht in config/release-signers"
+grep -qF "$(ssh-keygen -y -f "$sign" | cut -d' ' -f1,2)" config/release-signers || die "$sign passt nicht zu config/release-signers"
 
 full=$(sed -n 's/^version: *//p' app/pubspec.yaml)
 [[ "$full" =~ ^([0-9]+\.[0-9]+\.[0-9]+)\+([0-9]+)$ ]] || die "Version in app/pubspec.yaml muss wie 1.2.3+4 aussehen"
@@ -33,7 +37,7 @@ trap 'rm -rf "$out"' EXIT
 git archive HEAD app | tar -x -C "$out"
 ln -s "$PWD/app/android/key.properties" "$out/app/android/key.properties"
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
-(cd "$out/app" && flutter test && flutter build apk --release --split-per-abi)
+(cd "$out/app" && flutter test && flutter build apk --release --split-per-abi && flutter build web --release --no-web-resources-cdn)
 
 patterns=
 [ ! -f .private-patterns ] || patterns=$(grep -vE '^[[:space:]]*(#|$)' .private-patterns || true)
@@ -45,4 +49,17 @@ for abi in arm64-v8a armeabi-v7a x86_64; do
   fi
 done
 
-gh release create "$tag" "$out"/*.apk --target "$commit" --title "A11Chats $version" --notes "$notes"
+# Paket für den Server, siehe scripts/update.sh
+mkdir "$out/server"
+git archive HEAD config scripts docker-compose.yml compose.tunnel.yml install.sh .env.example README.md LICENSE | tar -x -C "$out/server"
+cp -r "$out/app/build/web" "$out/server/web"
+echo "$version" > "$out/server/VERSION"
+chmod -R u=rwX,go=rX "$out/server"
+if [ -n "$patterns" ] && grep -raqiF -f <(printf '%s\n' "$patterns") "$out/server"; then
+  die "Persönliche Daten im Server-Paket gefunden (Muster aus .private-patterns)"
+fi
+server=$out/a11chats-$version-server.tar.gz
+tar -czf "$server" --owner=0 --group=0 --numeric-owner -C "$out/server" .
+ssh-keygen -q -Y sign -f "$sign" -n a11chats-server "$server"
+
+gh release create "$tag" "$out"/*.apk "$server" "$server.sig" --target "$commit" --title "A11Chats $version" --notes "$notes"

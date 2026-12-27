@@ -157,6 +157,25 @@ class Api {
   Future<Map<String, dynamic>> _push(String method, [Map<String, dynamic>? body]) =>
       _send(_http, method, session.server.replace(path: '/_synapse/client/a11chats/push'), token: session.token, body: body);
 
+  /// Stand des Server-Updates, oder null, wenn der Server es nicht per App anbietet.
+  /// Mit [check] sieht er vorher nach einer neuen Version.
+  Future<Map<String, dynamic>?> serverUpdate({bool check = false}) async {
+    try {
+      return await _update('GET', check ? const {'check': 'true'} : null);
+    } on ApiException catch (e) {
+      // 403: Nur wem der Server gehört, darf ihn aktualisieren.
+      if (e.status == 404 || e.status == 403) return null;
+      rethrow;
+    }
+  }
+
+  /// Bittet den Server, sich zu aktualisieren. Was er einspielt, entscheidet er selbst.
+  Future<void> startServerUpdate() => _update('POST');
+
+  Future<Map<String, dynamic>> _update(String method, [Map<String, String>? query]) => _send(
+      _http, method, session.server.replace(path: '/_synapse/client/a11chats/update', queryParameters: query),
+      token: session.token);
+
   Future<Map<String, dynamic>> _bridge(String method, String network, List<String> path,
           [Map<String, dynamic>? body, Duration timeout = const Duration(seconds: 30)]) =>
       _send(

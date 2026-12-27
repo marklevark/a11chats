@@ -27,6 +27,10 @@ build/
 # Gebaute Web-App
 /web/
 
+# Von scripts/update.sh auf dem Server
+/.update/
+/VERSION
+
 # Firebase-Zugang
 google-services.json
 *firebase-adminsdk*.json

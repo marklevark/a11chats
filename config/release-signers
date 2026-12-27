@@ -1,0 +1,2 @@
+# Nur Server-Updates mit dieser Signatur werden eingespielt. Den geheimen Teil hat, wer Releases erstellt.
+a11chats namespaces="a11chats-server" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO7zIac2F6KJxLTCsjTCyqphAb1UKj7fjWVeqnSUaHJg

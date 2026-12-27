@@ -27,9 +27,11 @@ Version und Zahl hinter dem `+` in `pubspec.yaml` erhöhen, committen und pushen
 ../scripts/release.sh "Was ist neu"
 ```
 
-Das Skript baut die APKs, prüft sie auf persönliche Daten und legt ein GitHub-Release an. Installierte Apps finden es dort als Update. Android nimmt es nur an, wenn es mit demselben Schlüssel signiert ist.
+Das Skript baut die APKs und das Paket für den Server, prüft beides auf persönliche Daten und legt ein GitHub-Release an. Installierte Apps finden es dort als Update. Android nimmt es nur an, wenn es mit demselben Schlüssel signiert ist.
 
-Wer eine eigene Variante verteilt, baut mit `--dart-define=UPDATE_URL=https://api.github.com/repos/NAME/REPO/releases/latest`.
+Wer eine eigene Variante verteilt, baut mit `--dart-define=UPDATE_URL=https://api.github.com/repos/NAME/REPO/releases/latest`. Auf dem Server gehört dieselbe Adresse als `UPDATE_URL` in die `.env`.
+
+Server-Updates werden mit `~/.config/a11chats/server-update` signiert (`ssh-keygen -t ed25519`), der öffentliche Teil steht in `config/release-signers`. Geht der Schlüssel verloren, nehmen bestehende Server keine Updates per App mehr an und müssen einmal von Hand aktualisiert werden.
 
 | Ordner | Inhalt |
 |---|---|

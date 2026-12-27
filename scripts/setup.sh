@@ -101,6 +101,14 @@ push=
     config: { file: /data/push.json, gateway: 'http://127.0.0.1:8008/_matrix/push/v1/notify' }
 ip_range_whitelist: ['127.0.0.1/32']"
 
+# Server-Update aus der App, nur wenn es mit scripts/update.sh eingeschaltet ist
+update=
+if [ -e "$DATA_DIR/update.on" ]; then
+  version=$(head -n1 VERSION 2>/dev/null || sed -n 's/^version: *\([0-9.]*\).*/\1/p' app/pubspec.yaml 2>/dev/null || true)
+  update="  - module: a11_update.Update
+    config: { owner: '@$OWNER:$SERVER_NAME', version: '${version:-0.0.0}', source: '${UPDATE_URL:-https://api.github.com/repos/tp-97/a11chats/releases/latest}' }"
+fi
+
 { cat <<Y
 server_name: $SERVER_NAME
 public_baseurl: https://$SERVER_NAME/
@@ -153,6 +161,7 @@ modules:
   # Fortschritt beim Laden alter Nachrichten für die App
   - module: a11_import_status.ImportStatus
     config: { networks: [$(IFS=,; echo "${BRIDGES[*]}")], limit: $whatsapp_history }
+$update
 $push
 app_service_config_files:
   - /data/doublepuppet.yaml
