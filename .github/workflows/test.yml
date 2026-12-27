@@ -1,0 +1,52 @@
+# Prüft jede Änderung: Tests der App, Skripte und Server-Module. Braucht keine Zugangsdaten.
+name: Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: app
+    steps:
+      # Feste Stände statt Tags, damit niemand den Inhalt nachträglich austauschen kann.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.50.4
+          cache: true
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+      # Findet, was nur im Browser nicht übersetzt.
+      - run: flutter build web --release --no-web-resources-cdn
+
+  server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Skripte prüfen
+        run: |
+          for f in install.sh scripts/*.sh .githooks/*; do bash -n "$f"; done
+          # Ausgenommen sind nur Fragen des Stils.
+          shellcheck -x -S warning -e SC1007,SC1111,SC2034,SC2155,SC2336 install.sh scripts/*.sh .githooks/*
+      - name: Python übersetzen
+        run: python3 -m compileall -q config scripts
