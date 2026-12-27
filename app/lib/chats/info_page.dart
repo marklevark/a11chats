@@ -310,12 +310,10 @@ class _MembersPageState extends State<MembersPage> {
   }
 
   Future<void> _open(User u) async {
-    final net = widget.room.network?.id;
-    if (_busy || net == null || u.id == widget.room.client.userID) return;
+    if (_busy) return;
     setState(() => _busy = true);
     try {
-      final known = widget.room.client.getDirectChatFromUserId(u.id);
-      Device.instance.openChat(known ?? await widget.account.api.createDm(net, u.id));
+      await writePrivately(widget.account, widget.room, u.id);
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
     } finally {

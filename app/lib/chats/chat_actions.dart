@@ -2,6 +2,7 @@ import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../core/account.dart';
+import '../core/device.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/i18n.dart';
@@ -21,6 +22,19 @@ Future<void> toggleRead(Room r) async {
 }
 
 Future<void> toggleMute(Room r) => r.setPushRuleState(r.muted ? PushRuleState.notify : PushRuleState.dontNotify);
+
+/// Ist [user] jemand aus dem Netzwerk der Gruppe, also weder man selbst noch die Bridge?
+bool canWritePrivately(Room group, String user) {
+  final net = group.network?.id;
+  return net != null && user != group.client.userID && user.startsWith('@${net}_');
+}
+
+/// Öffnet den Direktchat mit jemandem aus einer Gruppe. Gibt es noch keinen, legt die Bridge ihn an.
+Future<void> writePrivately(AccountService account, Room group, String user) async {
+  if (!canWritePrivately(group, user)) return;
+  final known = group.client.getDirectChatFromUserId(UserId(user));
+  Device.instance.openChat(known ?? await account.api.createDm(group.network!.id, user));
+}
 
 /// Labels eines Chats wählen oder neu anlegen.
 Future<void> editLabels(BuildContext context, Room r) async {

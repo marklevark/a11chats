@@ -62,6 +62,7 @@ class MessageBubble extends StatelessWidget {
       this.transcript,
       this.collapsed = false,
       this.bookmarked = false,
+      this.onName,
       required this.onReply,
       required this.onActions,
       required this.onOpen,
@@ -87,6 +88,9 @@ class MessageBubble extends StatelessWidget {
   /// Linkvorschauen in diesem Chat nur einzeilig zeigen.
   final bool collapsed;
   final bool bookmarked;
+
+  /// Tipp auf den Namen über der Nachricht.
+  final VoidCallback? onName;
   final VoidCallback? onReply;
   final VoidCallback onActions;
 
@@ -161,10 +165,15 @@ class MessageBubble extends StatelessWidget {
     ]);
 
     final name = showName && first && !_own
-        ? Padding(
-            padding: const EdgeInsets.only(bottom: 2),
-            child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
-                style: t.textTheme.labelLarge?.copyWith(color: _nameColor(dark))))
+        ? Semantics(
+            button: onName != null,
+            onTapHint: onName == null ? null : tr('message privately'),
+            child: InkWell(
+                onTap: onName,
+                child: Padding(
+                    padding: const EdgeInsets.only(bottom: 2),
+                    child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
+                        style: t.textTheme.labelLarge?.copyWith(color: _nameColor(dark))))))
         : null;
     final quoted = quote ? _Quote(event: event, timeline: timeline, color: fg) : null;
 

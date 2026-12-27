@@ -412,6 +412,7 @@ const de = <String, String>{
   'View reel': 'Zum Reel',
   'View story': 'Zur Story',
   'Members': 'Mitglieder',
+  'message privately': 'privat schreiben',
   'Media, files and links': 'Medien, Dateien und Links',
   'Until {0}': 'Bis {0}',
   'Out of the chat list and without notifications': 'Nicht in der Chatliste und ohne Benachrichtigungen',

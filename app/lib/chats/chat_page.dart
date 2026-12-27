@@ -566,6 +566,17 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
+  /// Vom Namen in einer Gruppe zum Direktchat mit der Person.
+  Future<void> _private(Event e) => _try(() async {
+        if (_thinking) return;
+        setState(() => _thinking = true);
+        try {
+          await writePrivately(widget.account, e.room, e.senderId);
+        } finally {
+          if (mounted) setState(() => _thinking = false);
+        }
+      });
+
   Future<void> _call({required bool video}) => _try(() async {
         final c = _contact;
         final ok = await Device.instance
@@ -832,6 +843,7 @@ class _ChatPageState extends State<ChatPage> {
                   transcript: _transcripts[e.eventId],
                   collapsed: small.contains(e.room.id),
                   bookmarked: row.any((x) => marks.contains(x.eventId)),
+                  onName: canWritePrivately(e.room, e.senderId) ? () => _private(e) : null,
                   onReply: e.room.can('reply') ? () => _startReply(e) : null,
                   onActions: () => _actions(e, stack: row.length > 1),
                   onOpen: () => _open(e),
