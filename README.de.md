@@ -83,7 +83,7 @@ Voraussetzungen, alter Verlauf, Push, Backup und Updates stehen in der [Serveran
 
 ## Mitentwickeln
 
-Fehlerberichte und Pull Requests sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md) (Englisch). Wie die App gebaut wird, steht in [app/README.md](app/README.md), die Entwurfsentscheidungen in [PLAN.md](PLAN.md).
+Fehlerberichte und Pull Requests sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md) (Englisch). Wie die App gebaut wird, steht in [app/README.md](app/README.md).
 
 ## Hinweis
 

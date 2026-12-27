@@ -83,7 +83,7 @@ The [server guide](docs/server.md) covers requirements, message history, push, b
 
 ## Contributing
 
-Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Building the app is described in [app/README.md](app/README.md), the design decisions in [PLAN.md](PLAN.md) (both in German).
+Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Building the app is described in [app/README.md](app/README.md) (in German).
 
 ## Please note
 

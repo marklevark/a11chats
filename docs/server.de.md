@@ -46,8 +46,6 @@ Alle Daten liegen in einem verschlüsselten Speicher (LUKS2), Nachrichten und Me
 - Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen sind in Matrix nicht Ende-zu-Ende verschlüsselt. Ein Tunnel-Anbieter, bei dem TLS endet, kann sie technisch sehen, ebenso Zugangsdaten beim Verbinden von Instagram, LinkedIn und Google.
 - Der Auslagerungsspeicher des Servers liegt außerhalb und sollte ebenfalls verschlüsselt werden.
 
-Mehr dazu steht in [PLAN.md](../PLAN.md) unter 2.1.
-
 ## Push über Google (freiwillig)
 
 Ohne weiteres Zutun hält die Android-App selbst eine Verbindung zum Server. Das kommt ohne Google aus, braucht aber mehr Akku, und manche Handys beenden die Verbindung trotzdem. Mit einem eigenen, kostenlosen Firebase-Projekt weckt stattdessen Google die App, sobald etwas ankommt.

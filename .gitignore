@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 LOCAL.md
+/PLAN.md
 .private-patterns
 /data/
 /backup/
