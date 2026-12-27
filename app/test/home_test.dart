@@ -1,0 +1,78 @@
+import 'package:a11chats/core/account.dart';
+import 'package:a11chats/core/device.dart';
+import 'package:a11chats/home.dart';
+import 'package:a11chats/theme.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart' hide Device, Visibility;
+import 'package:shared_preferences/shared_preferences.dart';
+
+void main() {
+  setUpAll(initializeDateFormatting);
+
+  for (final (name, size) in [('Handy', const Size(400, 800)), ('Breit', const Size(1200, 800))]) {
+    testWidgets('$name: Zurück führt zu den Chats, erst von dort aus der App', (t) async {
+      SharedPreferences.setMockInitialValues({'permissionsSeen': true});
+      final prefs = await SharedPreferences.getInstance();
+      t.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      var left = 0;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemNavigator.pop') left++;
+        return null;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+
+      final client = _Client(_Database())
+        ..userID = UserId('@me:example.org')
+        ..homeserver = Uri.parse('https://example.org')
+        ..accessToken = 'token';
+      final account = AccountService(client, prefs);
+      await t.pumpWidget(MaterialApp(home: Home(account: account, theme: ThemeSettings(prefs, client))));
+      await t.pump();
+      int tab() => t.widget<IndexedStack>(find.byType(IndexedStack).first).index!;
+      expect(tab(), 0);
+
+      for (final (i, icon) in [(1, Icons.hub_outlined), (2, Icons.tune_outlined)]) {
+        await t.tap(find.byIcon(icon).last);
+        await t.pump();
+        expect(tab(), i);
+        await t.binding.handlePopRoute();
+        await t.pump();
+        expect((tab(), left), (0, 0));
+      }
+
+      await t.tap(find.byIcon(Icons.tune_outlined).last);
+      await t.pump();
+      for (final s in [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused,
+          AppLifecycleState.detached, AppLifecycleState.resumed]) {
+        t.binding.handleAppLifecycleStateChanged(s);
+      }
+      await t.pump();
+      expect(tab(), 0, reason: 'nach dem Schließen beginnt die App wieder bei den Chats');
+
+      await t.tap(find.byIcon(Icons.tune_outlined).last);
+      await t.pump();
+      Device.instance.openChat('!x:example.org');
+      await t.pump();
+      expect(tab(), 0, reason: 'hinter einem Chat aus einer Benachrichtigung liegt die Chatliste');
+
+      await t.binding.handlePopRoute();
+      expect(left, 1);
+
+      await t.pumpWidget(const SizedBox());
+      account.imports.dispose();
+      await t.pump(const Duration(minutes: 1));
+    });
+  }
+}
+
+class _Client extends Client {
+  _Client(DatabaseApi database) : super('test', database: database);
+}
+
+class _Database extends Fake implements DatabaseApi {}

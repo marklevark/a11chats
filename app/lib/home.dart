@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' show Membership;
 
 import 'chats/chats_page.dart';
 import 'core/account.dart';
+import 'core/device.dart';
 import 'core/networks.dart';
 import 'core/updates.dart';
 import 'networks_page.dart';
@@ -19,16 +22,41 @@ class Home extends StatefulWidget {
   State<Home> createState() => _HomeState();
 }
 
-class _HomeState extends State<Home> {
+class _HomeState extends State<Home> with WidgetsBindingObserver {
   int _tab = 0;
+  late final List<StreamSubscription<void>> _incoming;
   late final _api = widget.account.api;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    // Wer über eine Benachrichtigung oder das Teilen kommt, landet danach bei den Chats.
+    _incoming = [
+      Device.instance.opened.listen((_) => _show(0)),
+      Device.instance.shared.listen((_) => _show(0)),
+    ];
     Updates.instance.start();
     WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? PermissionsPage.showOnce(context, widget.account.connection?.settled) : null);
   }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    for (final s in _incoming) {
+      s.cancel();
+    }
+    super.dispose();
+  }
+
+  /// Der Hintergrunddienst hält die App am Leben, auch wenn sie geschlossen wurde.
+  /// Beim nächsten Öffnen soll sie trotzdem mit den Chats beginnen.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.detached) _show(0);
+  }
+
+  void _show(int tab) => mounted && tab != _tab ? setState(() => _tab = tab) : null;
 
   @override
   Widget build(BuildContext context) {
@@ -38,7 +66,7 @@ class _HomeState extends State<Home> {
       (Icons.tune_outlined, Icons.tune, tr('Settings')),
     ];
     final pages = IndexedStack(index: _tab, children: [
-      ChatsPage(account: widget.account, theme: widget.theme, onOpenNetworks: () => setState(() => _tab = 1)),
+      ChatsPage(account: widget.account, theme: widget.theme, onOpenNetworks: () => _show(1)),
       NetworksPage(
           api: _api,
           onLogout: widget.account.logout,
@@ -49,14 +77,14 @@ class _HomeState extends State<Home> {
           imports: widget.account.imports),
       SettingsPage(account: widget.account, theme: widget.theme),
     ]);
-    return LayoutBuilder(builder: (context, box) {
+    final layout = LayoutBuilder(builder: (context, box) {
       if (box.maxWidth >= 760) {
         return Scaffold(
             body: Row(children: [
           NavigationRail(
               selectedIndex: _tab,
               labelType: NavigationRailLabelType.all,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: _show,
               destinations: [
                 for (final (icon, active, label) in items)
                   NavigationRailDestination(icon: Icon(icon), selectedIcon: Icon(active), label: Text(label)),
@@ -69,11 +97,13 @@ class _HomeState extends State<Home> {
           body: pages,
           bottomNavigationBar: NavigationBar(
               selectedIndex: _tab,
-              onDestinationSelected: (i) => setState(() => _tab = i),
+              onDestinationSelected: _show,
               destinations: [
                 for (final (icon, active, label) in items)
                   NavigationDestination(icon: Icon(icon), selectedIcon: Icon(active), label: label),
               ]));
     });
+    // Zurück führt erst zu den Chats und verlässt die App nur von dort.
+    return PopScope(canPop: _tab == 0, onPopInvokedWithResult: (popped, _) => popped ? null : _show(0), child: layout);
   }
 }
