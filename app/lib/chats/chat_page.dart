@@ -14,6 +14,7 @@ import '../core/contacts.dart';
 import '../core/device.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
+import '../core/poll.dart';
 import '../core/search.dart';
 import '../theme.dart';
 import 'avatar.dart';
@@ -385,7 +386,8 @@ class _ChatPageState extends State<ChatPage> {
     final tl = _timelines[e.room.id]!;
     final own = e.senderId == e.room.client.userID;
     final display = e.getDisplayEvent(tl);
-    final text = display.messageType == MessageTypes.Text;
+    final poll = Poll.of(display);
+    final text = poll == null && display.messageType == MessageTypes.Text;
     final store = widget.account.store;
     await showModalBottomSheet<void>(
         context: context,
@@ -415,9 +417,9 @@ class _ChatPageState extends State<ChatPage> {
               ]),
             if (e.status.isError) item(Icons.refresh, tr('Send again'), () async => e.sendAgain()),
             if (e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
-            if (text)
+            if (text || poll != null)
               item(Icons.copy_outlined, tr('Copy'),
-                  () => Clipboard.setData(ClipboardData(text: display.plaintextBody))),
+                  () => Clipboard.setData(ClipboardData(text: poll?.text ?? display.plaintextBody))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
               item(Icons.notes, tr('Convert to text'), () => _transcribe(e)),
             if (e.status.isSynced)

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/networks.dart';
+import '../core/poll.dart';
 import '../theme.dart';
 import 'gallery.dart';
 import 'link_preview.dart';
@@ -312,7 +313,8 @@ class MessageBubble extends StatelessWidget {
         if (caption.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(caption, style: style)),
       ]);
     }
-    return PollContent(event: event, timeline: timeline, color: fg);
+    if (Poll.of(e) case final poll?) return PollContent(event: event, poll: poll, timeline: timeline, color: fg);
+    return Text(e.text, style: style);
   }
 
   bool _isText(Event e) =>
@@ -320,6 +322,7 @@ class MessageBubble extends StatelessWidget {
       e.type == EventTypes.Message &&
       e.messageType != MessageTypes.BadEncrypted &&
       !hasFile(e) &&
+      Poll.of(e) == null &&
       lostMedia(e) == null;
 
   String _words(Event e) => e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;

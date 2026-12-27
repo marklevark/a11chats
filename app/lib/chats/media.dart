@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/outbox.dart';
+import '../core/poll.dart';
 import 'voice.dart';
 
 final _files = <String, Future<MatrixFile>>{};
@@ -235,55 +236,93 @@ class _FileView extends StatelessWidget {
   }
 }
 
-class PollContent extends StatelessWidget {
-  const PollContent({super.key, required this.event, required this.timeline, required this.color});
+class PollContent extends StatefulWidget {
+  const PollContent({super.key, required this.event, required this.poll, required this.timeline, required this.color});
   final Event event;
+  final Poll poll;
   final Timeline timeline;
   final Color color;
+  @override
+  State<PollContent> createState() => _PollContentState();
+}
+
+class _PollContentState extends State<PollContent> {
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void didUpdateWidget(PollContent old) {
+    super.didUpdateWidget(old);
+    if (old.timeline != widget.timeline) _load();
+  }
+
+  /// Stimmen können weit nach der Umfrage kommen und sind dann noch nicht geladen.
+  void _load() {
+    final e = widget.event;
+    if (e.status.isSent) widget.timeline.fetchAggregatedEvents(EventId(e.eventId), RelationshipTypes.reference).ignore();
+  }
+
+  Future<void> _vote(Set<String> answers) async {
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await widget.event.vote(answers);
+    } catch (e, s) {
+      Logs().w('Vote could not be sent', e, s);
+      messenger.showSnackBar(SnackBar(content: Text(tr('Your vote wasn\'t sent.'))));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    if (event.type != PollEventContent.startType) return Text(event.text, style: t.bodyLarge?.copyWith(color: color));
-    final poll = event.parsedPollEventContent.pollStartContent;
-    final votes = event.getPollResponses(timeline);
-    final mine = votes[event.room.client.userID!] ?? const <String>{};
-    final ended = event.getPollHasBeenEnded(timeline);
+    final poll = widget.poll, color = widget.color;
+    final result = PollResult(widget.event, widget.timeline);
+    final soft = t.bodySmall?.copyWith(color: color.withValues(alpha: 0.75));
+    final open = !result.ended && widget.event.canVote;
 
-    Future<void> vote(String id) async {
-      final next = poll.maxSelections == 1
-          ? {id}
-          : mine.contains(id)
-              ? ({...mine}..remove(id))
-              : {...mine, id};
-      if (next.length > poll.maxSelections) return;
-      final messenger = ScaffoldMessenger.of(context);
-      try {
-        await event.answerPoll(next.toList());
-      } catch (_) {
-        messenger.showSnackBar(SnackBar(content: Text(tr('Your vote wasn\'t sent.'))));
-      }
+    Widget answer(({String id, String text}) a) {
+      final mine = result.mine.contains(a.id), votes = result.votes(a.id);
+      final next = open ? poll.toggle(result.mine, a.id) : null;
+      return InkWell(
+          onTap: next == null ? null : () => _vote(next),
+          child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              child: Row(children: [
+                Icon(mine ? Icons.check_circle : Icons.radio_button_unchecked,
+                    color: color, size: 20, semanticLabel: mine ? tr('selected') : null),
+                const SizedBox(width: 10),
+                Expanded(
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 5, children: [
+                  Row(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
+                    Expanded(child: Text(a.text, style: t.bodyLarge?.copyWith(color: color))),
+                    Text('$votes', style: t.bodyMedium?.copyWith(color: color)),
+                  ]),
+                  // Die Zahl daneben sagt dem Screenreader schon alles.
+                  ExcludeSemantics(
+                      child: LinearProgressIndicator(
+                          value: result.voters == 0 ? 0 : votes / result.voters,
+                          minHeight: 5,
+                          borderRadius: BorderRadius.circular(3),
+                          color: color.withValues(alpha: 0.7),
+                          backgroundColor: color.withValues(alpha: 0.12))),
+                ])),
+              ])));
     }
 
     return SizedBox(
       width: 280,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(poll.question.mText, style: t.titleMedium?.copyWith(color: color)),
-        for (final a in poll.answers)
-          InkWell(
-              // Vor dem Versand hat die Umfrage noch keine endgültige Kennung.
-              onTap: ended || !event.status.isSent ? null : () => vote(a.id),
-              child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 8),
-                  child: Row(children: [
-                    Icon(mine.contains(a.id) ? Icons.check_circle : Icons.radio_button_unchecked,
-                        color: color, size: 20, semanticLabel: mine.contains(a.id) ? tr('selected') : null),
-                    const SizedBox(width: 10),
-                    Expanded(child: Text(a.mText, style: t.bodyLarge?.copyWith(color: color))),
-                    Text('${votes.values.where((v) => v.contains(a.id)).length}',
-                        style: t.bodyMedium?.copyWith(color: color)),
-                  ]))),
-        if (ended) Text(tr('Poll ended'), style: t.bodySmall?.copyWith(color: color)),
+        Text(poll.question, style: t.titleMedium?.copyWith(color: color)),
+        if (result.ended)
+          Text(tr('Poll ended'), style: soft)
+        else if (open)
+          Text(poll.most == 1 ? tr('Select one answer') : tr('Select one or more answers'), style: soft),
+        for (final a in poll.answers) answer(a),
+        if (result.failed)
+          Text(tr('Your vote wasn\'t sent.'), style: soft?.copyWith(color: Theme.of(context).colorScheme.error)),
       ]),
     );
   }

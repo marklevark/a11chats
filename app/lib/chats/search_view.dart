@@ -8,6 +8,7 @@ import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
+import '../core/poll.dart';
 import '../core/search.dart';
 import 'avatar.dart';
 import 'media.dart';
@@ -104,7 +105,7 @@ class _SearchViewState extends State<SearchView> {
 
   /// Ausschnitt rund um den Treffer.
   String _snippet(Event e) {
-    final text = (e.hasAttachment ? preview(e) : e.plaintextBody).replaceAll('\n', ' ');
+    final text = (e.hasAttachment || Poll.of(e) != null ? preview(e) : e.plaintextBody).replaceAll('\n', ' ');
     final word = Fuzzy(widget.query).words.firstOrNull;
     final at = word == null ? 0 : fold(text).indexOf(word);
     return at > 40 && at - 30 < text.length ? '… ${text.substring(at - 30)}' : text;

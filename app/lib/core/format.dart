@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
 import 'i18n.dart';
+import 'poll.dart';
 
 String get _date => language == 'de' ? 'dd.MM.yyyy' : 'dd/MM/yyyy';
 
@@ -56,6 +57,7 @@ String preview(Event e) {
   if (e.redacted) return tr('Message deleted');
   if (e.type == EventTypes.Encrypted) return tr('Decrypting message …');
   if (e.type == EventTypes.Sticker) return tr('Sticker');
+  if (Poll.of(e) case final poll?) return tr('Poll: {0}', [poll.question]);
   if (e.type.contains('poll.start')) return tr('Poll');
   if (e.type != EventTypes.Message) return '';
   return switch (e.messageType) {
