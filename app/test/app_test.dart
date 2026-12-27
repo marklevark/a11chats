@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:a11chats/api.dart';
+import 'package:a11chats/chats/swipe.dart';
 import 'package:a11chats/connect_page.dart';
 import 'package:a11chats/core/imports.dart';
 import 'package:a11chats/core/networks.dart';
@@ -321,4 +322,44 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(ListTile), findsNothing);
   }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+  testWidgets('Wischen: löst nur weit genug und in erlaubter Richtung aus, scrollen bleibt scrollen', (tester) async {
+    final swiped = <DismissDirection>[];
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: ListView(children: [
+      for (var i = 0; i < 30; i++)
+        Swipe(
+            direction: DismissDirection.startToEnd,
+            threshold: 0.3,
+            background: const Icon(Icons.reply),
+            onSwipe: (d) async => swiped.add(d),
+            child: SizedBox(height: 60, child: Text('Zeile $i'))),
+    ]))));
+    final row = find.text('Zeile 1');
+    await tester.drag(row, const Offset(80, 0));
+    await tester.pumpAndSettle();
+    expect(swiped, isEmpty, reason: 'zu kurz');
+    await tester.drag(row, const Offset(-400, 0));
+    await tester.pumpAndSettle();
+    expect(swiped, isEmpty, reason: 'falsche Richtung');
+    final gesture = await tester.startGesture(tester.getCenter(row));
+    // Die erste Bewegung geht in der Schwelle auf, die Zeile folgt erst danach.
+    await gesture.moveBy(const Offset(200, 0));
+    await gesture.moveBy(const Offset(200, 0));
+    await gesture.moveBy(const Offset(200, 0));
+    await tester.pump();
+    expect(find.byIcon(Icons.reply), findsOneWidget);
+    expect(tester.getTopLeft(row).dx, greaterThanOrEqualTo(150));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(swiped, [DismissDirection.startToEnd]);
+    expect(find.byIcon(Icons.reply), findsNothing, reason: 'Zeile gleitet zurück');
+    expect(tester.getTopLeft(row).dx, 0);
+    // Schräg, aber vor allem nach oben: die Liste scrollt, die Zeile bleibt.
+    await tester.drag(find.text('Zeile 5'), const Offset(20, -200));
+    await tester.pumpAndSettle();
+    expect(swiped, hasLength(1));
+    expect(find.text('Zeile 1'), findsNothing);
+  });
 }

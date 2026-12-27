@@ -213,12 +213,21 @@ class ChatBackdrop extends StatelessWidget {
   final bool pattern;
   final Widget child;
   @override
-  Widget build(BuildContext context) => CustomPaint(
-      isComplex: true,
-      painter: _Arcs(color, pattern
-          ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.045)
-          : Colors.transparent),
-      child: child);
+  Widget build(BuildContext context) {
+    final height = MediaQuery.sizeOf(context).height;
+    final line = pattern ? Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.045) : Colors.transparent;
+    // Der Hintergrund behält immer die volle Höhe und wird nur abgeschnitten.
+    // Geht die Tastatur auf, muss er so nicht in jedem Bild neu gezeichnet werden.
+    return Stack(fit: StackFit.expand, children: [
+      ClipRect(
+          child: OverflowBox(
+              alignment: Alignment.topCenter,
+              minHeight: height,
+              maxHeight: height,
+              child: RepaintBoundary(child: CustomPaint(isComplex: true, painter: _Arcs(color, line))))),
+      child,
+    ]);
+  }
 }
 
 class _Arcs extends CustomPainter {

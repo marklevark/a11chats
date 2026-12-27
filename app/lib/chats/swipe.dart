@@ -1,14 +1,22 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:flutter/gestures.dart' show DeviceGestureSettings, DragStartBehavior, kTouchSlop;
 
 /// Wischgeste für eine Zeile in einer senkrecht scrollenden Liste.
 ///
-/// [Dismissible] allein nimmt eine waagrechte Bewegung schon nach so wenigen
-/// Pixeln an wie die Liste eine senkrechte, und es löst auch bei einem kurzen
+/// [Dismissible] nimmt eine waagrechte Bewegung schon nach so wenigen Pixeln
+/// an wie die Liste eine senkrechte, und es löst auch bei einem kurzen
 /// Schnipsen aus, egal wie weit die Zeile gezogen wurde. Beim Scrollen
 /// passiert das leicht aus Versehen. Hier muss der Finger sich erst deutlich
 /// waagrecht bewegen, bevor die Zeile mitgeht, und [onSwipe] läuft nur, wenn
-/// die Zeile beim Loslassen wirklich über [threshold] gezogen war.
+/// die Zeile beim Loslassen wirklich über [threshold] gezogen war. Danach
+/// gleitet sie zurück.
+///
+/// Die größere Schwelle bekommt nur der eigene Gesten-Erkenner. Die Zeile
+/// hängt so nicht am ganzen MediaQuery und baut sich nicht in jedem Bild neu
+/// auf, während die Tastatur aufgeht.
 class Swipe extends StatefulWidget {
   const Swipe({
     super.key,
@@ -26,6 +34,9 @@ class Swipe extends StatefulWidget {
 
   /// Anteil der Zeilenbreite, über den gezogen werden muss.
   final double threshold;
+
+  /// Hinter der Zeile beim Wischen zum Zeilenende, [secondaryBackground] zum
+  /// Zeilenanfang. Fehlt dieser, gilt [background] für beide Richtungen.
   final Widget? background;
   final Widget? secondaryBackground;
 
@@ -37,41 +48,69 @@ class Swipe extends StatefulWidget {
   State<Swipe> createState() => _SwipeState();
 }
 
-class _SwipeState extends State<Swipe> {
-  double _progress = 0;
-  double _released = 0;
+class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
+  /// Weg als Anteil der Breite, zum Zeilenende positiv, zum Anfang negativ.
+  late final _offset = AnimationController(vsync: this, lowerBound: -1, upperBound: 1, value: 0);
+  late final _slide = _offset.drive(Tween(begin: Offset.zero, end: const Offset(1, 0)));
+  double _width = 1;
+
+  @override
+  void dispose() {
+    _offset.dispose();
+    super.dispose();
+  }
+
+  bool _allows(DismissDirection d) => widget.direction == DismissDirection.horizontal || widget.direction == d;
+
+  void _start(DragStartDetails _) {
+    _offset.stop();
+    _width = math.max(1, context.size?.width ?? 1);
+  }
+
+  void _update(DragUpdateDetails d) {
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    final v = (_offset.value + (rtl ? -1 : 1) * d.primaryDelta! / _width).clamp(-1.0, 1.0);
+    final allowed = v > 0 ? _allows(DismissDirection.startToEnd) : v >= 0 || _allows(DismissDirection.endToStart);
+    _offset.value = allowed ? v : 0;
+  }
+
+  void _end(DragEndDetails _) {
+    final v = _offset.value;
+    _back();
+    if (v.abs() >= widget.threshold) {
+      unawaited(widget.onSwipe(v > 0 ? DismissDirection.startToEnd : DismissDirection.endToStart));
+    }
+  }
+
+  void _back() => _offset.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
 
   @override
   Widget build(BuildContext context) {
-    final media = MediaQuery.of(context);
-    final slop = (media.gestureSettings.touchSlop ?? kTouchSlop) * Swipe.slopFactor;
-    // Gesten-Erkenner bekommen ihre Schwelle aus dem MediaQuery darüber: nur
-    // das Wischen bekommt die größere, der Inhalt der Zeile wieder die normale.
-    return Listener(
-      onPointerDown: (_) => _released = 0,
-      onPointerUp: (_) => _released = _progress,
-      onPointerCancel: (_) => _released = 0,
-      child: MediaQuery(
-        data: media.copyWith(gestureSettings: DeviceGestureSettings(touchSlop: slop)),
-        child: Dismissible(
-          key: const ValueKey('swipe'),
-          direction: widget.direction,
-          // Die Zeile holt den Finger ein, sobald das Wischen erkannt ist.
-          dragStartBehavior: DragStartBehavior.down,
-          dismissThresholds: {
-            DismissDirection.startToEnd: widget.threshold,
-            DismissDirection.endToStart: widget.threshold,
-          },
-          background: widget.background,
-          secondaryBackground: widget.secondaryBackground,
-          onUpdate: (d) => _progress = d.progress,
-          confirmDismiss: (d) async {
-            if (_released >= widget.threshold) await widget.onSwipe(d);
-            return false;
-          },
-          child: MediaQuery(data: media, child: widget.child),
+    if (widget.direction == DismissDirection.none) return widget.child;
+    final slop = (MediaQuery.maybeGestureSettingsOf(context)?.touchSlop ?? kTouchSlop) * Swipe.slopFactor;
+    return RawGestureDetector(
+      gestures: {
+        HorizontalDragGestureRecognizer: GestureRecognizerFactoryWithHandlers<HorizontalDragGestureRecognizer>(
+          () => HorizontalDragGestureRecognizer(debugOwner: this),
+          (r) => r
+            ..gestureSettings = DeviceGestureSettings(touchSlop: slop)
+            ..onStart = _start
+            ..onUpdate = _update
+            ..onEnd = _end
+            ..onCancel = _back,
         ),
-      ),
+      },
+      // Die Zeile bekommt dieselben Vorgaben wie ohne Wischen.
+      child: Stack(fit: StackFit.passthrough, children: [
+        AnimatedBuilder(
+            animation: _offset,
+            builder: (_, _) => switch (_offset.value) {
+                  > 0 => Positioned.fill(child: widget.background ?? const SizedBox()),
+                  < 0 => Positioned.fill(child: widget.secondaryBackground ?? widget.background ?? const SizedBox()),
+                  _ => const SizedBox.shrink(),
+                }),
+        SlideTransition(position: _slide, textDirection: Directionality.of(context), child: widget.child),
+      ]),
     );
   }
 }
