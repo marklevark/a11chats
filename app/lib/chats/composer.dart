@@ -123,10 +123,9 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _files(FileType type) async {
-    const limit = 95 * 1024 * 1024; // Grenze des Cloudflare-Tunnels, mit Reserve
     for (final f in await FilePicker.pickFiles(type: type)) {
       await _try(() async {
-        if ((await f.length() ?? 0) > limit) return _say(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
+        if ((await f.length() ?? 0) > uploadLimit) return _say(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
         await _room.sendFileEvent(MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name),
             inReplyTo: widget.reply);
         widget.onDone();

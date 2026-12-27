@@ -16,8 +16,10 @@ import '../update_page.dart';
 import 'avatar.dart';
 import 'chat_actions.dart';
 import 'chat_page.dart';
+import 'forward_page.dart';
 import 'new_chat_page.dart';
 import 'search_view.dart';
+import 'share_page.dart';
 import 'swipe.dart';
 import '../core/i18n.dart';
 
@@ -91,6 +93,7 @@ class _ChatsPageState extends State<ChatsPage> {
   Event? _focus;
   bool _wide = false, _filters = true;
   late final StreamSubscription<String> _opened;
+  late final StreamSubscription<void> _shared;
 
   Client get _client => widget.account.client;
 
@@ -100,6 +103,8 @@ class _ChatsPageState extends State<ChatsPage> {
     _sync = _client.onSync.stream.listen((_) => mounted ? setState(() {}) : null);
     widget.account.store.addListener(_changed);
     _opened = Device.instance.opened.listen(_openId);
+    _shared = Device.instance.shared.listen((_) => _receive());
+    _receive();
     Device.instance.initialRoom().then((id) => id == null ? null : _openId(id)).ignore();
   }
 
@@ -116,12 +121,35 @@ class _ChatsPageState extends State<ChatsPage> {
     _open(_person(room));
   }
 
+  /// Nimmt an, was eine andere App geteilt hat. Ohne gewählten Chat kommt zuerst die Auswahl.
+  Future<void> _receive() async {
+    final shared = await Device.instance.takeShared();
+    if (shared == null) return;
+    await _client.roomsLoading;
+    if (!mounted) return;
+    void say(String text) => ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    if (shared.text.isEmpty && shared.files.isEmpty) return say(tr('This can\'t be shared with A11Chats.'));
+    final nav = Navigator.of(context)..popUntil((r) => r.isFirst);
+    final types = {for (final f in shared.files) f.type};
+    final chosen = switch (shared.room) { final id? => _client.getRoomById(RoomId(id)), null => null };
+    final fits = chosen != null && chosen.canSendDefaultMessages && types.every(chosen.canSendType);
+    if (chosen != null && !fits) say(tr('That can\'t be sent to {0}. Please choose another chat.', [chosen.title]));
+    final rooms = fits
+        ? [chosen]
+        : await nav.push<List<Room>>(MaterialPageRoute(
+            builder: (_) => ForwardPage(client: _client, types: types, hint: tr('Share with …'), next: true)));
+    if (rooms == null || !mounted) return;
+    final sent = await nav.push<bool>(MaterialPageRoute(builder: (_) => SharePage(shared: shared, rooms: rooms)));
+    if (sent == true && rooms.length == 1 && mounted) _open(_person(rooms.single));
+  }
+
   List<Room> _person(Room r) => groupPeople([r], _client.rooms, widget.account.store.personOf).first;
 
   @override
   void dispose() {
     widget.account.store.removeListener(_changed);
     _opened.cancel();
+    _shared.cancel();
     _sync.cancel();
     _search.dispose();
     super.dispose();

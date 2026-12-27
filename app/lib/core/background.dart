@@ -10,6 +10,7 @@ import 'ai.dart';
 import 'device.dart';
 import 'format.dart';
 import 'networks.dart';
+import 'share.dart';
 import 'i18n.dart';
 
 /// Läuft, solange jemand angemeldet ist: Benachrichtigungen, Regeln und
@@ -19,11 +20,16 @@ class Background {
     _subs = [
       account.client.onNotification.stream.listen(_notify),
       account.client.onTimelineEvent.stream.listen(_incoming),
+      account.client.onTimelineEvent.stream.listen(_targets.count),
       account.client.onSync.stream.listen(_clear),
       account.client.onSync.stream.listen((_) => _previews()),
     ];
     _previews();
-    _clock = Timer.periodic(const Duration(seconds: 30), (_) => _wake());
+    _targets.refresh();
+    _clock = Timer.periodic(const Duration(seconds: 30), (_) {
+      _wake();
+      _targets.refresh();
+    });
     Device.instance
       ..onReply = (room, text) async {
         final r = account.client.getRoomById(RoomId(room));
@@ -36,6 +42,7 @@ class Background {
       };
   }
   final AccountService account;
+  late final _targets = ShareTargets(account.client, account.store, account.usage);
   late final List<StreamSubscription<Object?>> _subs;
   final _shown = <String>{};
   late final Timer _clock;
@@ -207,6 +214,7 @@ class Background {
 
   void dispose() {
     _clock.cancel();
+    _targets.dispose();
     for (final s in _subs) {
       s.cancel();
     }

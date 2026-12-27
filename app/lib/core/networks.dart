@@ -142,6 +142,16 @@ extension A11Room on Room {
     return files is! Map || files.containsKey(type);
   }
 
+  /// Kann eine Datei dieser Art einen Text von [length] Zeichen tragen?
+  bool canCaption(String type, int length) {
+    final files = features?['file'];
+    if (files is! Map) return true;
+    final f = files[type];
+    if (f is! Map) return false;
+    final level = f['caption'], most = f['max_caption_length'];
+    return level is num && level > 0 && (most is! num || most <= 0 || length <= most);
+  }
+
   Map<String, Object?>? get features => states['com.beeper.room_features']?.values.firstOrNull?.content;
 
   /// Tippt gerade jemand anderes?

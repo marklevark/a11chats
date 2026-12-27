@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Einzelne Chats oben im Teilen-Menü. Welche das sind, meldet Shortcuts.kt. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <share-target android:targetClass="org.a11chats.a11chats.ShareActivity">
+        <data android:mimeType="*/*"/>
+        <category android:name="org.a11chats.a11chats.CHAT"/>
+    </share-target>
+</shortcuts>

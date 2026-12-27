@@ -426,7 +426,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _forward(Event e) async {
     final d = _display(e);
     final rooms = await Navigator.of(context).push<List<Room>>(
-        MaterialPageRoute(builder: (_) => ForwardPage(client: widget.account.client, type: d.messageType)));
+        MaterialPageRoute(builder: (_) => ForwardPage(client: widget.account.client, types: {d.messageType})));
     if (rooms == null) return;
     await _try(() async {
       for (final r in rooms) {

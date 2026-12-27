@@ -2,11 +2,39 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:matrix/matrix.dart' show MatrixFile;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import 'i18n.dart';
 import 'web_notify_stub.dart' if (dart.library.js_interop) 'web_notify.dart' as web;
+
+/// Eine Datei, die eine andere App teilt. Gelesen wird sie erst beim Senden.
+class SharedFile {
+  const SharedFile(this.uri, this.name, this.mime);
+  final String uri, name;
+  final String? mime;
+
+  /// Art der Nachricht, die daraus wird, etwa m.image.
+  String get type => MatrixFile.msgTypeFromMime(mime ?? '');
+}
+
+/// Was eine andere App über das Teilen-Menü geschickt hat.
+class Shared {
+  const Shared({this.room, this.text = '', this.files = const []});
+  Shared.fromMap(Map<Object?, Object?> m)
+      : room = m['room'] as String?,
+        text = m['text'] as String? ?? '',
+        files = [
+          for (final f in (m['files'] as List).cast<Map<Object?, Object?>>())
+            SharedFile(f['uri'] as String, f['name'] as String, f['mime'] as String?),
+        ];
+
+  /// Chat, der im Teilen-Menü direkt gewählt wurde.
+  final String? room;
+  final String text;
+  final List<SharedFile> files;
+}
 
 /// Verbindung zu allem, was nur das Gerät kann. Im Browser fehlen Telefonbuch
 /// und Hintergrunddienst, dort sind die Aufrufe wirkungslos.
@@ -18,6 +46,8 @@ class Device {
       switch (c.method) {
         case 'open':
           _opened.add(a['room'] as String);
+        case 'shared':
+          _shared.add(null);
         case 'reply':
           await onReply?.call(a['room'] as String, a['text'] as String);
         case 'read':
@@ -37,6 +67,11 @@ class Device {
   /// Chats, die über eine Benachrichtigung oder das Telefonbuch geöffnet werden.
   Stream<String> get opened => _opened.stream;
   void openChat(String room) => _opened.add(room);
+
+  final _shared = StreamController<void>.broadcast();
+
+  /// Eine andere App hat etwas geteilt, abzuholen mit [takeShared].
+  Stream<void> get shared => _shared.stream;
   Future<void> Function(String room, String text)? onReply;
   Future<void> Function(String room)? onRead;
 
@@ -75,6 +110,23 @@ class Device {
   /// Öffnet das Teilen-Menü von Android.
   Future<bool> share(String name, String mime, Uint8List bytes) async =>
       await _call<bool>('share', {'name': name, 'mime': mime, 'bytes': bytes}) ?? false;
+
+  /// Holt ab, was zuletzt geteilt wurde, höchstens einmal.
+  Future<Shared?> takeShared() async => switch (await _call<Map<Object?, Object?>>('takeShared')) {
+        final m? => Shared.fromMap(m),
+        null => null,
+      };
+
+  /// Kopiert eine geteilte Datei und liefert den Pfad, oder null, wenn sie größer als [limit] ist.
+  Future<String?> copyShared(SharedFile f, int limit) => _call('copyShared', {'uri': f.uri, 'limit': limit});
+  Future<Uint8List?> sharedThumbnail(SharedFile f) => _call('sharedThumbnail', {'uri': f.uri});
+
+  /// Chats, die Android oben im Teilen-Menü anbietet, der wichtigste zuerst.
+  Future<bool> setShareTargets(List<Map<String, Object?>> chats) async =>
+      await _call<bool>('shareTargets', {'chats': chats}) ?? false;
+
+  /// Meldet Android, dass in diesen Chat geschrieben wurde.
+  Future<void> chatUsed(String room) => _call('chatUsed', {'room': room});
 
   /// Installierte Version und passende Prozessortypen, der beste zuerst.
   Future<(String, List<String>)?> appInfo() async {

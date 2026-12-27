@@ -16,6 +16,7 @@ import 'background.dart';
 import 'contacts.dart';
 import 'device.dart';
 import 'imports.dart';
+import 'share.dart';
 import 'store.dart';
 import 'i18n.dart';
 
@@ -48,7 +49,9 @@ class DerivedKeys {
 
 /// Anmeldung, Sitzung und Verschlüsselung.
 class AccountService extends ChangeNotifier {
-  AccountService(this.client, this._prefs) : store = Store(client, _prefs);
+  AccountService(this.client, this._prefs)
+      : store = Store(client, _prefs),
+        usage = Usage(_prefs);
   final Client client;
   final SharedPreferences _prefs;
 
@@ -57,6 +60,7 @@ class AccountService extends ChangeNotifier {
   static const _pendingKey = 'pendingSetup';
   bool _signingIn = false;
   final Store store;
+  final Usage usage;
   Background? _background;
   Contacts? _contacts;
   Api? _api;
@@ -219,6 +223,7 @@ class AccountService extends ChangeNotifier {
     _imports?.dispose();
     _imports = null;
     await Device.instance.stopBackground();
+    await usage.clear();
     await store.setKey(null);
     await _prefs.remove(_pendingKey);
     try {

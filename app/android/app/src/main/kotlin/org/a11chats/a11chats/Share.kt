@@ -2,6 +2,7 @@ package org.a11chats.a11chats
 
 import android.app.Activity
 import android.content.ClipData
+import android.content.ComponentName
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Intent
@@ -35,7 +36,9 @@ class ShareProvider : ContentProvider() {
             val send = Intent(Intent.ACTION_SEND).setType(mime).putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             send.clipData = ClipData.newRawUri(null, uri)
-            a.startActivity(Intent.createChooser(send, null))
+            // Innerhalb der App gibt es dafür „Weiterleiten“.
+            a.startActivity(Intent.createChooser(send, null)
+                .putExtra(Intent.EXTRA_EXCLUDE_COMPONENTS, arrayOf(ComponentName(a, ShareActivity::class.java))))
         }
     }
 

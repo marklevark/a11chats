@@ -14,6 +14,7 @@ Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google M
 - Geplante Nachrichten, Chats derselben Person zusammenfassen
 - Benachrichtigungen ohne Google oder andere Push-Dienste
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
+- Text, Links, Fotos und Dateien aus anderen Apps teilen. Die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
 - Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
 - Farben, Sprechblasen und Hintergründe anpassbar
 - Oberfläche auf Englisch und Deutsch, weitere Sprachen sind je eine Datei in `app/lib/l10n`

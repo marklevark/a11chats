@@ -13,13 +13,17 @@ Map<String, Object?> forwardContent(Event e) => {
         k: ?e.content[k],
     };
 
-/// Auswahl der Chats, an die ein Bild weitergeleitet wird.
+/// Auswahl der Chats, an die etwas weitergeleitet oder geteilt wird.
 class ForwardPage extends StatefulWidget {
-  const ForwardPage({super.key, required this.client, required this.type});
+  const ForwardPage({super.key, required this.client, required this.types, this.hint, this.next = false});
   final Client client;
 
-  /// Art der Nachricht, etwa m.image. Chats ohne diese Möglichkeit fehlen.
-  final String type;
+  /// Arten der Nachrichten, etwa m.image. Chats ohne diese Möglichkeit fehlen.
+  final Set<String> types;
+  final String? hint;
+
+  /// Vor dem Senden folgt noch ein Schritt.
+  final bool next;
   @override
   State<ForwardPage> createState() => _ForwardPageState();
 }
@@ -32,14 +36,14 @@ class _ForwardPageState extends State<ForwardPage> {
   Widget build(BuildContext context) {
     final rooms = [
       for (final r in filterRooms(widget.client.rooms, query: _query))
-        if (r.canSendDefaultMessages && r.canSendType(widget.type)) r,
+        if (r.canSendDefaultMessages && widget.types.every(r.canSendType)) r,
     ];
     return Scaffold(
       appBar: AppBar(
           titleSpacing: 0,
           title: TextField(
               onChanged: (v) => setState(() => _query = v),
-              decoration: InputDecoration(border: InputBorder.none, hintText: tr('Forward to …')))),
+              decoration: InputDecoration(border: InputBorder.none, hintText: widget.hint ?? tr('Forward to …')))),
       body: rooms.isEmpty
           ? Center(child: Text(tr('No matching chats.')))
           : ListView.builder(
@@ -58,8 +62,8 @@ class _ForwardPageState extends State<ForwardPage> {
           ? null
           : FloatingActionButton.extended(
               onPressed: () => Navigator.pop(context, _chosen.toList()),
-              icon: const Icon(Icons.send_rounded),
-              label: Text(tr('Send to {0}', [_chosen.length]))),
+              icon: Icon(widget.next ? Icons.arrow_forward : Icons.send_rounded),
+              label: Text(widget.next ? tr('Next') : tr('Send to {0}', [_chosen.length]))),
     );
   }
 }

@@ -39,6 +39,7 @@ object Bridge {
 
     fun engine(context: Context): FlutterEngine = engine ?: run {
         app = context.applicationContext
+        Incoming.clean(app)
         FlutterEngine(app).also {
             channel = MethodChannel(it.dartExecutor.binaryMessenger, "a11chats/device")
             channel.setMethodCallHandler(::handle)
@@ -63,6 +64,11 @@ object Bridge {
         intent?.removeExtra("room")
         intent?.data = null
         if (ready) send("open", mapOf("room" to room)) else startRoom = room
+    }
+
+    /** Eine andere App hat etwas geteilt. Läuft die App noch nicht, fragt sie beim Start selbst nach. */
+    fun shared() {
+        if (engine != null) send("shared", emptyMap())
     }
 
     private fun handle(call: MethodCall, result: MethodChannel.Result) {
@@ -98,10 +104,21 @@ object Bridge {
                 }
                 result.success(activity != null)
             }
+            "takeShared" -> work(result) { Incoming.take(app) }
+            "copyShared" -> work(result) {
+                Incoming.copy(app, Uri.parse(call.argument<String>("uri")!!), call.argument<Number>("limit")!!.toLong())
+            }
+            "sharedThumbnail" -> work(result) { Incoming.thumbnail(app, Uri.parse(call.argument<String>("uri")!!)) }
+            "shareTargets" -> work(result) { Shortcuts.setTargets(app, call.argument<List<Map<String, Any?>>>("chats")!!) }
+            "chatUsed" -> work(result) { Shortcuts.used(app, call.argument<String>("room")!!) }
             "appInfo" -> result.success(Updater.info(app))
             "installUpdate" -> work(result) { Updater.install(app, call.argument<String>("path")!!, call.argument<String>("sha256")) }
             "startBackground" -> { SyncService.start(app); result.success(null) }
-            "stopBackground" -> { SyncService.stop(app); Notifications.clear(app); result.success(null) }
+            "stopBackground" -> {
+                SyncService.stop(app)
+                Notifications.clear(app)
+                work(result) { Shortcuts.clear(app) }
+            }
             "batteryExempt" -> result.success(batteryExempt())
             "askBatteryExempt" -> {
                 @SuppressLint("BatteryLife") // Ohne Push-Dienst braucht die Verbindung diese Ausnahme.
