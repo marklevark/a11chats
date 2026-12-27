@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'api.dart';
 import 'chats/bookmarks_page.dart';
 import 'chats/chat_page.dart';
+import 'chats/dialogs.dart';
 import 'chats/info_page.dart' show problemUrl;
 import 'core/account.dart';
 import 'core/contacts.dart';
@@ -17,6 +18,7 @@ import 'core/updates.dart';
 import 'permissions_page.dart';
 import 'planned_page.dart';
 import 'server_update_page.dart';
+import 'snippets_page.dart';
 import 'theme.dart';
 import 'update_page.dart';
 
@@ -88,8 +90,23 @@ class SettingsPage extends StatelessWidget {
                 onOpen: (e) => go(ChatPage(rooms: [e.room], account: account, theme: theme, focus: e))))),
             row(Icons.schedule_send_outlined, tr('Scheduled messages'), tr('Edit, move or delete'),
                 () => go(PlannedPage(account: account))),
+            row(Icons.short_text, tr('Text snippets'), tr('Texts you write often'), () => go(SnippetsPage(account: account))),
             row(Icons.bolt_outlined, tr('Automatic rules'), tr('Label, archive or mute by themselves'), () => go(_Rules(account))),
+            if (kIsWeb)
+              row(Icons.keyboard_outlined, tr('Keyboard shortcuts'), tr('Switch chats, search, archive'), () => showShortcuts(context)),
             const Divider(height: 24),
+            ListenableBuilder(
+                listenable: account.backup,
+                builder: (context, _) {
+                  final b = account.backup;
+                  // Ein älterer Server meldet noch nichts.
+                  if (b.offered != true) return const SizedBox.shrink();
+                  return ListTile(
+                      leading: Icon(Icons.save_outlined, color: b.problem ? t.colorScheme.error : null),
+                      title: Text(tr('Backup')),
+                      subtitle: Text(b.summary, style: b.problem ? TextStyle(color: t.colorScheme.error) : null),
+                      onTap: () => showText(context, tr('Backup'), '${b.summary}\n\n${b.advice}'));
+                }),
             if (Device.android)
               ListenableBuilder(
                   listenable: Updates.instance,
@@ -292,7 +309,7 @@ class _KeysState extends State<_Keys> with _Work {
                   leading: const Icon(Icons.auto_awesome_outlined),
                   title: Text(tr('Groq key')),
                   subtitle: Text(store.groqKey.isEmpty
-                      ? tr('For voice messages as text, summaries and suggested replies')
+                      ? tr('For voice messages as text, summaries, translations and suggested replies')
                       : tr('Saved')),
                   onTap: () => _secret(
                       tr('Groq key'),

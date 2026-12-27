@@ -109,6 +109,13 @@ if [ -e "$DATA_DIR/update.on" ]; then
     config: { owner: '@$OWNER:$SERVER_NAME', version: '${version:-0.0.0}', source: '${UPDATE_URL:-https://api.github.com/repos/tp-97/a11chats/releases/latest}' }"
 fi
 
+# Eingerichtetes Backup, das noch nichts gemeldet hat: Ab jetzt wartet die App auf die nächste Sicherung
+backup=false
+if [ -s "$DATA_DIR/secrets/backup_password" ]; then
+  backup=true
+  [ -e "$DATA_DIR/synapse/backup.json" ] || printf '{"last":0,"tried":%s,"ok":true}\n' "$(date +%s)" > "$DATA_DIR/synapse/backup.json"
+fi
+
 { cat <<Y
 server_name: $SERVER_NAME
 public_baseurl: https://$SERVER_NAME/
@@ -161,6 +168,9 @@ modules:
   # Fortschritt beim Laden alter Nachrichten für die App
   - module: a11_import_status.ImportStatus
     config: { networks: [$(IFS=,; echo "${BRIDGES[*]}")], limit: $whatsapp_history }
+  # Stand der Sicherung für die App
+  - module: a11_backup.Backup
+    config: { owner: '@$OWNER:$SERVER_NAME', ready: $backup }
 $update
 $push
 app_service_config_files:

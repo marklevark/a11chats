@@ -23,6 +23,49 @@ Future<void> toggleRead(Room r) async {
 
 Future<void> toggleMute(Room r) => r.setPushRuleState(r.muted ? PushRuleState.notify : PushRuleState.dontNotify);
 
+/// Was ein Chat meldet.
+enum Notify { all, mentions, none }
+
+Notify notifyOf(AccountService account, Room r) => r.muted
+    ? Notify.none
+    : r.isGroup && account.store.mentionsOnly.contains(r.id)
+        ? Notify.mentions
+        : Notify.all;
+
+/// Ob jemand erwähnt wird, kann der Server nicht lesen. Er weckt die App also weiter, und sie entscheidet.
+Future<void> setNotify(AccountService account, Room r, Notify n) async {
+  final only = n == Notify.mentions, none = n == Notify.none;
+  if (account.store.mentionsOnly.contains(r.id) != only) await account.store.setMentionsOnly(r.id, only);
+  if (r.muted != none) await r.setPushRuleState(none ? PushRuleState.dontNotify : PushRuleState.notify);
+}
+
+(IconData, String) describeNotify(Notify n) => switch (n) {
+      Notify.all => (Icons.notifications_outlined, tr('All messages')),
+      Notify.mentions => (Icons.alternate_email, tr('Only when I\'m mentioned')),
+      Notify.none => (Icons.notifications_off_outlined, tr('Nothing')),
+    };
+
+/// In Gruppen gibt es auch die Wahl, nur Erwähnungen zu melden.
+Future<void> chooseNotify(BuildContext context, AccountService account, Room r) async {
+  if (!r.isGroup) return toggleMute(r);
+  final now = notifyOf(account, r);
+  final pick = await showModalBottomSheet<Notify>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      builder: (c) => SafeArea(
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+            for (final n in Notify.values)
+              ListTile(
+                  leading: Icon(describeNotify(n).$1),
+                  title: Text(describeNotify(n).$2),
+                  subtitle: n == Notify.mentions ? Text(tr('Also replies to you and messages to everyone')) : null,
+                  trailing: n == now ? const Icon(Icons.check) : null,
+                  onTap: () => Navigator.pop(c, n)),
+          ])));
+  if (pick != null && pick != now) await setNotify(account, r, pick);
+}
+
 /// Ist [user] jemand aus dem Netzwerk der Gruppe, also weder man selbst noch die Bridge?
 bool canWritePrivately(Room group, String user) {
   final net = group.network?.id;

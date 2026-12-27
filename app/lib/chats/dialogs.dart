@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 import '../core/i18n.dart';
+import '../core/shortcuts.dart';
 
 /// Fragt Tag und Uhrzeit ab. Termine in der Vergangenheit werden abgelehnt.
 Future<DateTime?> pickMoment(BuildContext context, [String? title]) async {
@@ -91,5 +92,22 @@ Future<void> showText(BuildContext context, String title, String text) => showDi
           title: Text(title),
           scrollable: true,
           content: SelectableText(text),
+          actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('Close')))],
+        ));
+
+/// Übersicht der Tastenkürzel.
+Future<void> showShortcuts(BuildContext context) => showDialog<void>(
+    context: context,
+    builder: (c) => AlertDialog(
+          title: Text(tr('Keyboard shortcuts')),
+          scrollable: true,
+          content: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 12, children: [
+            for (final (keys, what) in shortcutHelp)
+              MergeSemantics(
+                  child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(keys, style: Theme.of(c).textTheme.labelLarge),
+                Text(what),
+              ])),
+          ]),
           actions: [TextButton(onPressed: () => Navigator.pop(c), child: Text(tr('Close')))],
         ));

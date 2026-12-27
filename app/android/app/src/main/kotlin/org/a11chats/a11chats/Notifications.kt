@@ -17,6 +17,10 @@ import io.flutter.plugin.common.MethodCall
 object Notifications {
     const val CONNECTION_ID = 1
     private const val UNKNOWN_ID = 3
+    private const val NETWORK_ID = 4
+
+    /** Steht anstelle eines Chats im Intent und öffnet die Seite „Netzwerke“. */
+    private const val NETWORKS = "a11:networks"
     private const val MESSAGES = "nachrichten"
     private const val CONNECTION = "verbindung"
 
@@ -74,6 +78,14 @@ object Notifications {
 
     fun cancelUnknown(c: Context) = manager(c).cancel(UNKNOWN_ID)
 
+    /** Ein Netzwerk ist nicht mehr verbunden. Je Netzwerk gibt es höchstens eine Meldung. */
+    fun network(c: Context, id: String, title: String, text: String) = manager(c).notify(id, NETWORK_ID,
+        Notification.Builder(c, MESSAGES).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text)
+            .setStyle(Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_ERROR)
+            .setContentIntent(openIntent(c, NETWORKS)).setAutoCancel(true).build())
+
+    fun cancelNetwork(c: Context, id: String) = manager(c).cancel(id, NETWORK_ID)
+
     private fun post(c: Context, room: String, title: String, group: Boolean, lines: List<Line>) {
         val icon = Icon.createWithResource(c, R.drawable.ic_notification)
         val style = Notification.MessagingStyle(Person.Builder().setName(c.getString(R.string.you)).build()).setGroupConversation(group)
@@ -99,6 +111,7 @@ object Notifications {
 
     fun clear(c: Context) {
         for (room in open.keys + rooms(c)) cancel(c, room)
+        for (n in manager(c).activeNotifications.filter { it.id == NETWORK_ID }) n.tag?.let { cancelNetwork(c, it) }
         cancelUnknown(c)
     }
 }

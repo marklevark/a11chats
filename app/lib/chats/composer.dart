@@ -12,10 +12,14 @@ import '../api.dart';
 import '../core/account.dart';
 import '../core/files.dart';
 import '../core/format.dart';
+import '../core/fuzzy.dart';
+import '../core/mentions.dart';
 import '../core/networks.dart';
 import '../core/outbox.dart';
 import '../core/schedule.dart';
 import '../core/sticker.dart';
+import '../snippets_page.dart';
+import 'avatar.dart';
 import 'dialogs.dart';
 import 'stickers.dart';
 import 'voice.dart';
@@ -62,6 +66,93 @@ class _ComposerState extends State<Composer> {
 
   Room get _room => widget.room;
 
+  /// Aus der Liste gewählte Personen. Damit ist bei gleichen Namen klar, wer gemeint ist.
+  final _named = <String, String>{};
+
+  /// Chats, deren Mitglieder schon geladen sind oder gerade geladen werden.
+  final _asked = <String>{};
+
+  /// Zeile, die gerade markiert ist, und Stelle, an der niemand Vorschläge will.
+  int _choice = 0;
+  int? _dismissed;
+
+  /// Eine Datei für später wird gerade hochgeladen.
+  bool _uploading = false;
+
+  /// Vorschläge zum Getippten: Mitglieder hinter einem @, Textbausteine hinter einem / am Anfang.
+  ({int start, List<({String label, User? user, String insert})> items})? get _suggestions {
+    final text = widget.input.text, at = widget.input.selection;
+    if (!at.isCollapsed || at.baseOffset < 1) return null;
+    if (text.startsWith('/') && _dismissed != 0 && widget.edit == null) {
+      final query = Fuzzy(text.substring(1, at.baseOffset));
+      final fits = [
+        for (final s in widget.account.store.snippets)
+          if (query.matches(s)) (label: s.replaceAll('\n', ' '), user: null, insert: s),
+      ];
+      return fits.isEmpty ? null : (start: 0, items: fits.take(6).toList());
+    }
+    if (!canMention(_room)) return null;
+    final found = mentionAt(text, at.baseOffset);
+    if (found == null || found.start == _dismissed) return null;
+    if (_asked.add(_room.id)) {
+      loadMentionable(_room).then((_) => mounted ? setState(() {}) : null).ignore();
+    }
+    final people = mentionable(_room);
+    // Der Name steht schon ganz da.
+    if (findMentions(text, people, _named).any((m) => m.start == found.start && m.end < at.baseOffset)) return null;
+    final fits = [
+      for (final u in suggestMentions(people, found.query))
+        (label: u.calcDisplayname().trim(), user: u, insert: '@${u.calcDisplayname().trim()} ')
+    ];
+    return fits.isEmpty ? null : (start: found.start, items: fits);
+  }
+
+  void _pick(int start, ({String label, User? user, String insert}) item) {
+    final text = widget.input.text, end = widget.input.selection.baseOffset;
+    if (item.user case final u?) _named[item.label] = u.id.toString();
+    _dismissed = start;
+    _choice = 0;
+    final after = text.substring(end);
+    widget.input.value = TextEditingValue(
+        text: '${text.substring(0, start)}${item.insert}${after.startsWith(' ') ? after.substring(1) : after}',
+        selection: TextSelection.collapsed(offset: start + item.insert.length));
+    widget.focus.requestFocus();
+  }
+
+  /// Pfeile, Tab, Enter und Escape gehören der Vorschlagsliste, solange sie offen ist.
+  KeyEventResult _onKey(FocusNode _, KeyEvent e) {
+    if (e is KeyUpEvent) return KeyEventResult.ignored;
+    final open = _suggestions, key = e.logicalKey;
+    if (open == null) {
+      if (key != LogicalKeyboardKey.escape || widget.edit == null && widget.reply == null) return KeyEventResult.ignored;
+      _cancel();
+      return KeyEventResult.handled;
+    }
+    final keyboard = HardwareKeyboard.instance;
+    if (keyboard.isShiftPressed || keyboard.isAltPressed || keyboard.isControlPressed || keyboard.isMetaPressed) {
+      return KeyEventResult.ignored;
+    }
+    final now = _choice.clamp(0, open.items.length - 1);
+    switch (key) {
+      case LogicalKeyboardKey.arrowDown:
+        setState(() => _choice = (now + 1) % open.items.length);
+      case LogicalKeyboardKey.arrowUp:
+        setState(() => _choice = (now - 1) % open.items.length);
+      case LogicalKeyboardKey.enter || LogicalKeyboardKey.tab:
+        _pick(open.start, open.items[now]);
+      case LogicalKeyboardKey.escape:
+        setState(() => _dismissed = open.start);
+      default:
+        return KeyEventResult.ignored;
+    }
+    return KeyEventResult.handled;
+  }
+
+  void _cancel() {
+    if (widget.edit != null) widget.input.clear();
+    widget.onDone();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -92,6 +183,10 @@ class _ComposerState extends State<Composer> {
       _typing = typing;
       _room.setTyping(typing, timeout: 20000).ignore();
     }
+    // Ist das Zeichen weg, gilt auch das Schließen der Vorschläge nicht mehr.
+    final text = widget.input.text;
+    if (_dismissed case final d? when d >= text.length || !'@/'.contains(text[d])) _dismissed = null;
+    if (text.isEmpty) _choice = 0;
     setState(() {});
   }
 
@@ -114,23 +209,129 @@ class _ComposerState extends State<Composer> {
     final text = widget.input.text.trim();
     if (text.isEmpty) return;
     final reply = widget.reply, edit = widget.edit;
+    final room = _room, content = textContent(room, text, picked: _named, inReplyTo: reply);
     widget.input.clear();
     widget.onDone();
-    await _try(() => _room.sendTextEvent(text,
-        inReplyTo: reply, editEventId: edit == null ? null : EventId(edit.eventId), parseCommands: false));
+    _named.clear();
+    await _try(() => room.sendEvent(content, inReplyTo: reply, editEventId: edit == null ? null : EventId(edit.eventId)));
   }
 
   Future<void> _plan() async {
     final text = widget.input.text.trim();
     if (text.isEmpty) return _say(tr('Write the message first, then pick a time.'));
-    final room = _room;
+    final room = _room, reply = widget.reply;
     final at = await pickMoment(context);
     if (at == null) return;
     await _try(() async {
-      await room.client.plan(room, text, at);
-      widget.input.clear();
-      _say(tr('Scheduled for {0} at {1}.', [futureDay(at), clock(at)]));
+      await room.client.plan(room, textContent(room, text, picked: _named, inReplyTo: reply), at, inReplyTo: reply);
+      _planned(at);
     }, tr('The scheduled time couldn\'t be saved.'));
+  }
+
+  void _planned(DateTime at) {
+    widget.account.planned.refresh().ignore();
+    _say(tr('Scheduled for {0} at {1}.', [futureDay(at), clock(at)]));
+    if (!mounted) return;
+    widget.input.clear();
+    _named.clear();
+    widget.onDone();
+  }
+
+  /// Was später gesendet werden soll. Fotos und Dateien nehmen den Text im Feld als Beschriftung mit.
+  Future<void> _later() => showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (c) {
+        Widget item(IconData icon, String label, Future<void> Function() action) => ListTile(
+            leading: Icon(icon),
+            title: Text(label),
+            onTap: () {
+              Navigator.pop(c);
+              action();
+            });
+        return SafeArea(
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+          if (widget.input.text.trim().isNotEmpty) item(Icons.notes, tr('This text'), _plan),
+          item(Icons.photo_library_outlined, tr('Photos and videos'), () => _planFiles(FileType.media)),
+          item(Icons.description_outlined, tr('Files'), () => _planFiles(FileType.any)),
+          if (widget.input.text.trim().isEmpty)
+            Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                child: Text(tr('To schedule a text, write it first and then long press the send button.'))),
+        ]));
+      });
+
+  Future<void> _planFiles(FileType type) async {
+    final room = _room, reply = widget.reply, text = widget.input.text.trim();
+    final picked = await FilePicker.pickFiles(type: type);
+    if (picked.isEmpty || !mounted) return;
+    final at = await pickMoment(context);
+    if (at == null || !mounted) return;
+    setState(() => _uploading = true);
+    await _try(() async {
+      // Sekunden Abstand, damit die Reihenfolge beim Empfänger stimmt.
+      var next = at, left = text, answer = reply;
+      Future<void> planText() async {
+        await room.client.plan(room, textContent(room, left, picked: _named, inReplyTo: answer), next, inReplyTo: answer);
+        left = '';
+      }
+
+      var done = 0;
+      try {
+        for (final f in picked) {
+          if ((await f.length() ?? 0) > uploadLimit) {
+            throw ApiException(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
+          }
+          final file = MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name);
+          // Nimmt das Netzwerk keine Beschriftung, geht der Text als eigene Nachricht voraus.
+          if (left.isNotEmpty && !room.canCaption(file.msgType, left.length)) {
+            await planText();
+            answer = null;
+            next = next.add(const Duration(seconds: 1));
+          }
+          await room.client.planFile(room, file, next, caption: left, inReplyTo: answer);
+          left = '';
+          answer = null;
+          next = next.add(const Duration(seconds: 1));
+          done++;
+        }
+      } catch (_) {
+        // Was schon geplant ist, muss zu sehen sein.
+        widget.account.planned.refresh().ignore();
+        if (done > 0) _say(tr('Only {0} of {1} files were scheduled.', [done, picked.length]));
+        rethrow;
+      }
+      _planned(at);
+    }, tr('The scheduled time couldn\'t be saved.'));
+    if (mounted) setState(() => _uploading = false);
+  }
+
+  Future<void> _snippets() async {
+    final all = widget.account.store.snippets;
+    if (all.isEmpty) {
+      await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SnippetsPage(account: widget.account)));
+      return;
+    }
+    final pick = await showModalBottomSheet<String>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (c) => SafeArea(
+                child: SingleChildScrollView(
+                    child: Column(mainAxisSize: MainAxisSize.min, children: [
+              for (final s in all)
+                ListTile(title: Text(s, maxLines: 2, overflow: TextOverflow.ellipsis), onTap: () => Navigator.pop(c, s)),
+              ListTile(
+                  leading: const Icon(Icons.edit_outlined),
+                  title: Text(tr('Edit snippets')),
+                  onTap: () => Navigator.of(c).pushReplacement(
+                      MaterialPageRoute<void>(builder: (_) => SnippetsPage(account: widget.account)))),
+            ]))));
+    if (pick == null || !mounted) return;
+    final before = widget.input.text;
+    final gap = before.isEmpty || before.endsWith(' ') || before.endsWith('\n') ? '' : ' ';
+    widget.input.text = '$before$gap$pick';
+    widget.focus.requestFocus();
   }
 
   /// Alles steht sofort im Chat und geht im Hintergrund raus, auch wenn man ihn verlässt.
@@ -246,7 +447,8 @@ class _ComposerState extends State<Composer> {
                   item(Icons.photo_library_outlined, tr('Gallery'), const Color(0xFF7A4FA3), () => _files(FileType.media)),
                   item(Icons.description_outlined, tr('File'), const Color(0xFF2F5BA8), () => _files(FileType.any)),
                   if (_room.can('poll')) item(Icons.poll_outlined, tr('Poll'), const Color(0xFF96690A), _poll),
-                  item(Icons.schedule_send_outlined, tr('Later'), s.primary, _plan),
+                  if (widget.edit == null) item(Icons.schedule_send_outlined, tr('Later'), s.primary, _later),
+                  item(Icons.short_text, tr('Snippets'), const Color(0xFF00796B), _snippets),
                 ])));
       });
 
@@ -318,6 +520,10 @@ class _ComposerState extends State<Composer> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(children: [
+          if (_uploading)
+            const Padding(
+                padding: EdgeInsets.fromLTRB(12, 0, 12, 6), child: LinearProgressIndicator(minHeight: 3)),
+          if (_suggestions case final open?) _suggestionList(open.start, open.items, s),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
                 child: Material(
@@ -341,10 +547,7 @@ class _ComposerState extends State<Composer> {
                               IconButton(
                                   tooltip: tr('Cancel'),
                                   icon: const Icon(Icons.close),
-                                  onPressed: () {
-                                    if (widget.edit != null) widget.input.clear();
-                                    widget.onDone();
-                                  }),
+                                  onPressed: _cancel),
                             ]))),
                       if (recording)
                         SizedBox(
@@ -372,7 +575,11 @@ class _ComposerState extends State<Composer> {
                           Expanded(
                               child: CallbackShortcuts(
                                   bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
-                                  child: TextField(
+                                  child: Focus(
+                                      canRequestFocus: false,
+                                      skipTraversal: true,
+                                      onKeyEvent: _onKey,
+                                      child: TextField(
                                       controller: widget.input,
                                       focusNode: widget.focus,
                                       contentInsertionConfiguration: ContentInsertionConfiguration(
@@ -392,7 +599,7 @@ class _ComposerState extends State<Composer> {
                                               ? tr('Message via {0}', [_room.network!.name])
                                               : tr('Message'),
                                           border: InputBorder.none,
-                                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14))))),
+                                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14)))))),
                           _side(IconButton(
                               tooltip: tr('Attach a file'),
                               color: s.onSurfaceVariant,
@@ -420,6 +627,29 @@ class _ComposerState extends State<Composer> {
       ),
     );
   }
+
+  Widget _suggestionList(int start, List<({String label, User? user, String insert})> items, ColorScheme s) => Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Material(
+          color: s.surface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 240),
+              child: ListView(shrinkWrap: true, padding: EdgeInsets.zero, children: [
+                for (final (i, item) in items.indexed)
+                  ListTile(
+                      dense: true,
+                      selected: i == _choice.clamp(0, items.length - 1),
+                      selectedTileColor: s.surfaceContainerHigh,
+                      selectedColor: s.onSurface,
+                      leading: switch (item.user) {
+                        final u? => A11Avatar(client: _room.client, name: item.label, uri: u.avatarUrl, size: 32),
+                        null => const Icon(Icons.short_text),
+                      },
+                      title: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
+                      onTap: () => _pick(start, item)),
+              ]))));
 
   Widget _side(Widget w) => Padding(padding: const EdgeInsets.all(2), child: w);
 }

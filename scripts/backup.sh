@@ -18,6 +18,20 @@ restic() {
     -v "$(realpath "$DATA_DIR"):/data" -v "$(realpath "$BACKUP_DIR"):/backup" "$image" "$@"
 }
 
+# Stand für die App, sie zeigt ihn über config/synapse/a11_backup.py an. Umbenennen statt Schreiben,
+# damit nie ein halber Stand zu lesen ist und eine untergeschobene Verknüpfung nicht verfolgt wird.
+state=$DATA_DIR/synapse/backup.json
+say() {
+  [ -d "$DATA_DIR/synapse" ] || return 0
+  local new last now; now=$(date +%s)
+  if [ "$1" = ok ]; then last=$now
+  else last=$(sed -n 's/.*"last":\([0-9]*\).*/\1/p' "$state" 2>/dev/null || true); fi
+  new=$(mktemp "$state.XXXXXX")
+  printf '{"last":%s,"tried":%s,"ok":%s}\n' "${last:-0}" "$now" "$([ "$1" = ok ] && echo true || echo false)" > "$new"
+  chmod 644 "$new" # mktemp gibt sonst nur dem eigenen Nutzer Zugriff
+  mv -fT "$new" "$state"
+}
+
 ready() { [ -s "$pw" ] || die "Das Backup ist noch nicht eingerichtet: scripts/backup.sh install"; }
 
 ask_code() {
@@ -36,6 +50,7 @@ ask_code() {
 run() {
   ready
   exec 9> "$DATA_DIR/.backup.lock"; flock -n 9 || die "Es läuft schon ein Backup"
+  trap 'say failed' EXIT
   mkdir -p "$DATA_DIR/dump"
   docker compose exec -T postgres pg_dumpall -U a11 --clean --if-exists > "$DATA_DIR/dump/all.sql.new"
   tail -n 5 "$DATA_DIR/dump/all.sql.new" | grep -q "dump complete" || die "Die Datenbank wurde nicht vollständig gesichert"
@@ -44,6 +59,8 @@ run() {
   restic backup --quiet --tag a11chats /data/dump "${parts[@]/#//data/}"
   restic forget --quiet --tag a11chats --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
   restic check --quiet
+  trap - EXIT
+  say ok || true
   echo "$(date '+%F %R') Backup fertig"
 }
 

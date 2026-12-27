@@ -14,8 +14,13 @@ import 'package:vodozemac/vodozemac.dart' as vod show isInitialized;
 
 import '../api.dart';
 import 'background.dart';
+import 'backup.dart';
 import 'contacts.dart';
 import 'device.dart';
+import 'drafts.dart';
+import 'health.dart';
+import 'history.dart';
+import 'schedule.dart';
 import 'imports.dart';
 import 'outbox.dart';
 import 'push.dart';
@@ -55,7 +60,8 @@ class DerivedKeys {
 class AccountService extends ChangeNotifier {
   AccountService(this.client, this._prefs)
       : store = Store(client, _prefs),
-        usage = Usage(_prefs);
+        usage = Usage(_prefs),
+        drafts = Drafts(_prefs);
   final Client client;
   final SharedPreferences _prefs;
 
@@ -65,6 +71,11 @@ class AccountService extends ChangeNotifier {
   bool _signingIn = false;
   final Store store;
   final Usage usage;
+  final Drafts drafts;
+
+  /// Alte Nachrichten zum Durchsuchen, verschlüsselt auf dem Gerät.
+  late final history = History(client, () => store.derive('search'));
+  late final planned = PlannedList(client);
 
   /// Alles, was gerade im Hintergrund verschickt wird.
   late final outbox = Outbox(client);
@@ -78,6 +89,10 @@ class AccountService extends ChangeNotifier {
   Api get api => _api ??= Api(session);
   ServerUpdate? _serverUpdate;
   ServerUpdate get serverUpdate => _serverUpdate ??= ServerUpdate(api);
+  Health? _health;
+  Health get health => _health ??= Health(api, _prefs);
+  BackupState? _backup;
+  BackupState get backup => _backup ??= BackupState(api);
   Imports? _imports;
   Imports get imports => _imports ??= Imports(session);
   Contacts get contacts => _contacts ??= Contacts(api, client);
@@ -252,6 +267,13 @@ class AccountService extends ChangeNotifier {
     _api = null;
     _serverUpdate?.dispose();
     _serverUpdate = null;
+    _backup?.dispose();
+    _backup = null;
+    await _health?.clear();
+    _health = null;
+    await drafts.clear();
+    planned.clear();
+    await history.clear();
     _contacts = null;
     _imports?.dispose();
     _imports = null;

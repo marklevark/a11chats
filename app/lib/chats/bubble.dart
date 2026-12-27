@@ -61,6 +61,7 @@ class MessageBubble extends StatelessWidget {
       this.network,
       this.showNetwork = false,
       this.transcript,
+      this.translation,
       this.collapsed = false,
       this.bookmarked = false,
       this.onName,
@@ -85,6 +86,9 @@ class MessageBubble extends StatelessWidget {
   final NetworkStyle? network;
   final bool showNetwork;
   final String? transcript;
+
+  /// Übersetzung, die jemand angefordert hat. Sie steht unter dem Original.
+  final String? translation;
 
   /// Linkvorschauen in diesem Chat nur einzeilig zeigen.
   final bool collapsed;
@@ -217,7 +221,11 @@ class MessageBubble extends StatelessWidget {
                     if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
                     if (text && post != null) ...[
                       if (post.rest.isNotEmpty) _text(post.rest, t, fg),
+                      ?_translated(t, fg),
                       _postBar(post, fg, info),
+                    ] else if (text && translation != null) ...[
+                      _text(_words(display), t, fg),
+                      _translated(t, fg, info)!,
                     ] else if (text)
                       Stack(children: [
                         _text(_words(display), t, fg, info),
@@ -229,6 +237,8 @@ class MessageBubble extends StatelessWidget {
                         ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 280),
                             child: Text(transcript!, style: t.textTheme.bodyMedium?.copyWith(color: fg))),
+                      if (_translated(t, fg) case final x?)
+                        ConstrainedBox(constraints: const BoxConstraints(maxWidth: 280), child: x),
                       if (post != null)
                         _postBar(post, fg, info)
                       else
@@ -349,7 +359,11 @@ class MessageBubble extends StatelessWidget {
               if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
               if (post != null) ...[
                 if (post.rest.isNotEmpty) _text(post.rest, t, fg),
+                ?_translated(t, fg),
                 _postBar(post, fg, info),
+              ] else if (translation != null) ...[
+                _text(caption, t, fg),
+                _translated(t, fg, info)!,
               ] else
                 SizedBox(
                   width: double.infinity,
@@ -372,6 +386,20 @@ class MessageBubble extends StatelessWidget {
         MediaStack(events: shown, radius: theme.radius, onOpen: onOpen, below: below),
       if (below == null) Padding(padding: const EdgeInsets.only(top: 3), child: info),
     ]);
+  }
+
+  Widget? _translated(ThemeData t, Color fg, [Widget? info]) {
+    final words = translation;
+    if (words == null) return null;
+    return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+          Text(tr('Translation'), style: t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.7))),
+          if (info == null)
+            _text(words, t, fg)
+          else
+            Stack(children: [_text(words, t, fg, info), Positioned(right: 0, bottom: 0, child: info)]),
+        ]));
   }
 
   /// Knopf zum Beitrag, rechts daneben die Uhrzeit. Ist es zu eng, steht sie darunter.

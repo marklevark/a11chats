@@ -13,6 +13,7 @@ import 'format.dart';
 import 'networks.dart';
 import 'share.dart';
 import 'i18n.dart';
+import 'mentions.dart';
 
 /// Läuft, solange jemand angemeldet ist: Benachrichtigungen, Regeln und
 /// automatische Umwandlung von Sprachnachrichten.
@@ -24,6 +25,10 @@ class Background {
       account.client.onNotification.stream.listen((e) => _track(_notify(e))),
       account.client.onTimelineEvent.stream.listen((e) => _track(_incoming(e))),
       account.client.onTimelineEvent.stream.listen(_targets.count),
+      // Die Bridges schreiben in ihren Verwaltungschat, wenn sich an der Verbindung etwas ändert.
+      account.client.onTimelineEvent.stream.listen((e) {
+        if (e.senderId != account.client.userID && e.room.isBridgeControl && isFresh(e, since: _since)) _checkNetworks();
+      }),
       account.client.onSync.stream.listen(_clear),
       account.client.onSync.stream.listen((_) => _seen()),
       account.client.onSync.stream.listen((_) => _previews()),
@@ -39,6 +44,7 @@ class Background {
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
       _wake();
       _targets.refresh();
+      if (!_inFront) _checkNetworks(const Duration(minutes: 10));
     });
     Device.instance
       ..onReply = (room, text) async {
@@ -86,8 +92,16 @@ class Background {
     done.whenComplete(() => _open.remove(done));
   }
 
+  /// Meldet getrennte Netzwerke. Ist die App offen, steht der Hinweis über der Chatliste.
+  void _checkNetworks([Duration? older]) {
+    final last = account.health.checked;
+    if (older != null && last != null && DateTime.now().difference(last) < older) return;
+    _track(account.health.check(notify: !_inFront));
+  }
+
   /// Wartet, bis alles gemeldet und verarbeitet ist. Danach darf Android die App anhalten.
   Future<void> settle() async {
+    if (!_inFront) _checkNetworks(const Duration(hours: 1));
     await _wake();
     final end = DateTime.now().add(const Duration(seconds: 40));
     // Neue Ereignisse liefern die Streams erst nach dem laufenden Schritt.
@@ -153,6 +167,7 @@ class Background {
     if (r.isBridgeControl || r.archived || !isFresh(e, since: _since)) return;
     if (e.relationshipType == RelationshipTypes.edit || preview(e).isEmpty) return;
     if (_inFront && visible.contains(r.id) || account.store.isSnoozed(r.id)) return;
+    if (r.isGroup && account.store.mentionsOnly.contains(r.id) && !mentionsMe(e)) return;
     await _show(r, e, e.originServerTs);
   }
 

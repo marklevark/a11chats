@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:matrix/encryption.dart';
 import 'package:matrix/matrix.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:vodozemac/vodozemac.dart' show CryptoUtils;
 
 /// Automatische Regel für eingehende Nachrichten.
 class Rule {
@@ -51,6 +52,12 @@ class Store extends ChangeNotifier {
     key == null ? await _prefs.remove(_prefKey) : await _prefs.setString(_prefKey, base64Encode(key));
     if (key == null) _data = {};
   }
+
+  /// Eigener Schlüssel für Daten, die nur auf diesem Gerät liegen. Null, solange niemand angemeldet ist.
+  Uint8List? derive(String purpose) => switch (_key) {
+        final k? => CryptoUtils.hmac(key: k, input: utf8.encode('a11chats/$purpose')),
+        null => null,
+      };
 
   Future<Map<String, dynamic>?> _open(BasicEvent? e, String name) async {
     final key = _key;
@@ -214,6 +221,23 @@ class Store extends ChangeNotifier {
     final sealed = await _seal(all, transcriptType);
     await _client.setAccountDataPerRoom(UserId(_client.userID!), RoomId(room.id), transcriptType, sealed);
   }
+
+  /// Gruppen, in denen nur Nachrichten an einen selbst gemeldet werden. Der Server kann das nicht
+  /// entscheiden, weil er die Nachrichten nicht lesen kann.
+  Set<String> get mentionsOnly => _rooms('mentionsOnly');
+  Future<void> setMentionsOnly(String room, bool on) => _toggle('mentionsOnly', room, on);
+
+  /// Textbausteine, der neueste zuerst.
+  List<String> get snippets => _list('snippets', (x) => x as String);
+
+  /// Ersetzt [old] durch [text]. Ohne [old] kommt er dazu, ohne [text] fällt er weg.
+  Future<void> setSnippet(String? old, String? text) => _set('snippets', () {
+        final all = [...snippets];
+        final at = old == null ? -1 : all.indexOf(old);
+        if (at >= 0) all.removeAt(at);
+        if (text != null && !all.contains(text)) all.insert(at < 0 ? 0 : at, text);
+        return all;
+      });
 
   /// Meldet der Oberfläche, dass sich Angezeigtes geändert hat.
   void touch() => notifyListeners();

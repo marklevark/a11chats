@@ -4,13 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'connect_page.dart';
+import 'core/health.dart';
 import 'core/i18n.dart';
 import 'core/imports.dart';
 import 'core/networks.dart';
 
 class NetworksPage extends StatefulWidget {
   const NetworksPage(
-      {super.key, required this.api, required this.onLogout, required this.chatsLeft, required this.changes, this.imports});
+      {super.key, required this.api, required this.onLogout, required this.chatsLeft, required this.changes, this.imports, this.health});
   final Api api;
   final VoidCallback onLogout;
 
@@ -20,6 +21,9 @@ class NetworksPage extends StatefulWidget {
 
   /// Welche Netzwerke gerade alte Nachrichten laden.
   final Imports? imports;
+
+  /// Erfährt den Stand gleich mit, für den Hinweis über der Chatliste.
+  final Health? health;
   @override
   State<NetworksPage> createState() => _NetworksPageState();
 }
@@ -103,6 +107,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
             _errors.remove(n.id);
           });
           _count();
+          await widget.health?.report(n.id, a);
         } on ApiException catch (e) {
           if (!mounted) return;
           if (e.status == 401) return widget.onLogout();

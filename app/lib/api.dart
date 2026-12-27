@@ -78,6 +78,9 @@ class Account {
         error = (j['state'] as Map?)?['error'] as String? ?? '';
   final String id, name, state, error;
 
+  /// Das Netzwerk hat die Anmeldung beendet, von allein kommt sie nicht zurück.
+  bool get signedOut => const {'BAD_CREDENTIALS', 'LOGGED_OUT'}.contains(state);
+
   /// Nur hier hilft erneutes Anmelden. Alles andere stellt die Bridge selbst wieder her.
   bool get ok => !const {'BAD_CREDENTIALS', 'LOGGED_OUT', 'UNKNOWN_ERROR'}.contains(state);
 
@@ -171,6 +174,17 @@ class Api {
 
   /// Bittet den Server, sich zu aktualisieren. Was er einspielt, entscheidet er selbst.
   Future<void> startServerUpdate() => _update('POST');
+
+  /// Stand der Sicherung, oder null, wenn der Server ihn nicht meldet.
+  Future<Map<String, dynamic>?> backup() async {
+    try {
+      return await _send(_http, 'GET', session.server.replace(path: '/_synapse/client/a11chats/backup'),
+          token: session.token);
+    } on ApiException catch (e) {
+      if (e.status == 404 || e.status == 403) return null;
+      rethrow;
+    }
+  }
 
   Future<Map<String, dynamic>> _update(String method, [Map<String, String>? query]) => _send(
       _http, method, session.server.replace(path: '/_synapse/client/a11chats/update', queryParameters: query),

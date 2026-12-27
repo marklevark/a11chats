@@ -8,6 +8,7 @@ import android.content.ContentResolver
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Handler
@@ -198,6 +199,12 @@ object Bridge {
             }
             "notify" -> { Notifications.show(app, call); result.success(null) }
             "cancel" -> { Notifications.cancel(app, call.argument<String>("room")!!); result.success(null) }
+            "notifyNetwork" -> {
+                Notifications.network(app, call.argument<String>("id")!!, call.argument<String>("title")!!, call.argument<String>("text")!!)
+                result.success(null)
+            }
+            "cancelNetwork" -> { Notifications.cancelNetwork(app, call.argument<String>("id")!!); result.success(null) }
+            "metered" -> result.success(app.getSystemService(ConnectivityManager::class.java).isActiveNetworkMetered)
             "syncContacts" -> work(result) { Contacts.sync(app, call.argument<List<Map<String, String?>>>("contacts")!!) }
             "removeContacts" -> work(result) { Contacts.remove(app) }
             "call" -> work(result) {

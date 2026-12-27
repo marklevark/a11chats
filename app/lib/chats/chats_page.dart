@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
@@ -10,11 +11,13 @@ import '../core/fuzzy.dart';
 import '../core/imports.dart';
 import '../core/networks.dart';
 import '../core/search.dart';
+import '../core/shortcuts.dart';
 import '../theme.dart';
 import '../update_page.dart';
 import 'avatar.dart';
 import 'chat_actions.dart';
 import 'chat_page.dart';
+import 'dialogs.dart';
 import 'forward_page.dart';
 import 'new_chat_page.dart';
 import 'search_view.dart';
@@ -74,16 +77,21 @@ List<List<Room>> groupPeople(List<Room> shown, Iterable<Room> all, List<String> 
 }
 
 class ChatsPage extends StatefulWidget {
-  const ChatsPage({super.key, required this.account, required this.theme, required this.onOpenNetworks});
+  const ChatsPage(
+      {super.key, required this.account, required this.theme, required this.onOpenNetworks, this.active = true});
   final AccountService account;
   final ThemeSettings theme;
   final VoidCallback onOpenNetworks;
+
+  /// Liegt gerade kein anderer Tab darüber? Nur dann gelten die Tastenkürzel.
+  final bool active;
   @override
   State<ChatsPage> createState() => _ChatsPageState();
 }
 
 class _ChatsPageState extends State<ChatsPage> {
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   late final StreamSubscription<SyncUpdate> _sync;
   final _on = <String>{};
   Kind _kind = Kind.any;
@@ -91,17 +99,37 @@ class _ChatsPageState extends State<ChatsPage> {
   String? _selected;
   Event? _focus;
   bool _wide = false;
+
+  /// Mit der Tastatur geöffnet, dann geht es dort gleich mit dem Schreiben weiter.
+  bool _write = false;
+
+  /// Ausgewählte Chats, bei zusammengefassten der vorderste. Leer heißt: keine Auswahl.
+  final _marked = <String>{};
+
+  /// Die Liste, wie sie zuletzt zu sehen war.
+  List<List<Room>> _order = const [];
+  ModalRoute<Object?>? _route;
   final _filterRow = GlobalKey();
   late final StreamSubscription<String> _opened;
   late final StreamSubscription<void> _shared;
 
   Client get _client => widget.account.client;
+  late final _health = widget.account.health;
+  late final _backup = widget.account.backup;
+  late final _watched = Listenable.merge([widget.account.store, widget.account.drafts, _health, _backup]);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _route = ModalRoute.of(context);
+  }
 
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
     _sync = _client.onSync.stream.listen((_) => mounted ? setState(() {}) : null);
-    widget.account.store.addListener(_changed);
+    _watched.addListener(_changed);
     _opened = Device.instance.opened.listen(_openId);
     _shared = Device.instance.shared.listen((_) => _receive());
     _receive();
@@ -147,22 +175,105 @@ class _ChatsPageState extends State<ChatsPage> {
 
   @override
   void dispose() {
-    widget.account.store.removeListener(_changed);
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    _watched.removeListener(_changed);
     _opened.cancel();
     _shared.cancel();
     _sync.cancel();
     _search.dispose();
+    _searchFocus.dispose();
     super.dispose();
   }
 
-  void _open(List<Room> rooms, {Event? focus}) {
+  void _open(List<Room> rooms, {Event? focus, bool write = false}) {
     FocusScope.of(context).unfocus();
     if (_wide) {
-      setState(() => (_selected = rooms.first.id, _focus = focus));
+      setState(() => (_selected = rooms.first.id, _focus = focus, _write = write));
     } else {
       Navigator.of(context).push(MaterialPageRoute<void>(
           builder: (_) => ChatPage(rooms: rooms, account: widget.account, theme: widget.theme, focus: focus)));
     }
+  }
+
+  bool _onKey(KeyEvent e) {
+    if (!mounted || !widget.active || !(_route?.isCurrent ?? true)) return false;
+    final key = shortcutOf(e);
+    final room = _wide && _selected != null ? _client.getRoomById(RoomId(_selected!)) : null;
+    switch (key) {
+      case Shortcut.search:
+        setState(_marked.clear);
+        // Nach einer Auswahl ist das Feld erst im nächsten Bild wieder da.
+        WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _searchFocus.requestFocus() : null);
+      case Shortcut.previous || Shortcut.next when _wide && _order.isNotEmpty:
+        final at = _order.indexWhere((p) => p.any((r) => r.id == _selected));
+        final to = at < 0 ? 0 : (at + (key == Shortcut.next ? 1 : -1)).clamp(0, _order.length - 1);
+        if (to != at) _open(_order[to], write: true);
+      case Shortcut.archive when room != null:
+        _do(() => room.setLowPriority(!room.archived));
+      case Shortcut.read when room != null:
+        _do(() => toggleRead(room));
+      case Shortcut.mute when room != null:
+        _do(() => toggleMute(room));
+      case Shortcut.create:
+        _newChat();
+      case Shortcut.help:
+        showShortcuts(context);
+      case Shortcut.close when _marked.isNotEmpty:
+        setState(_marked.clear);
+      case Shortcut.close when _searchFocus.hasFocus && _search.text.isNotEmpty:
+        setState(_search.clear);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _mark(Room r) => setState(() => _marked.remove(r.id) ? null : _marked.add(r.id));
+
+  /// Alle Chats hinter der Auswahl, auch die mit zusammengefassten.
+  List<Room> _chosen() => [
+        for (final id in _marked)
+          if (_client.getRoomById(RoomId(id)) case final r?) ..._person(r),
+      ];
+
+  /// Führt [action] für jeden aus, der sie noch braucht. Die Auswahl endet damit.
+  Future<void> _forMarked(Iterable<Room> rooms, Future<void> Function(Room) action) {
+    final list = [...rooms];
+    setState(_marked.clear);
+    return _do(() async {
+      for (final r in list) {
+        await action(r);
+      }
+    });
+  }
+
+  /// Steht während einer Auswahl an der Stelle der Suche.
+  Widget _markBar() {
+    final chosen = _chosen();
+    final unread = chosen.any((r) => r.isUnread), open = chosen.any((r) => !r.archived), loud = chosen.any((r) => !r.muted);
+    Widget button(IconData i, String label, VoidCallback f) => IconButton(tooltip: label, icon: Icon(i), onPressed: f);
+    return SizedBox(
+        height: 66,
+        child: Row(children: [
+          const SizedBox(width: 8),
+          button(Icons.close, tr('End selection'), () => setState(_marked.clear)),
+          Expanded(
+              child: Text(tr('{0} selected', [_marked.length]),
+                  maxLines: 1, overflow: TextOverflow.ellipsis, style: Theme.of(context).textTheme.titleMedium)),
+          button(Icons.select_all, tr('Select all'), () => setState(() => _marked.addAll([for (final p in _order) p.first.id]))),
+          button(
+              unread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined,
+              unread ? tr('Mark as read') : tr('Mark as unread'),
+              // Ungelesen wird bei zusammengefassten Chats nur der vorderste.
+              () => _forMarked(
+                  unread ? chosen.where((r) => r.isUnread) : [for (final id in _marked) ?_client.getRoomById(RoomId(id))],
+                  toggleRead)),
+          button(loud ? Icons.notifications_off_outlined : Icons.notifications_outlined, loud ? tr('Mute') : tr('Unmute'),
+              () => _forMarked(chosen.where((r) => r.muted != loud), toggleMute)),
+          button(open ? Icons.archive_outlined : Icons.unarchive_outlined, open ? tr('Archive') : tr('Unarchive'),
+              () => _forMarked(chosen.where((r) => r.archived != open), (r) => r.setLowPriority(open))),
+          const SizedBox(width: 8),
+        ]));
   }
 
   Future<void> _newChat() async {
@@ -202,9 +313,11 @@ class _ChatsPageState extends State<ChatsPage> {
                 () => r.setFavourite(!r.isFavourite)),
             item(r.isUnread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined,
                 r.isUnread ? tr('Mark as read') : tr('Mark as unread'), () => toggleRead(r)),
-            item(r.muted ? Icons.notifications_outlined : Icons.notifications_off_outlined,
-                r.muted ? tr('Unmute') : tr('Mute'),
-                () => toggleMute(r)),
+            r.isGroup
+                ? item(describeNotify(notifyOf(widget.account, r)).$1, tr('Notifications'),
+                    () => chooseNotify(context, widget.account, r))
+                : item(r.muted ? Icons.notifications_outlined : Icons.notifications_off_outlined,
+                    r.muted ? tr('Unmute') : tr('Mute'), () => toggleMute(r)),
             item(Icons.snooze, snoozed ? tr('Bring back now') : tr('Snooze'), () => snoozeChat(context, widget.account, r)),
             item(r.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
                 r.archived ? tr('Unarchive') : tr('Archive'), () => r.setLowPriority(!r.archived)),
@@ -212,6 +325,7 @@ class _ChatsPageState extends State<ChatsPage> {
             if (r.isDirectChat) item(Icons.merge, tr('Merge with another chat'), () => mergeChat(context, widget.account, r)),
             if (widget.account.store.personOf(r.id).length > 1)
               item(Icons.call_split, tr('Split merged chats'), () => widget.account.store.splitPerson(r.id)),
+            item(Icons.checklist, tr('Select several'), () async => _mark(_person(r).first)),
           ])));
         },
       );
@@ -221,7 +335,7 @@ class _ChatsPageState extends State<ChatsPage> {
     // Geht die Tastatur auf, ändert sich in jedem Bild nur die Höhe. Dieselbe
     // Liste wird dann neu angeordnet, aber nicht neu gefiltert und aufgebaut.
     final lists = <bool, Widget>{};
-    return LayoutBuilder(builder: (context, box) {
+    final layout = LayoutBuilder(builder: (context, box) {
         final wide = _wide = box.maxWidth >= 760;
         final list = lists[wide] ??= _list(wide);
         if (!wide) return list;
@@ -238,9 +352,15 @@ class _ChatsPageState extends State<ChatsPage> {
                       account: widget.account,
                       theme: widget.theme,
                       focus: _focus,
+                      active: widget.active,
+                      write: _write,
                       embedded: true)),
         ]);
       });
+    return PopScope(
+        canPop: _marked.isEmpty,
+        onPopInvokedWithResult: (popped, _) => popped || _marked.isEmpty ? null : setState(_marked.clear),
+        child: layout);
   }
 
   Widget _list(bool wide) {
@@ -258,6 +378,7 @@ class _ChatsPageState extends State<ChatsPage> {
         _on.isEmpty && query.isEmpty ? active : filterRooms(all, filters: _on, query: query, snoozed: snoozed),
         all,
         widget.account.store.personOf);
+    _order = shown;
     final archived = filterRooms(all, filters: {'archive'}).length;
     final later = filterRooms(all, filters: {'snoozed'}, snoozed: snoozed).length;
     final nets = {for (final r in active) ?r.network}.toList();
@@ -307,10 +428,11 @@ class _ChatsPageState extends State<ChatsPage> {
       // Der Startfokus liegt auf der Seite. Sonst bekäme ihn das Suchfeld, und im Browser
       // würde ein Tipp darauf mit Bedienhilfen nichts mehr bewirken.
       body: Focus(autofocus: true, child: SafeArea(bottom: false, child: Column(children: [
-        Padding(
+        if (_marked.isNotEmpty) _markBar() else Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
             child: TextField(
                 controller: _search,
+                focusNode: _searchFocus,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                     hintText: tr('Search chats and messages'),
@@ -325,6 +447,10 @@ class _ChatsPageState extends State<ChatsPage> {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
         const UpdateLine(),
         _ImportLine(widget.account.imports, onTap: widget.onOpenNetworks),
+        for (final n in _health.down) _Warning(_health.describe(n), onTap: widget.onOpenNetworks),
+        if (_backup.problem)
+          _Warning(tr('There is no recent backup of your server.'),
+              onTap: () => showText(context, tr('Backup'), '${_backup.summary}\n\n${_backup.advice}')),
         if (widget.account.cryptoProblem != null)
           Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -334,7 +460,7 @@ class _ChatsPageState extends State<ChatsPage> {
             child: searching
                 ? SearchView(
                     key: ValueKey((query, _kind, _range, _on.join(' '))),
-                    client: _client,
+                    history: widget.account.history,
                     query: query,
                     kind: _kind,
                     range: _range,
@@ -379,29 +505,42 @@ class _ChatsPageState extends State<ChatsPage> {
     final count = person.fold(0, (n, x) => n + x.notificationCount);
     final typing = person.any((x) => x.othersTyping);
     final own = last != null && last.senderId == _client.userID;
+    final open = wide && person.any((x) => x.id == _selected);
+    final marked = _marked.contains(r.id), choosing = _marked.isNotEmpty;
+    // Im offenen Chat steht der Entwurf schon daneben.
+    final draft = open ? null : widget.account.drafts.of(person)?.text.replaceAll('\n', ' ');
     final text = typing
         ? tr('typing …')
         : person.any((x) => widget.account.store.obscured.contains(x.id))
             ? tr('Message hidden')
+        : draft != null
+            ? tr('Draft: {0}', [draft])
         : last == null
             ? ''
             : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
     return Swipe(
       key: _tileKey(r),
       threshold: 0.4,
+      direction: choosing ? DismissDirection.none : DismissDirection.horizontal,
       background: _swipe(Alignment.centerLeft, Icons.mark_chat_read_outlined, s.secondaryContainer),
       secondaryBackground: _swipe(Alignment.centerRight, Icons.archive_outlined, s.tertiaryContainer),
       onSwipe: (d) => _do(() => d == DismissDirection.startToEnd ? toggleRead(r) : r.setLowPriority(!r.archived)),
       child: GestureDetector(
-        onSecondaryTap: () => _menu(r),
+        onSecondaryTap: choosing ? null : () => _menu(r),
         child: ListTile(
-        selected: wide && person.any((x) => x.id == _selected),
-        selectedTileColor: s.surfaceContainerHigh,
+        selected: open || marked,
+        selectedTileColor: marked ? s.secondaryContainer : s.surfaceContainerHigh,
         selectedColor: s.onSurface,
         visualDensity: VisualDensity.standard,
         minTileHeight: widget.theme.dense ? 56 : 72,
         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: widget.theme.dense ? 0 : 4),
-        leading: A11Avatar(client: _client, name: r.title, uri: r.avatar, network: r.network, size: widget.theme.dense ? 42 : 52),
+        leading: marked
+            ? CircleAvatar(
+                radius: widget.theme.dense ? 21 : 26,
+                backgroundColor: s.primary,
+                foregroundColor: s.onPrimary,
+                child: Icon(Icons.check, semanticLabel: tr('selected')))
+            : A11Avatar(client: _client, name: r.title, uri: r.avatar, network: r.network, size: widget.theme.dense ? 42 : 52),
         title: Text(r.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -413,7 +552,9 @@ class _ChatsPageState extends State<ChatsPage> {
               style: t.textTheme.bodySmall?.copyWith(color: unread ? s.primary : s.onSurfaceVariant)),
           const SizedBox(height: 4),
           Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-            if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted')),
+            if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted'))
+            else if (notifyOf(widget.account, r) == Notify.mentions)
+              Icon(Icons.alternate_email, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('only mentions')),
             if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),
             if (unread)
               Badge(
@@ -422,8 +563,8 @@ class _ChatsPageState extends State<ChatsPage> {
                   label: count > 0 ? Text('$count') : null),
           ]),
         ]),
-        onTap: () => _open(person),
-        onLongPress: () => _menu(r),
+        onTap: () => choosing ? _mark(r) : _open(person),
+        onLongPress: () => choosing ? _mark(r) : _menu(r),
         ),
       ),
     );
@@ -462,6 +603,32 @@ class HeaderList extends StatelessWidget {
               itemCount: itemCount,
               itemBuilder: itemBuilder)),
     ]);
+  }
+}
+
+/// Etwas, um das man sich kümmern sollte. Ein Tipp führt dorthin.
+class _Warning extends StatelessWidget {
+  const _Warning(this.text, {required this.onTap});
+  final String text;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+        child: Material(
+            color: s.errorContainer,
+            borderRadius: BorderRadius.circular(12),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
+                    child: Row(spacing: 10, children: [
+                      Icon(Icons.warning_amber_rounded, size: 20, color: s.onErrorContainer),
+                      Expanded(child: Text(text, style: TextStyle(color: s.onErrorContainer))),
+                      Icon(Icons.chevron_right, size: 20, color: s.onErrorContainer),
+                    ])))));
   }
 }
 

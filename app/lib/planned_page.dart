@@ -1,22 +1,26 @@
+import 'package:matrix/matrix.dart' show Room;
 import 'package:material_ui/material_ui.dart';
 
 import 'chats/dialogs.dart';
 import 'core/account.dart';
 import 'core/format.dart';
+import 'core/i18n.dart';
+import 'core/mentions.dart';
 import 'core/networks.dart';
 import 'core/schedule.dart';
-import 'core/i18n.dart';
 
-/// Alle Nachrichten, die später hinausgehen.
+/// Alle Nachrichten, die später hinausgehen, oder nur die einer Person.
 class PlannedPage extends StatefulWidget {
-  const PlannedPage({super.key, required this.account});
+  const PlannedPage({super.key, required this.account, this.rooms});
   final AccountService account;
+  final List<Room>? rooms;
   @override
   State<PlannedPage> createState() => _PlannedPageState();
 }
 
 class _PlannedPageState extends State<PlannedPage> {
-  late Future<List<Planned>> _list = widget.account.client.planned();
+  late final _planned = widget.account.planned;
+  late Future<void> _loading = _planned.refresh();
 
   Future<void> _do(Future<void> Function() action) async {
     try {
@@ -27,73 +31,96 @@ class _PlannedPageState extends State<PlannedPage> {
             .showSnackBar(SnackBar(content: Text(tr('That didn\'t work. Please try again.'))));
       }
     }
-    if (mounted) setState(() => _list = widget.account.client.planned());
+    if (mounted) setState(() => _loading = _planned.refresh());
   }
 
-  /// Erst die neue Fassung anlegen, dann die alte entfernen: so geht nichts verloren.
-  Future<void> _replace(Planned p, {String? text, DateTime? at}) => _do(() async {
-        await widget.account.client.plan(p.room!, text ?? p.text, at ?? p.at);
-        await widget.account.client.cancelPlanned(p);
-      });
-
   Future<void> _edit(Planned p) async {
-    final input = TextEditingController(text: p.text);
-    final ok = await showDialog<bool>(
-        context: context,
-        builder: (c) => AlertDialog(
-              title: Text(tr('Edit message')),
-              content: TextField(controller: input, minLines: 2, maxLines: 8, autofocus: true),
-              actions: [
-                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
-                TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Save'))),
-              ],
-            ));
-    if (ok == true && input.text.trim().isNotEmpty) await _replace(p, text: input.text.trim());
+    final text = await showDialog<String>(context: context, builder: (_) => _TextDialog(p));
+    if (text == null || text == p.text || text.isEmpty && !p.isFile) return;
+    final old = p.event!.content;
+    await _do(() => widget.account.client.replacePlanned(p,
+        content: p.isFile
+            // Ohne Unterschrift steht im Text wieder nur der Dateiname.
+            ? {...old, 'body': text.isEmpty ? old['filename'] : text}
+            : textContent(p.room!, text)));
+  }
+
+  Future<void> _move(Planned p) async {
+    final at = await pickMoment(context);
+    if (at != null) await _do(() => widget.account.client.replacePlanned(p, at: at));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
         appBar: AppBar(title: Text(tr('Scheduled messages'))),
         body: FutureBuilder(
-          future: _list,
+          future: _loading,
           builder: (context, d) {
             if (d.hasError) return Center(child: Text(tr('The scheduled messages couldn\'t be loaded.')));
-            final list = d.data;
-            if (list == null) return const Center(child: CircularProgressIndicator());
-            if (list.isEmpty) {
-              return Center(
-                  child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text(tr('Nothing scheduled. Write a message and long press the send button.'),
-                          textAlign: TextAlign.center)));
+            if (d.connectionState != ConnectionState.done && _planned.all.isEmpty) {
+              return const Center(child: CircularProgressIndicator());
             }
-            return ListView(children: [
-              for (final p in list)
-                ListTile(
-                    title: Text(p.text, maxLines: 3, overflow: TextOverflow.ellipsis),
-                    subtitle: Text('${p.room?.title ?? tr('Unknown chat')}, ${tr('{0} at {1}', [futureDay(p.at), clock(p.at)])}'),
-                    trailing: PopupMenuButton<Future<void> Function()>(
-                        tooltip: tr('More'),
-                        onSelected: (f) => f(),
-                        itemBuilder: (_) => [
-                              PopupMenuItem(
-                                  value: () => _do(() => widget.account.client.sendPlannedNow(p)),
-                                  child: Text(tr('Send now'))),
-                              if (p.room != null) ...[
-                                PopupMenuItem(value: () => _edit(p), child: Text(tr('Change text'))),
-                                PopupMenuItem(
-                                    value: () async {
-                                      final at = await pickMoment(context);
-                                      if (at != null) await _replace(p, at: at);
-                                    },
-                                    child: Text(tr('Change time'))),
-                              ],
-                              PopupMenuItem(
-                                  value: () => _do(() => widget.account.client.cancelPlanned(p)),
-                                  child: Text(tr('Delete'))),
-                            ])),
-            ]);
+            return ListenableBuilder(listenable: _planned, builder: (context, _) => _list(context));
           },
         ),
+      );
+
+  Widget _list(BuildContext context) {
+    final list = switch (widget.rooms) { final r? => _planned.of(r), null => _planned.all };
+    if (list.isEmpty) {
+      return Center(
+          child: Padding(
+              padding: const EdgeInsets.all(32),
+              child: Text(tr('Nothing scheduled. Write a message and long press the send button.'),
+                  textAlign: TextAlign.center)));
+    }
+    final client = widget.account.client;
+    return ListView(children: [
+      for (final p in list)
+        ListTile(
+            leading: p.isFile ? const Icon(Icons.attach_file) : null,
+            title: Text(p.label, maxLines: 3, overflow: TextOverflow.ellipsis),
+            subtitle: Text('${p.room?.title ?? tr('Unknown chat')}, ${tr('{0} at {1}', [futureDay(p.at), clock(p.at)])}'),
+            trailing: PopupMenuButton<Future<void> Function()>(
+                tooltip: tr('More'),
+                onSelected: (f) => f(),
+                itemBuilder: (_) => [
+                      PopupMenuItem(value: () => _do(() => client.sendPlannedNow(p)), child: Text(tr('Send now'))),
+                      // Was sich hier nicht lesen lässt, lässt sich auch nicht neu verschicken.
+                      if (p.room != null && p.event != null) ...[
+                        PopupMenuItem(
+                            value: () => _edit(p), child: Text(p.isFile ? tr('Change caption') : tr('Change text'))),
+                        PopupMenuItem(value: () => _move(p), child: Text(tr('Change time'))),
+                      ],
+                      PopupMenuItem(value: () => _do(() => client.cancelPlanned(p)), child: Text(tr('Delete'))),
+                    ])),
+    ]);
+  }
+}
+
+class _TextDialog extends StatefulWidget {
+  const _TextDialog(this.planned);
+  final Planned planned;
+  @override
+  State<_TextDialog> createState() => _TextDialogState();
+}
+
+class _TextDialogState extends State<_TextDialog> {
+  late final _input = TextEditingController(text: widget.planned.text);
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+        title: Text(widget.planned.isFile ? tr('Change caption') : tr('Edit message')),
+        content: TextField(controller: _input, minLines: 2, maxLines: 8, autofocus: true),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(tr('Cancel'))),
+          TextButton(onPressed: () => Navigator.pop(context, _input.text.trim()), child: Text(tr('Save'))),
+        ],
       );
 }

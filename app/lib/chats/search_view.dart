@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/fuzzy.dart';
+import '../core/history.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../core/poll.dart';
@@ -61,7 +62,7 @@ class DateChip extends StatelessWidget {
 class SearchView extends StatefulWidget {
   const SearchView(
       {super.key,
-      required this.client,
+      required this.history,
       required this.query,
       this.kind = Kind.any,
       this.range,
@@ -69,7 +70,7 @@ class SearchView extends StatefulWidget {
       required this.rooms,
       this.single = false,
       required this.onOpen});
-  final Client client;
+  final History history;
   final String query;
   final Kind kind;
   final DateTimeRange? range;
@@ -85,7 +86,7 @@ class SearchView extends StatefulWidget {
 
 class _SearchViewState extends State<SearchView> {
   // Ohne Suchtext passt fast alles, dann kommt es in Portionen.
-  late final _search = MessageSearch(widget.rooms, widget.query,
+  late final _search = MessageSearch(widget.history, widget.rooms, widget.query,
       range: widget.range, kind: widget.kind, page: widget.query.isEmpty ? 60 : null);
   late final Timer _wait;
 
@@ -111,12 +112,13 @@ class _SearchViewState extends State<SearchView> {
     return at > 40 && at - 30 < text.length ? '… ${text.substring(at - 30)}' : text;
   }
 
-  Widget _tile(Event e, TextTheme t) {
+  Widget _tile(Hit hit, TextTheme t) {
+    final e = hit.event;
     final name = widget.single ? e.senderFromMemoryOrFallback.calcDisplayname() : e.room.title;
     return ListTile(
         leading: widget.single
             ? null
-            : A11Avatar(client: widget.client, name: name, uri: e.room.avatar, network: e.room.network, size: 42),
+            : A11Avatar(client: widget.history.client, name: name, uri: e.room.avatar, network: e.room.network, size: 42),
         title: Text(name, maxLines: 1, overflow: TextOverflow.ellipsis),
         subtitle: Text(_snippet(e), maxLines: 2, overflow: TextOverflow.ellipsis),
         trailing: Text(listTime(e.originServerTs), style: t.bodySmall),
@@ -149,8 +151,8 @@ class _SearchViewState extends State<SearchView> {
                   gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
                       maxCrossAxisExtent: 130, mainAxisSpacing: 2, crossAxisSpacing: 2),
                   itemCount: hits.length,
-                  itemBuilder: (_, i) => MediaTile(hits[i],
-                      key: ValueKey(hits[i].eventId), onTap: () => widget.onOpen(hits[i])))
+                  itemBuilder: (_, i) => MediaTile(hits[i].event,
+                      key: ValueKey(hits[i].id), onTap: () => widget.onOpen(hits[i].event)))
             else
               SliverList.builder(itemCount: hits.length, itemBuilder: (_, i) => _tile(hits[i], t.textTheme)),
             SliverPadding(
@@ -178,7 +180,8 @@ class _SearchViewState extends State<SearchView> {
 
 /// Suche innerhalb eines Chats oder aller Chats einer Person. Liefert die gewählte Nachricht.
 class SearchPage extends StatefulWidget {
-  const SearchPage({super.key, required this.rooms, this.kind = Kind.any});
+  const SearchPage({super.key, required this.history, required this.rooms, this.kind = Kind.any});
+  final History history;
   final List<Room> rooms;
   final Kind kind;
   @override
@@ -228,7 +231,7 @@ class _SearchPageState extends State<SearchPage> {
                             textAlign: TextAlign.center)))
                 : SearchView(
                     key: ValueKey((q, _kind, _range)),
-                    client: widget.rooms.first.client,
+                    history: widget.history,
                     query: q,
                     kind: _kind,
                     range: _range,

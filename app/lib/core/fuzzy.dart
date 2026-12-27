@@ -21,11 +21,16 @@ String fold(String s) => s.toLowerCase().replaceAllMapped(_special, (m) => _plai
 class Fuzzy {
   Fuzzy(String query) : words = [for (final w in fold(query).split(RegExp(r'\s+'))) if (w.isNotEmpty) w];
   final List<String> words;
+
+  /// Schon berechnete Abstände je Suchwort. Texte wiederholen ihre Wörter ständig.
+  final _known = <String, Map<String, int>>{};
   bool get isEmpty => words.isEmpty;
 
   /// null: passt nicht, 0: wörtlicher Treffer, sonst die Zahl der abweichenden Zeichen.
-  int? score(String text) {
-    final t = fold(text);
+  int? score(String text) => scoreFolded(fold(text));
+
+  /// Wie [score] für einen Text, der schon durch [fold] ging.
+  int? scoreFolded(String t) {
     List<String>? parts;
     var sum = 0;
     for (final w in words) {
@@ -33,13 +38,15 @@ class Fuzzy {
       final allowed = w.length < 4 || w.contains(RegExp(r'[0-9]')) ? 0 : w.length < 8 ? 1 : 2;
       if (allowed == 0) return null;
       parts ??= t.split(_gap);
-      int? best;
+      final known = _known[w] ??= {};
+      var best = allowed + 1;
       for (final p in parts) {
-        final d = _distance(w, p, best == null ? allowed : best - 1);
-        if (d != null) best = d;
+        if (p.length < w.length - allowed) continue;
+        final d = known[p] ??= _distance(w, p, allowed) ?? allowed + 1;
+        if (d < best) best = d;
         if (best == 1) break;
       }
-      if (best == null) return null;
+      if (best > allowed) return null;
       sum += best;
     }
     return sum;

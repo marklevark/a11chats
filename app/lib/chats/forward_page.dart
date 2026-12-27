@@ -1,8 +1,11 @@
 import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
+import '../core/poll.dart';
+import '../core/sticker.dart';
 import 'avatar.dart';
 import 'chats_page.dart' show filterRooms;
 
@@ -16,6 +19,30 @@ Map<String, Object?> forwardContent(Event e, Room to) => {
       // Nimmt das Netzwerk keine Sprachnachrichten an, kommt sie als Tondatei an.
       if (to.canSendType(_voice)) _voice: ?e.content[_voice],
     };
+
+/// Lässt sich das weitergeben? Umfragen und Standorte gehören zu ihrem Chat.
+bool canForward(Event shown) =>
+    !shown.redacted &&
+    shown.status.isSent &&
+    Poll.of(shown) == null &&
+    (shown.hasAttachment || forwardsText(shown));
+
+bool forwardsText(Event e) =>
+    e.type == EventTypes.Message &&
+    !e.hasAttachment &&
+    e.text.isNotEmpty &&
+    lostMedia(e) == null &&
+    const {MessageTypes.Text, MessageTypes.Notice, MessageTypes.Emote}.contains(e.messageType);
+
+/// Reiner Text ohne Erwähnungen, die gälten nur im alten Chat.
+Future<void> forwardTo(Event shown, Room to) async {
+  if (forwardsText(shown)) {
+    await to.sendEvent({'msgtype': MessageTypes.Text, 'body': shown.plaintextBody});
+    return;
+  }
+  final content = forwardContent(shown, to);
+  await (shown.type == EventTypes.Sticker ? sendStickerContent(to, content) : to.sendEvent(content));
+}
 
 /// Auswahl der Chats, an die etwas weitergeleitet oder geteilt wird.
 class ForwardPage extends StatefulWidget {

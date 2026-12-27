@@ -2,20 +2,23 @@
 
 Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn in einer App für Android und Web.
 
-> **Status:** Vorabversion. Alle Funktionen sind gebaut und mit Testkonten geprüft, Erfahrung mit echten Konten über längere Zeit fehlt noch. Der Plan steht in [PLAN.md](PLAN.md).
+> **Status:** Vorabversion. Alle Funktionen sind gebaut und der Kern ist mit echten Konten geprüft. Was zuletzt dazukam, steht im Plan unter „Stand“. Der Plan steht in [PLAN.md](PLAN.md).
 
 ## Funktionen
 
 - Ein Posteingang für alle Netzwerke, mit kombinierbaren Filtern, Labels, Archiv, Anpinnen, Stummschalten und Zurückstellen
 - Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
-- Suche in allen Nachrichten, auch mit Tippfehlern, nach Zeitraum oder nur in Fotos, Dateien und Links
+- Suche in allen Nachrichten, auch mit Tippfehlern, nach Zeitraum oder nur in Fotos, Dateien und Links. Der Suchindex liegt verschlüsselt auf dem Gerät
+- @-Erwähnungen in Gruppen, Benachrichtigungen auf Wunsch nur bei Erwähnung
+- Entwürfe, Textbausteine und Mehrfachauswahl von Chats und Nachrichten, im Browser auch Tastenkürzel
 - Infos zu Chats und Gruppen mit Mitgliedern, Medien, Lesezeichen und selbstlöschenden Nachrichten
 - Linkvorschauen, soweit das Netzwerk sie mitschickt. Die App ruft dafür keine Seiten auf
-- Geplante Nachrichten, Chats derselben Person zusammenfassen
+- Geplante Nachrichten, auch mit Fotos und Dateien. Chats derselben Person zusammenfassen
+- Hinweis, wenn ein Netzwerk getrennt ist oder das Backup ausbleibt
 - Benachrichtigungen ohne Google oder andere Push-Dienste, auf Wunsch akkusparend über ein leeres Wecksignal von Google
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
 - Text, Links, Fotos und Dateien aus anderen Apps teilen. Die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
-- Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
+- Sprachnachrichten als Text, Übersetzungen, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
 - Farben, Sprechblasen und Hintergründe anpassbar
 - Oberfläche auf Englisch und Deutsch, weitere Sprachen sind je eine Datei in `app/lib/l10n`
 
@@ -69,6 +72,8 @@ scripts/backup.sh status    # vorhandene Sicherungen
 scripts/backup.sh restore   # neueste Sicherung zurückholen
 ```
 
+Wann zuletzt gesichert wurde, steht in der App unter „Einstellungen → Backup“. Fällt die Sicherung aus, warnt sie über der Chatliste.
+
 Nach einem Totalausfall: auf dem neuen Gerät `install.sh` mit derselben Adresse und demselben Benutzernamen ausführen, `BACKUP_DIR` in `.env` auf die alte Sicherung setzen und `scripts/backup.sh restore` starten. Gefragt wird nach dem alten Notfall-Code, er gilt auch weiterhin für die Sicherung.
 
 ## Aktualisieren
@@ -96,6 +101,8 @@ git config core.hooksPath .githooks
 ```
 
 Eigene Suchmuster (Domain, Name, IP-Adressen) zeilenweise in `.private-patterns` eintragen. Die Datei bleibt lokal.
+
+GitHub prüft jede Änderung von selbst (`.github/workflows/test.yml`). Vorher am eigenen Rechner in `app/`: `flutter analyze && flutter test`.
 
 ## Hinweis
 

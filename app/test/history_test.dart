@@ -1,0 +1,334 @@
+import 'dart:convert';
+import 'dart:math';
+import 'dart:typed_data';
+
+import 'package:a11chats/core/history.dart';
+import 'package:a11chats/core/search.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart' show DateTimeRange;
+import 'package:matrix/matrix.dart';
+// ignore: implementation_imports
+import 'package:vodozemac/src/generated/frb_generated.dart' show RustLib, RustLibApi;
+
+/// Der Suchindex: vollständig, aktuell, verschlüsselt und schnell.
+void main() {
+  late _Client c;
+  late Room r;
+  late _Files files;
+  setUpAll(() => RustLib.initMock(api: _Crypto()));
+  setUp(() {
+    c = _Client(_Database())..userID = UserId('@me:example.org');
+    r = c.room('!a:example.org');
+    files = _Files();
+  });
+
+  History open([Uint8List? Function()? key]) =>
+      History(c, key ?? () => Uint8List.fromList(List.filled(32, 7)), files: files);
+
+  Future<List<String>> find(History h, String query, {DateTimeRange? range, Kind kind = Kind.any}) async {
+    final s = MessageSearch(h, c.rooms, query, range: range, kind: kind);
+    await s.run();
+    final ids = [for (final x in s.hits) x.id];
+    s.dispose();
+    return ids;
+  }
+
+  test('Findet erst auf dem Gerät, dann den ganzen Verlauf des Servers', () async {
+    c.fill(r, 1200, local: 30);
+    final h = open();
+    final s = MessageSearch(h, c.rooms, 'Nummer');
+    await s.run();
+    expect(s.hits, hasLength(1200));
+    expect((s.done, s.running), (1, false));
+    expect(s.hits.first.id, r'$0', reason: 'die neueste zuerst');
+    expect(s.hits[5].event.text, 'Nummer 5');
+    s.dispose();
+
+    // Danach reicht das Gerät, auch nach einem Neustart.
+    final asked = c.asked;
+    expect(await find(h, 'nummer 777'), [r'$777']);
+    expect(await find(open(), 'Numer 1199'), [r'$1199']);
+    expect(c.asked, asked);
+  });
+
+  test('Neues, Bearbeitetes und Gelöschtes stimmt', () async {
+    c.fill(r, 50, local: 50);
+    final h = open();
+    await h.catchUp(r);
+    c.receive(r, c.text(r, r'$neu', 'Ganz frisch'));
+    c.receive(r, c.edit(r, r'$b', r'$3', 'Nachgebessert'));
+    c.receive(r, c.event(r, r'$l', EventTypes.Redaction, {'redacts': r'$4'}));
+    expect(await find(h, 'frisch'), [r'$neu']);
+    expect(await find(h, 'nachgebessert'), [r'$3']);
+    expect(await find(h, 'nummer 3'), isNot(contains(r'$3')));
+    expect(await find(h, 'nummer 4'), isNot(contains(r'$4')));
+    // Auch in der Datei steht nichts Gelöschtes mehr.
+    expect(await find(open(), 'nummer 4'), isNot(contains(r'$4')));
+    // Fremde Bearbeitungen zählen nicht.
+    c.receive(r, c.edit(r, r'$f', r'$5', 'Untergeschoben', sender: '@fremd:example.org'));
+    expect(await find(h, 'untergeschoben'), isEmpty);
+  });
+
+  test('Eine Lücke nach langer Zeit offline wird vom Server geschlossen', () async {
+    c.fill(r, 300, local: 300);
+    c.stand(r, null);
+    final h = open();
+    await h.catchUp(r);
+    // 700 neue Nachrichten, von denen nur die letzten zehn mitkamen.
+    c.fill(r, 700, local: 10, name: 'Lücke');
+    c.synced(r);
+    expect(await find(h, 'lücke'), hasLength(700));
+    expect(await find(h, 'nummer'), hasLength(300));
+    expect((await h.open(r)).list, hasLength(1000), reason: 'nichts doppelt');
+  });
+
+  test('Ein Abbruch in der Lücke verliert nichts', () async {
+    c.fill(r, 100, local: 100);
+    c.stand(r, null);
+    final h = open();
+    await h.catchUp(r);
+    c.fill(r, 1300, local: 10, name: 'Lücke');
+    c.synced(r);
+    c.failAfter = 1;
+    await expectLater(h.catchUp(r), throwsStateError);
+    c.failAfter = null;
+    expect(await find(h, 'lücke'), hasLength(1300));
+  });
+
+  test('Bearbeitungen vor ihrer Nachricht zählen, die neueste gewinnt', () async {
+    c.server[r.id] = [
+      c.edit(r, r'$b2', r'$x', 'Dritte Fassung', at: 3),
+      c.edit(r, r'$b1', r'$x', 'Zweite Fassung', at: 2),
+      c.text(r, r'$x', 'Erste Fassung', at: 1),
+    ];
+    c.stand(r, '0');
+    final h = open();
+    expect(await find(h, 'dritte'), [r'$x']);
+    expect(await find(h, 'erste'), isEmpty);
+  });
+
+  test('Dateien und Links lassen sich ohne Server zeigen', () async {
+    final photo = {'msgtype': 'm.image', 'body': 'foto.jpg', 'url': 'mxc://example.org/a', 'info': {'w': 10, 'h': 20}};
+    c.local[r.id] = [
+      c.event(r, r'$foto', EventTypes.Message, photo),
+      c.text(r, r'$link', 'Schau https://example.org/x'),
+      c.text(r, r'$text', 'Nur Text'),
+    ];
+    await find(open(), 'text');
+    final h = open();
+    expect(await find(h, '', kind: Kind.links), [r'$link']);
+    final s = MessageSearch(h, c.rooms, '', kind: Kind.media);
+    await s.run();
+    expect(s.hits.single.event.content, photo);
+    s.dispose();
+  });
+
+  test('Ein Zeitraum kommt aus dem Index, sobald er vollständig ist', () async {
+    c.fill(r, 100, local: 100);
+    c.stand(r, null);
+    final day = _start.subtract(const Duration(minutes: 40));
+    final range = DateTimeRange(start: DateTime(day.year, day.month, day.day), end: DateTime(day.year, day.month, day.day));
+    expect(await find(open(), '', range: range), hasLength(100));
+    final past = DateTimeRange(start: DateTime(2020), end: DateTime(2020, 1, 2));
+    expect(await find(open(), '', range: past), isEmpty);
+    expect(c.asked, 0);
+  });
+
+  test('Auf dem Gerät liegt nichts Lesbares, und Verändertes wird neu gebaut', () async {
+    c.fill(r, 20, local: 20);
+    c.stand(r, null);
+    await open().catchUp(r);
+    final MapEntry(:key, :value) = files.all.entries.single;
+    expect(key, matches(RegExp(r'^[0-9a-f]{64}$')));
+    expect(latin1.decode(value), isNot(contains('Nummer')));
+    value[40] ^= 1;
+    expect(await find(open(), 'nummer'), hasLength(20));
+    // Ein anderer Schlüssel findet die Datei gar nicht erst.
+    final other = open(() => Uint8List.fromList(List.filled(32, 8)));
+    expect((await other.open(r)).list, isEmpty);
+  });
+
+  test('Ohne Anmeldung wird nichts gespeichert, beim Abmelden alles gelöscht', () async {
+    c.fill(r, 20, local: 20);
+    await open(() => null).catchUp(r);
+    expect(files.all, isEmpty);
+    final h = open();
+    await h.catchUp(r);
+    expect(files.all, hasLength(1));
+    await h.clear();
+    expect(files.all, isEmpty);
+  });
+
+  test('Vorbereiten liest alle Chats ein, räumt auf und fängt nicht von vorn an', () async {
+    c.fill(r, 1100, local: 10);
+    final b = c.room('!b:example.org');
+    c.fill(b, 20, local: 20);
+    c.stand(b, null);
+    files.all['00'] = Uint8List(3);
+    final h = open();
+    var on = true;
+    await h.build(() async => on, pause: Duration.zero);
+    expect(files.all, hasLength(2));
+    expect((await h.open(r)).complete, isTrue);
+    final asked = c.asked;
+    await h.build(() async => on, pause: Duration.zero);
+    expect(c.asked, asked);
+    on = false;
+    c.receive(r, c.text(r, r'$spät', 'Spät'));
+    final read = files.read_;
+    await h.build(() async => on, pause: Duration.zero);
+    expect(files.read_, read, reason: 'nicht erlaubt, also passiert nichts');
+  });
+
+  test('Ohne Verbindung findet die Suche, was da ist', () async {
+    c.fill(r, 900, local: 100);
+    c.failAfter = 0;
+    expect(await find(open(), 'nummer'), hasLength(100));
+  });
+
+  test('100.000 Nachrichten sind schnell durchsucht', () async {
+    final random = Random(1);
+    final words = [for (var i = 0; i < 20000; i++) String.fromCharCodes([for (var j = 0; j < 4 + random.nextInt(8); j++) 97 + random.nextInt(26)])];
+    final log = await open().open(r);
+    for (var i = 0; i < 100000; i++) {
+      log.add(c.text(r, '\$$i', [for (var j = 0; j < 12; j++) words[random.nextInt(words.length)]].join(' ')));
+    }
+    log.complete = true;
+    final h = History(c, () => null, files: files);
+    final target = await h.open(r);
+    target.list.addAll(log.list);
+    target.complete = true;
+    final watch = Stopwatch()..start();
+    await find(h, 'urlaub');
+    final first = watch.elapsedMilliseconds;
+    watch.reset();
+    await find(h, 'geburtstag');
+    // ignore: avoid_print
+    print('Suche: zuerst $first ms, danach ${watch.elapsedMilliseconds} ms');
+    // Üblich sind ein bis zwei Sekunden. Die Grenze ist weit, weil der Test auch auf ausgelasteten Rechnern läuft.
+    expect(watch.elapsedMilliseconds, lessThan(15000));
+  });
+}
+
+final _start = DateTime(2026, 12, 20, 12);
+
+class _Client extends Client {
+  _Client(this.db) : super('test', database: db);
+  final _Database db;
+  Map<String, List<Event>> get local => db.events;
+
+  /// Der ganze Verlauf je Chat, neueste zuerst. Die Stelle ist der Index.
+  final server = <String, List<Event>>{};
+  int asked = 0;
+  int? failAfter;
+
+  Room room(String id) {
+    final r = Room(id: RoomId(id), client: this);
+    // ignore: invalid_use_of_internal_member
+    r.lastEvent = text(r, 'zuletzt', '');
+    rooms.add(r);
+    return r;
+  }
+
+  /// Ab welcher Stelle der Server Älteres liefert.
+  // ignore: invalid_use_of_internal_member
+  void stand(Room r, String? at) => r.prev_batch = at;
+
+  Event event(Room r, String id, String type, Map<String, Object?> content, {String sender = '@a:example.org', int at = 0}) =>
+      Event(
+          content: content,
+          type: type,
+          eventId: EventId(id),
+          senderId: UserId(sender),
+          status: EventStatus.synced,
+          originServerTs: _start.add(Duration(minutes: at)),
+          room: r);
+  Event text(Room r, String id, String body, {int at = 0}) =>
+      event(r, id, EventTypes.Message, {'msgtype': 'm.text', 'body': body}, at: at);
+  Event edit(Room r, String id, String of, String body, {String sender = '@a:example.org', int at = 0}) =>
+      event(r, id, EventTypes.Message, {
+        'msgtype': 'm.text',
+        'body': '* $body',
+        'm.new_content': {'msgtype': 'm.text', 'body': body},
+        'm.relates_to': {'rel_type': 'm.replace', 'event_id': of},
+      }, sender: sender, at: at);
+
+  /// Legt [count] neueste Nachrichten an, von denen die letzten [local] auf dem Gerät sind.
+  void fill(Room r, int count, {required int local, String name = 'Nummer'}) {
+    final fresh = [
+      for (var i = 0; i < count; i++) text(r, name == 'Nummer' ? '\$$i' : '\$$name$i', '$name $i', at: -i)
+    ];
+    final all = server[r.id] = [...fresh, ...?server[r.id]];
+    this.local[r.id] = all.take(local).toList();
+    stand(r, '$local');
+  }
+
+  void receive(Room r, Event e) {
+    local[r.id] = [e, ...?local[r.id]];
+    server[r.id] = [e, ...?server[r.id]];
+    synced(r);
+  }
+
+  void synced(Room r) =>
+      onSync.add(SyncUpdate(nextBatch: 'n', rooms: RoomsUpdate(join: {r.id: JoinedRoomUpdate()})));
+
+  @override
+  Future<GetRoomEventsResponse> getRoomEvents(RoomId roomId, Direction dir,
+      {String? from, String? to, int? limit, String? filter}) async {
+    if (failAfter != null && failAfter! <= 0) throw StateError('offline');
+    if (failAfter != null) failAfter = failAfter! - 1;
+    asked++;
+    final all = server[roomId.toString()]!, at = int.parse(from!), end = min(at + limit!, all.length);
+    return GetRoomEventsResponse(
+        chunk: [for (final e in all.sublist(at, end)) MatrixEvent.fromJson(e.toJson())],
+        start: from,
+        end: end >= all.length ? null : '$end');
+  }
+
+  @override
+  Future<EventContext> getEventContext(RoomId roomId, EventId eventId, {int? limit, String? filter}) =>
+      throw StateError('offline');
+}
+
+class _Database extends Fake implements DatabaseApi {
+  final events = <String, List<Event>>{};
+  @override
+  Future<List<Event>> getEventList(Room room, {int start = 0, bool onlySending = false, int? limit}) async =>
+      (events[room.id] ?? const []).skip(start).take(limit ?? 100000).toList();
+}
+
+class _Files implements HistoryFiles {
+  final all = <String, Uint8List>{};
+  int read_ = 0;
+  @override
+  Future<Uint8List?> read(String name) async {
+    read_++;
+    return all[name];
+  }
+
+  @override
+  Future<void> write(String name, Uint8List bytes) async => all[name] = bytes;
+  @override
+  Future<void> delete(String name) async => all.remove(name);
+  @override
+  Future<List<String>> names() async => [...all.keys];
+}
+
+class _Crypto extends Fake implements RustLibApi {
+  static Uint8List _mix(List<int> a, List<int> b) {
+    final out = Uint8List(32);
+    for (final (i, x) in [...a, ...b].indexed) {
+      out[i % 32] = (out[i % 32] * 31 + x) & 0xFF;
+    }
+    return out;
+  }
+
+  @override
+  Uint8List crateBindingsAesCtr({required List<int> input, required List<int> key, required List<int> iv}) {
+    final pad = _mix(key, iv);
+    return Uint8List.fromList([for (final (i, x) in input.indexed) x ^ pad[i % 32]]);
+  }
+
+  @override
+  Uint8List crateBindingsHmac({required List<int> key, required List<int> input}) => _mix(key, input);
+}

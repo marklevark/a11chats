@@ -86,9 +86,9 @@ Alles läuft über den Bildschirm „Netzwerke“ in Android- und Web-App, nie �
 | B4 | Archiv per Wischen; Einstellung, ob neue Nachrichten den Chat zurückholen |
 | B5 | Eigene Matrix-Tags mit Name und Farbe |
 | B6 | Ungelesen-Markierung über Matrix |
-| B7 | Push-Regeln: 8 Stunden, 1 Woche, immer |
+| B7 | Push-Regel des Servers. In Gruppen auch „nur bei Erwähnung“, das entscheidet die App, weil der Server die Nachrichten nicht lesen kann |
 | B8 | „Person“ fasst mehrere Chats zusammen: gemeinsamer Verlauf, Netzwerk beim Senden wählbar. Vorschläge anhand gleicher Telefonnummer, Bestätigung immer durch dich |
-| B9 | Die App sucht selbst: erst im Gerätespeicher, dann im Verlauf auf dem Server. Der Server sieht nur Verschlüsseltes |
+| B9 | Die App sucht selbst in einem Index auf dem Gerät, der mit einem Schlüssel aus dem Passwort verschlüsselt ist. Er entsteht nach und nach im WLAN, was noch fehlt, holt die Suche aus dem Verlauf des Servers. Der Server sieht nur Verschlüsseltes |
 
 ### Nachrichten (C1–C11)
 
@@ -102,7 +102,7 @@ Alles läuft über den Bildschirm „Netzwerke“ in Android- und Web-App, nie �
 | Umfragen | ja | ja | nein | testen | nein |
 | Sticker senden | ja | ja, bewegte stehen still | als Bild | als Bild | als Bild |
 
-Die App blendet aus, was ein Netzwerk nicht kann. „Testen“ heißt: Die Bridge-Dokumentation ist dazu nicht eindeutig, wir prüfen es in Phase 1.
+Die App blendet aus, was ein Netzwerk nicht kann. „Testen“ heißt: Die Bridge-Dokumentation ist dazu nicht eindeutig, das Ergebnis aus der Praxis ist hier noch nachzutragen.
 
 - **C5 Sticker und GIFs:** eigene Sammlung, verschlüsselt auf allen Geräten gleich. Sticker und GIFs aus der Android-Tastatur gehen direkt raus. Sticker aus WhatsApp lassen sich am Handy aus dessen Ordner übernehmen, den man dafür einmal freigibt. GIF-Suche über Giphy, nur mit eigenem Schlüssel.
 - **C9 Neue Chats:** Suche im Telefonbuch und über die Kontakt-API der Bridges. Bei LinkedIn eventuell nur aus bestehenden Chats.
@@ -120,7 +120,7 @@ Eingehende Anrufe klingeln weiter in der Original-App. Die Apps bleiben also ins
 
 ### Zeitversetzt senden (D1)
 
-Die App verschlüsselt die Nachricht sofort, der Matrix-Server hält sie bis zum Termin zurück und verschickt sie dann, auch wenn das Handy aus ist. Lesen kann er sie nicht. Geplantes lässt sich ansehen, ändern, sofort senden und löschen. Bis zu 100 Nachrichten, höchstens ein Jahr im Voraus.
+Die App verschlüsselt die Nachricht sofort, der Matrix-Server hält sie bis zum Termin zurück und verschickt sie dann, auch wenn das Handy aus ist. Lesen kann er sie nicht. Das geht mit Text, Fotos und Dateien, auch als Antwort. Fotos und Dateien lädt die App sofort verschlüsselt hoch. Geplantes steht im Chat über dem Textfeld und lässt sich ansehen, ändern, sofort senden und löschen. Bis zu 100 Nachrichten, höchstens ein Jahr im Voraus.
 
 ### Transkription (D4)
 
@@ -132,6 +132,7 @@ Die App verschlüsselt die Nachricht sofort, der Matrix-Server hält sie bis zum
 ### KI und Automationen (E7)
 
 - Zusammenfassung ungelesener Nachrichten, Antwortvorschläge, einfache Regeln (z. B. Label setzen)
+- Einzelne Nachrichten übersetzen, nur auf Antippen und in die Sprache der App
 - Standardmäßig aus, Freigabe pro Chat
 - Die KI sendet nie selbstständig
 
@@ -165,10 +166,12 @@ Barrierefreiheit: ausreichender Kontrast auch bei eigenen Farben, große Tippfl�
 | Server, fünf Bridges, Verschlüsselung, Neustart | läuft, auf echter Hardware geprüft |
 | Chats, Suche, Umfragen, Sprachnachrichten, geplante Nachrichten, Themes, Zusammenfassen | im Browser mit Testkonten geprüft |
 | Backup und Wiederherstellung | mit Testdaten geprüft |
-| Android: Hintergrundverbindung, Benachrichtigungen, Telefonbuch, Anrufe, Google-Anmeldung | gebaut, Praxistest offen |
-| Netzwerke mit echten Konten, Funktionstabelle aus Abschnitt 3 | offen |
-| Push über Google | gebaut, mit nachgebautem Google geprüft, Test mit echtem Firebase-Projekt offen |
-| Transkription und KI mit echtem Groq-Schlüssel | offen |
+| Android: Hintergrundverbindung, Benachrichtigungen, Telefonbuch, Anrufe, Google-Anmeldung | in der Praxis geprüft |
+| Netzwerke mit echten Konten | in der Praxis geprüft, einzelne Ergebnisse in der Tabelle aus Abschnitt 3 fehlen noch |
+| Push über Google mit echtem Firebase-Projekt | in der Praxis geprüft |
+| Transkription und KI mit echtem Groq-Schlüssel | in der Praxis geprüft |
+| Warnung bei getrenntem Netzwerk, Backup-Status, Entwürfe, Erwähnungen, geplante Fotos und Dateien, Mehrfachauswahl, Suchindex, Tastenkürzel, Textbausteine, Übersetzen | gebaut, mit automatischen Tests geprüft, Praxistest offen |
+| Tests bei jeder Änderung auf GitHub | eingerichtet |
 
 ## 6. Risiken
 

@@ -12,10 +12,14 @@ import '../core/ai.dart';
 import '../core/background.dart';
 import '../core/contacts.dart';
 import '../core/device.dart';
+import '../core/drafts.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/poll.dart';
+import '../core/schedule.dart';
 import '../core/search.dart';
+import '../core/shortcuts.dart';
+import '../planned_page.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'bubble.dart';
@@ -30,7 +34,6 @@ import 'media.dart';
 import 'search_view.dart';
 import 'stickers.dart';
 import '../core/i18n.dart';
-import '../core/sticker.dart';
 
 /// Nachrichten, die im Verlauf eine eigene Zeile bekommen.
 bool isVisible(Event e) {
@@ -87,13 +90,26 @@ Future<void> loadOlder(Iterable<Timeline> Function() shown, int Function() visib
 
 class ChatPage extends StatefulWidget {
   const ChatPage(
-      {super.key, required this.rooms, required this.account, required this.theme, this.embedded = false, this.focus});
+      {super.key,
+      required this.rooms,
+      required this.account,
+      required this.theme,
+      this.embedded = false,
+      this.active = true,
+      this.write = false,
+      this.focus});
 
   /// Meist ein Chat, bei zusammengefassten Personen mehrere. Der erste ist der aktuellste.
   final List<Room> rooms;
   final AccountService account;
   final ThemeSettings theme;
   final bool embedded;
+
+  /// Gelten hier gerade die Tastenkürzel?
+  final bool active;
+
+  /// Gleich ins Textfeld, weil der Chat mit der Tastatur geöffnet wurde.
+  final bool write;
 
   /// Fundstelle aus der Suche, die angezeigt werden soll.
   final Event? focus;
@@ -142,11 +158,27 @@ class _ChatPageState extends State<ChatPage> {
   bool _thinking = false;
   Contact? _contact;
   Map<String, String> _transcripts = const {};
+
+  /// Übersetzungen, solange der Chat offen ist.
+  Map<String, String> _translations = const {};
   late final StreamSubscription<SyncUpdate> _sync;
+
+  /// Ausgewählte Nachrichten. Leer heißt: keine Auswahl.
+  final _marked = <String>{};
+  ModalRoute<Object?>? _route;
+  Timer? _saving;
+
+  /// Der Entwurf, solange im Textfeld eine ältere Nachricht bearbeitet wird.
+  Draft? _aside;
 
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+    _restoreDraft();
+    _input.addListener(_saveSoon);
+    widget.account.planned.refresh().catchError((Object e) => Logs().w('Scheduled messages not available', e)).ignore();
+    if (widget.write) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focusNode.requestFocus() : null);
     Background.visible.addAll([for (final r in widget.rooms) r.id]);
     _load();
     _loadTranscripts();
@@ -175,6 +207,7 @@ class _ChatPageState extends State<ChatPage> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    _route = ModalRoute.of(context);
     if (_entered || _entering != null) return;
     final route = ModalRoute.of(context), a = route?.animation;
     // Im ersten Bild misst Flutter die Seite unsichtbar aus und meldet den
@@ -195,8 +228,11 @@ class _ChatPageState extends State<ChatPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
     _entering?.removeStatusListener(_onEntering);
     _atEnd.dispose();
+    _saving?.cancel();
+    _saveDraft();
     Background.visible.removeAll([for (final r in widget.rooms) r.id]);
     widget.account.store.removeListener(_changed);
     _sync.cancel();
@@ -210,6 +246,138 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _changed() => mounted ? setState(() {}) : null;
+
+  Draft get _draft => (text: _input.text, replyRoom: _reply?.room.id, replyEvent: _reply?.eventId.toString());
+
+  void _restoreDraft() {
+    final draft = widget.account.drafts.of(widget.rooms);
+    if (draft == null) return;
+    _input.text = draft.text;
+    final room = widget.rooms.where((r) => r.id == draft.replyRoom).firstOrNull, id = draft.replyEvent;
+    if (room == null || id == null) return;
+    room.getEventById(EventId(id)).then((e) {
+      if (mounted && e != null && !e.redacted && _reply == null && _edit == null && _input.text.isNotEmpty) {
+        setState(() => _reply = e);
+      }
+    }).ignore();
+  }
+
+  void _saveSoon() {
+    _saving?.cancel();
+    _saving = Timer(const Duration(milliseconds: 400), _saveDraft);
+  }
+
+  void _saveDraft() => widget.account.drafts.save(widget.rooms, _aside ?? _draft);
+
+  void _startEdit(Event e, String text) {
+    _aside ??= _draft;
+    setState(() => (_edit = e, _reply = null));
+    _input.text = text;
+    _focusNode.requestFocus();
+  }
+
+  /// Antwort oder Bearbeitung ist erledigt. Danach steht wieder der Entwurf da.
+  void _done() {
+    if (!mounted) return;
+    final aside = _aside;
+    _aside = null;
+    setState(() => _reply = _edit = null);
+    if (aside != null) _input.text = aside.text;
+    _saveSoon();
+  }
+
+  bool _onKey(KeyEvent e) {
+    if (!mounted || !widget.active || !(_route?.isCurrent ?? true)) return false;
+    switch (shortcutOf(e)) {
+      case Shortcut.find:
+        _search();
+      case Shortcut.close when _marked.isNotEmpty:
+        setState(_marked.clear);
+      default:
+        return false;
+    }
+    return true;
+  }
+
+  void _mark(List<Event> row) => setState(() {
+        final ids = {for (final e in row) e.eventId.toString()};
+        ids.any(_marked.contains) ? _marked.removeAll(ids) : _marked.addAll(ids);
+      });
+
+  /// Die Auswahl in der Reihenfolge des Verlaufs, älteste zuerst.
+  List<Event> get _chosen => [for (final e in _events.reversed) if (_marked.contains(e.eventId)) e];
+
+  Future<void> _copyMarked(List<Event> chosen) async {
+    final text = [for (final e in chosen) ?_words(e)].join('\n');
+    setState(_marked.clear);
+    await Clipboard.setData(ClipboardData(text: text));
+    _say(tr('Copied.'));
+  }
+
+  Future<void> _deleteMarked(List<Event> chosen) async {
+    final everyone = chosen.every((e) => e.room.can('delete'));
+    final yes = await showDialog<bool>(
+        context: context,
+        builder: (c) => AlertDialog(
+              title: Text(tr('Delete {0} messages?', [chosen.length])),
+              content: Text(everyone
+                  ? tr('They are deleted for everyone in the chat.')
+                  : tr('They are only deleted here. The others keep them.')),
+              actions: [
+                TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
+                TextButton(
+                    style: TextButton.styleFrom(foregroundColor: Theme.of(c).colorScheme.error),
+                    onPressed: () => Navigator.pop(c, true),
+                    child: Text(tr('Delete'))),
+              ],
+            ));
+    if (yes != true || !mounted) return;
+    setState(_marked.clear);
+    await _try(() async {
+      for (final e in chosen) {
+        await e.redactEvent();
+      }
+    });
+  }
+
+  AppBar _markBar() {
+    final chosen = _chosen, own = widget.account.client.userID;
+    return AppBar(
+        leading: IconButton(
+            tooltip: tr('End selection'), icon: const Icon(Icons.close), onPressed: () => setState(_marked.clear)),
+        title: Text(tr('{0} selected', [chosen.length])),
+        actions: [
+          if (chosen.any((e) => _words(e) != null))
+            IconButton(tooltip: tr('Copy'), icon: const Icon(Icons.copy_outlined), onPressed: () => _copyMarked(chosen)),
+          if (chosen.isNotEmpty && chosen.every((e) => canForward(_display(e))))
+            IconButton(
+                tooltip: tr('Forward'), icon: const Icon(Icons.forward), onPressed: () => _forwardAll(chosen)),
+          if (chosen.isNotEmpty && chosen.every((e) => e.senderId == own && e.canRedact && !e.redacted && e.status.isSent))
+            IconButton(tooltip: tr('Delete'), icon: const Icon(Icons.delete_outline), onPressed: () => _deleteMarked(chosen)),
+        ]);
+  }
+
+  /// Was sich an einer Nachricht lesen, kopieren und übersetzen lässt.
+  String? _words(Event e) {
+    final d = _display(e);
+    if (d.redacted || d.type == EventTypes.Encrypted) return null;
+    if (_transcripts[e.eventId] case final heard?) return heard;
+    if (Poll.of(d) case final poll?) return poll.text;
+    return forwardsText(d) ? d.plaintextBody : captionOf(d);
+  }
+
+  Future<void> _translate(Event e, String text) async {
+    final ai = Ai(_needKey());
+    setState(() => _translations = {..._translations, e.eventId: tr('Translating …')});
+    try {
+      final done = (await ai.translate(text)).trim();
+      if (done.isEmpty) throw StateError('Empty translation');
+      if (mounted) setState(() => _translations = {..._translations, e.eventId: done});
+    } catch (_) {
+      if (mounted) setState(() => _translations = {..._translations}..remove(e.eventId));
+      rethrow;
+    }
+  }
 
   Future<void> _loadTranscripts() async {
     final all = <String, String>{};
@@ -383,13 +551,15 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  Future<void> _actions(Event e, {bool stack = false}) async {
+  Future<void> _actions(Event e, List<Event> row) async {
+    final stack = row.length > 1;
     final tl = _timelines[e.room.id]!;
     final own = e.senderId == e.room.client.userID;
     final display = e.getDisplayEvent(tl);
     final poll = Poll.of(display);
     final text = poll == null && display.messageType == MessageTypes.Text;
     final store = widget.account.store;
+    final words = poll == null && !stack && _transcripts[e.eventId] != tr('Converting …') ? _words(e) : null;
     await showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
@@ -423,6 +593,12 @@ class _ChatPageState extends State<ChatPage> {
                   () => Clipboard.setData(ClipboardData(text: poll?.text ?? display.plaintextBody))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
               item(Icons.notes, tr('Convert to text'), () => _transcribe(e)),
+            if (words != null)
+              _translations.containsKey(e.eventId)
+                  ? item(Icons.translate, tr('Hide translation'),
+                      () async => setState(() => _translations = {..._translations}..remove(e.eventId)))
+                  : item(Icons.translate, tr('Translate'), () => _translate(e, words)),
+            if (!stack && canForward(display)) item(Icons.forward, tr('Forward'), () => _forward(e)),
             if (e.status.isSynced)
               item(store.isBookmarked(e.eventId) ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
                   store.isBookmarked(e.eventId) ? tr('Remove bookmark') : tr('Bookmark'),
@@ -433,16 +609,13 @@ class _ChatPageState extends State<ChatPage> {
                 _say(tr('Saved. You\'ll find it under Stickers when writing.'));
               }),
             if (own && text && e.room.can('edit'))
-              item(Icons.edit_outlined, tr('Edit'), () async {
-                setState(() => (_edit = e, _reply = null));
-                _input.text = display.plaintextBody;
-                _focusNode.requestFocus();
-              }),
+              item(Icons.edit_outlined, tr('Edit'), () async => _startEdit(e, display.plaintextBody)),
             // Bei einem Stapel wäre nicht klar, welches Bild gemeint ist. Einzeln geht es im Vollbild.
             if (own && e.canRedact && !stack)
               e.room.can('delete')
                   ? item(Icons.delete_outline, tr('Delete for everyone'), () async => e.redactEvent())
                   : item(Icons.delete_outline, tr('Delete only here'), () async => e.redactEvent()),
+            item(Icons.checklist, tr('Select several'), () async => _mark(row)),
             if (store.groqKey.isEmpty && display.messageType == MessageTypes.Audio)
               Padding(
                   padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
@@ -512,15 +685,20 @@ class _ChatPageState extends State<ChatPage> {
         null => const {},
       };
 
-  Future<void> _forward(Event e) async {
-    final d = _display(e);
+  Future<void> _forward(Event e) => _forwardAll([e]);
+
+  Future<void> _forwardAll(List<Event> chosen) async {
+    final all = [for (final e in chosen) _display(e)];
+    final types = {for (final d in all) if (!forwardsText(d)) d.messageType};
     final rooms = await Navigator.of(context).push<List<Room>>(
-        MaterialPageRoute(builder: (_) => ForwardPage(client: widget.account.client, types: {d.messageType})));
+        MaterialPageRoute(builder: (_) => ForwardPage(client: widget.account.client, types: types)));
     if (rooms == null) return;
+    if (mounted) setState(_marked.clear);
     await _try(() async {
       for (final r in rooms) {
-        final content = forwardContent(d, r);
-        await (d.type == EventTypes.Sticker ? sendStickerContent(r, content) : r.sendEvent(content));
+        for (final d in all) {
+          await forwardTo(d, r);
+        }
       }
       _say(tr('Forwarded.'));
     });
@@ -563,7 +741,9 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _startReply(Event e) {
-    setState(() => (_reply = e, _edit = null));
+    if (_edit != null) _done();
+    setState(() => _reply = e);
+    _saveSoon();
     _focusNode.requestFocus();
   }
 
@@ -635,9 +815,10 @@ class _ChatPageState extends State<ChatPage> {
   /// Zeigt den Verlauf rund um eine Nachricht.
   Future<void> _goTo(Event e) async {
     _drop();
+    if (_edit != null) _done();
     setState(() {
       _found = e;
-      _reply = _edit = null;
+      _reply = null;
       // Sonst bliebe eine Fundstelle aus einem ausgeblendeten Chat unsichtbar.
       if (_only != e.room.id) _only = null;
     });
@@ -650,6 +831,7 @@ class _ChatPageState extends State<ChatPage> {
     }
     _timelines.clear();
     _rows.clear();
+    _marked.clear();
     _fresh.clear();
     _newest = null;
   }
@@ -667,7 +849,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _search() async {
     final e = await Navigator.of(context)
-        .push<Event>(MaterialPageRoute(builder: (_) => SearchPage(rooms: widget.rooms)));
+        .push<Event>(MaterialPageRoute(builder: (_) => SearchPage(history: widget.account.history, rooms: widget.rooms)));
     if (e != null && mounted) await _try(() => _goTo(e));
   }
 
@@ -703,8 +885,8 @@ class _ChatPageState extends State<ChatPage> {
     final canCall = _room.isDirectChat && _room.network != null;
     final mobile = _room.network?.id == 'whatsapp' || _room.network?.id == 'signal';
     final auto = store.autoTranscribe.contains(_room.id);
-    return Scaffold(
-      appBar: AppBar(
+    final page = Scaffold(
+      appBar: _marked.isNotEmpty ? _markBar() : AppBar(
           automaticallyImplyLeading: !widget.embedded,
           titleSpacing: widget.embedded ? 16 : 0,
           bottom: _thinking
@@ -795,6 +977,15 @@ class _ChatPageState extends State<ChatPage> {
                                 onPressed: _toEnd,
                                 child: const Icon(Icons.keyboard_arrow_down))))),
           ])),
+          ListenableBuilder(
+              listenable: widget.account.planned,
+              builder: (context, _) => switch (widget.account.planned.of(widget.rooms)) {
+                    [] => const SizedBox.shrink(),
+                    final list => _PlannedLine(list, onTap: () async {
+                        await Navigator.of(context).push(MaterialPageRoute<void>(
+                            builder: (_) => PlannedPage(account: widget.account, rooms: widget.rooms)));
+                      }),
+                  }),
           Composer(
               account: widget.account,
               room: _room,
@@ -803,12 +994,14 @@ class _ChatPageState extends State<ChatPage> {
               reply: _reply,
               edit: _edit,
               merged: widget.rooms.length > 1,
-              onDone: () {
-                if (mounted) setState(() => _reply = _edit = null);
-              }),
+              onDone: _done),
         ]),
       ),
     );
+    return PopScope(
+        canPop: _marked.isEmpty,
+        onPopInvokedWithResult: (popped, _) => popped || _marked.isEmpty ? null : setState(_marked.clear),
+        child: page);
   }
 
   /// Schmale Leiste über dem Verlauf, um nur ein Netzwerk zu zeigen und darüber zu schreiben.
@@ -902,6 +1095,7 @@ class _ChatPageState extends State<ChatPage> {
         final first = newDay || older.senderId != e.senderId;
         final showNetwork = newDay || older.room.id != e.room.id;
         final bookmarked = row.any((x) => marks.contains(x.eventId));
+        final marked = row.any((x) => _marked.contains(x.eventId)), choosing = _marked.isNotEmpty;
         final private = canWritePrivately(e.room, e.senderId), canReply = e.room.can('reply');
         // Alles, wovon das Aussehen der Zeile abhängt.
         final from = <Object?>[
@@ -914,6 +1108,7 @@ class _ChatPageState extends State<ChatPage> {
           ],
           timeline, day, first, many, showNetwork, bookmarked, private, canReply, //
           e.room.isGroup, e.senderFromMemoryOrFallback.calcDisplayname(), _transcripts[e.eventId],
+          _translations[e.eventId], marked, choosing, //
           small.contains(e.room.id), widget.theme.radius, widget.theme.bubble, widget.theme.accent, language,
         ];
         // Ein Zitat hängt auch an der zitierten Nachricht, die Fundstelle an den Farben der Liste.
@@ -923,7 +1118,11 @@ class _ChatPageState extends State<ChatPage> {
         }
         final content = Column(children: [
           if (day != null) _DayMark(day),
-          ColoredBox(
+          _Choosable(
+              on: choosing,
+              marked: marked,
+              onTap: () => _mark(row),
+              child: ColoredBox(
               color: found ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.18) : Colors.transparent,
               child: MessageBubble(
                   event: e,
@@ -936,13 +1135,14 @@ class _ChatPageState extends State<ChatPage> {
                   network: many ? e.room.network : null,
                   showNetwork: showNetwork,
                   transcript: _transcripts[e.eventId],
+                  translation: _translations[e.eventId],
                   collapsed: small.contains(e.room.id),
                   bookmarked: bookmarked,
                   onName: private ? () => _private(e) : null,
                   onReply: canReply ? () => _startReply(e) : null,
-                  onActions: () => _actions(e, stack: row.length > 1),
+                  onActions: () => _actions(e, row),
                   onOpen: () => _open(e),
-                  onReact: _react)),
+                  onReact: _react))),
         ]);
         final built = Arriving(
             key: found ? _target : ValueKey(id), isNew: () => _fresh.remove(id), child: content);
@@ -1012,6 +1212,68 @@ class _ArrivingState extends State<Arriving> with SingleTickerProviderStateMixin
           clipBehavior: _shown.isCompleted ? Clip.none : Clip.hardEdge,
           child: Align(alignment: Alignment.topCenter, heightFactor: _curve.value, child: child)),
       child: FadeTransition(opacity: _curve, child: widget.child));
+}
+
+/// Während einer Auswahl zählt ein Tipp irgendwo in der Zeile, und nichts darin reagiert selbst.
+class _Choosable extends StatelessWidget {
+  const _Choosable({required this.on, required this.marked, required this.onTap, required this.child});
+  final bool on, marked;
+  final VoidCallback onTap;
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    // Der Aufbau bleibt gleich, sonst verlören Bilder und Sprachnachrichten ihren Zustand.
+    return Semantics(
+        selected: on ? marked : null,
+        button: on ? true : null,
+        child: GestureDetector(
+            behavior: on ? HitTestBehavior.opaque : HitTestBehavior.deferToChild,
+            onTap: on ? onTap : null,
+            child: ColoredBox(
+                color: marked ? s.primary.withValues(alpha: 0.18) : Colors.transparent,
+                child: Row(children: [
+                  if (on)
+                    Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: Icon(marked ? Icons.check_circle : Icons.circle_outlined,
+                            size: 22, color: marked ? s.primary : s.onSurfaceVariant)),
+                  Expanded(key: const ValueKey('row'), child: AbsorbPointer(absorbing: on, child: child)),
+                ]))));
+  }
+}
+
+/// Zeile über dem Textfeld, solange für diesen Chat noch etwas geplant ist.
+class _PlannedLine extends StatelessWidget {
+  const _PlannedLine(this.planned, {required this.onTap});
+  final List<Planned> planned;
+  final VoidCallback onTap;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context), s = t.colorScheme;
+    final next = planned.first;
+    return Padding(
+        padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+        child: Material(
+            color: s.surface,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+                onTap: onTap,
+                child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                    child: Row(spacing: 10, children: [
+                      Icon(Icons.schedule_send_outlined, size: 20, color: s.primary, semanticLabel: tr('Scheduled')),
+                      Expanded(
+                          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(tr('{0} at {1}', [futureDay(next.at), clock(next.at)]), style: t.textTheme.labelMedium),
+                        Text(next.label.replaceAll('\n', ' '),
+                            maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodySmall),
+                      ])),
+                      if (planned.length > 1) Text(tr('{0} more', [planned.length - 1]), style: t.textTheme.labelMedium),
+                      Icon(Icons.chevron_right, size: 20, color: s.onSurfaceVariant),
+                    ])))));
+  }
 }
 
 class _DayMark extends StatelessWidget {

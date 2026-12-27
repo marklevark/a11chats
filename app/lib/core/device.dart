@@ -48,7 +48,7 @@ class Device {
       final a = (c.arguments as Map?)?.cast<String, dynamic>() ?? const {};
       switch (c.method) {
         case 'open':
-          _opened.add(a['room'] as String);
+          _open(a['room'] as String);
         case 'shared':
           _shared.add(null);
         case 'reply':
@@ -73,6 +73,14 @@ class Device {
   Stream<String> get opened => _opened.stream;
   void openChat(String room) => _opened.add(room);
 
+  /// So nennt Android die Seite „Netzwerke“, wenn eine Meldung dazu angetippt wurde.
+  static const _networksPage = 'a11:networks';
+  final _networks = StreamController<void>.broadcast();
+
+  /// Eine Meldung über ein getrenntes Netzwerk wurde angetippt.
+  Stream<void> get networks => _networks.stream;
+  void _open(String room) => room == _networksPage ? _networks.add(null) : _opened.add(room);
+
   final _shared = StreamController<void>.broadcast();
 
   /// Eine andere App hat etwas geteilt, abzuholen mit [takeShared].
@@ -96,7 +104,12 @@ class Device {
   }
 
   /// Chat, mit dem die App gestartet wurde.
-  Future<String?> initialRoom() => _call('initialRoom');
+  Future<String?> initialRoom() async {
+    final room = await _call<String>('initialRoom');
+    if (room != _networksPage) return room;
+    _networks.add(null);
+    return null;
+  }
 
   Future<bool> askNotifications() async =>
       kIsWeb ? web.askPermission() : await _call<bool>('askNotifications') ?? false;
@@ -196,6 +209,15 @@ class Device {
       'group': group,
     });
   }
+
+  /// Meldet, dass ein Netzwerk nicht mehr verbunden ist. Eine neue Meldung ersetzt die alte.
+  Future<void> notifyNetwork(String id, String title, String text) async => kIsWeb
+      ? web.show('network-$id', title, text, () => _networks.add(null))
+      : await _call<void>('notifyNetwork', {'id': id, 'title': title, 'text': text});
+  Future<void> cancelNetwork(String id) => _call('cancelNetwork', {'id': id});
+
+  /// Kostet die Verbindung womöglich Datenvolumen? Der Browser verrät es nicht.
+  Future<bool> metered() async => await _call<bool>('metered') ?? false;
 
   Future<void> cancelNotification(String room) => _call('cancel', {'room': room});
 

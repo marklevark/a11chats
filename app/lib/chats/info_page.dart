@@ -164,7 +164,7 @@ class _InfoPageState extends State<InfoPage> {
     final status = [
       r.archived ? tr('archived') : tr('in the chat list'),
       if (r.isFavourite) tr('pinned'),
-      if (r.muted) tr('muted'),
+      if (r.muted) tr('muted') else if (notifyOf(widget.account, r) == Notify.mentions) tr('only mentions'),
       if (away) tr('snoozed until {0}', ['${futureDay(snoozed)}, ${clock(snoozed)}']),
     ].join(', ');
     final marks = store.bookmarks.where((b) => widget.rooms.any((x) => x.id == b.room)).length;
@@ -229,9 +229,13 @@ class _InfoPageState extends State<InfoPage> {
                     button(mobile || net.id == 'gmessages' ? Icons.call_outlined : Icons.open_in_new,
                         mobile || net.id == 'gmessages' ? tr('Call') : tr('Open'), () => widget.onCall(video: false)),
                   if (!group && mobile) button(Icons.videocam_outlined, tr('Video'), () => widget.onCall(video: true)),
-                  button(Icons.search, tr('Search'), () => _jump(SearchPage(rooms: widget.rooms))),
-                  button(r.muted ? Icons.notifications_off_outlined : Icons.notifications_outlined,
-                      r.muted ? tr('Unmute') : tr('Mute'), () => _try(() => toggleMute(r))),
+                  button(Icons.search, tr('Search'), () => _jump(SearchPage(history: widget.account.history, rooms: widget.rooms))),
+                  if (!group)
+                    button(r.muted ? Icons.notifications_off_outlined : Icons.notifications_outlined,
+                        r.muted ? tr('Unmute') : tr('Mute'), () => _try(() => toggleMute(r)))
+                  else
+                    button(describeNotify(notifyOf(widget.account, r)).$1, tr('Notifications'),
+                        () => _try(() => chooseNotify(context, widget.account, r))),
                 ])),
             const SizedBox(height: 12),
             if (group)
@@ -240,7 +244,7 @@ class _InfoPageState extends State<InfoPage> {
                       .push(MaterialPageRoute<void>(builder: (_) => MembersPage(room: r, account: widget.account))),
                   sub: '${r.summary.mJoinedMemberCount ?? 0}'),
             row(Icons.photo_library_outlined, tr('Media, files and links'),
-                () => _jump(SearchPage(rooms: widget.rooms, kind: Kind.media))),
+                () => _jump(SearchPage(history: widget.account.history, rooms: widget.rooms, kind: Kind.media))),
             row(Icons.bookmark_outline, tr('Bookmarks'),
                 () => _jump(BookmarksPage(account: widget.account, rooms: widget.rooms)), sub: '$marks'),
             row(Icons.sell_outlined, tr('Labels'), () => _try(() => editLabels(context, r)), sub: r.labels.join(', ')),

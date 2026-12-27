@@ -1,0 +1,512 @@
+import 'dart:convert';
+
+import 'package:a11chats/api.dart';
+import 'package:a11chats/chats/bubble.dart';
+import 'package:a11chats/chats/chat_page.dart';
+import 'package:a11chats/chats/chats_page.dart';
+import 'package:a11chats/chats/composer.dart';
+import 'package:a11chats/chats/forward_page.dart';
+import 'package:a11chats/core/account.dart';
+import 'package:a11chats/core/background.dart';
+import 'package:a11chats/core/networks.dart';
+import 'package:a11chats/core/schedule.dart';
+import 'package:a11chats/planned_page.dart';
+import 'package:a11chats/theme.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:matrix/matrix.dart' hide Visibility;
+import 'package:shared_preferences/shared_preferences.dart';
+// ignore: implementation_imports
+import 'package:vodozemac/src/generated/frb_generated.dart' show RustLib, RustLibApi;
+
+const anna = '@whatsapp_1:example.org', me = '@me:example.org';
+
+/// Entwürfe, Erwähnungen, Auswahl, Tastenkürzel und Geplantes, wie man sie bedient.
+void main() {
+  late SharedPreferences prefs;
+  late _Client c;
+  late AccountService account;
+  late List<_Room> rooms;
+  setUpAll(() async {
+    await initializeDateFormatting();
+    RustLib.initMock(api: _Crypto());
+  });
+
+  Event text(Room r, String id, String body, int minute, {bool own = false}) => Event(
+      content: {'msgtype': 'm.text', 'body': body},
+      type: EventTypes.Message,
+      eventId: EventId(id),
+      senderId: UserId(own ? me : anna),
+      status: EventStatus.synced,
+      originServerTs: DateTime(2026, 12, 20, 12, minute),
+      room: r);
+
+  setUp(() async {
+    SharedPreferences.setMockInitialValues({'dataKey': base64Encode(List.filled(32, 5))});
+    prefs = await SharedPreferences.getInstance();
+    c = _Client()
+      ..userID = UserId(me)
+      ..homeserver = Uri.parse('https://example.org')
+      ..accessToken = 'token';
+    rooms = [];
+    for (final (i, name) in ['Familie', 'Arbeit', 'Verein'].indexed) {
+      final r = _Room('!$i:example.org', c);
+      void state(String type, String key, Map<String, Object?> content) =>
+          // ignore: invalid_use_of_internal_member
+          r.setState(StrippedStateEvent(type: type, content: content, senderId: UserId(anna), stateKey: key));
+      state('m.room.name', '', {'name': name});
+      state('m.room.member', anna, {'membership': 'join', 'displayname': 'Anna Lena'});
+      state('m.bridge', 'x', {'bridgebot': '@whatsappbot:example.org'});
+      final events = [
+        text(r, '\$$i-own', 'Von mir $i', 3, own: true),
+        text(r, '\$$i-b', 'Zweite $i', 2),
+        text(r, '\$$i-a', 'Erste $i', 1),
+      ];
+      c.db.events[r.id] = events;
+      // ignore: invalid_use_of_internal_member
+      r.lastEvent = text(r, '\$$i-own', 'Von mir $i', 30 - i, own: true);
+      c.rooms.add(r);
+      rooms.add(r);
+    }
+    account = AccountService(c, prefs);
+  });
+
+  Future<void> settle(WidgetTester t) async {
+    for (var i = 0; i < 8; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+    }
+  }
+
+  Future<void> chat(WidgetTester t) async {
+    await t.pumpWidget(MaterialApp(
+        key: UniqueKey(), home: ChatPage(rooms: [rooms[0]], account: account, theme: ThemeSettings(prefs))));
+    await settle(t);
+  }
+
+  Future<void> list(WidgetTester t, {bool wide = false}) async {
+    t.view
+      ..physicalSize = wide ? const Size(1300, 800) : const Size(420, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: ChatsPage(account: account, theme: ThemeSettings(prefs), onOpenNetworks: () {}))));
+    await settle(t);
+  }
+
+  Future<void> close(WidgetTester t) async {
+    await t.pumpWidget(const SizedBox());
+    account.imports.dispose();
+    account.planned.clear();
+    await t.pump(const Duration(minutes: 1));
+  }
+
+  final field = find.descendant(of: find.byType(Composer), matching: find.byType(TextField));
+  String typed(WidgetTester t) => t.widget<TextField>(field).controller!.text;
+  Finder bubble(String id) =>
+      find.byWidgetPredicate((w) => w is MessageBubble && w.event.eventId.toString() == id);
+  Finder words(String id) => find.descendant(of: bubble(id), matching: find.byType(RichText)).first;
+  Future<void> chord(WidgetTester t, List<LogicalKeyboardKey> held, LogicalKeyboardKey key) async {
+    for (final k in held) {
+      await t.sendKeyDownEvent(k);
+    }
+    await t.sendKeyEvent(key);
+    for (final k in held.reversed) {
+      await t.sendKeyUpEvent(k);
+    }
+    await settle(t);
+  }
+
+  testWidgets('Ein Entwurf bleibt beim Verlassen, steht in der Liste und geht mit dem Senden', (t) async {
+    await chat(t);
+    await t.enterText(field, 'Halb fertig');
+    await t.pumpWidget(const SizedBox());
+    await t.pump();
+    await list(t);
+    expect(find.text('Draft: Halb fertig'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await chat(t);
+    expect(typed(t), 'Halb fertig');
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await settle(t);
+    expect(rooms[0].sent.single['body'], 'Halb fertig');
+    expect(account.drafts.of([rooms[0]]), isNull);
+    await close(t);
+  });
+
+  testWidgets('Beim Bearbeiten kommt der Entwurf danach zurück', (t) async {
+    await chat(t);
+    await t.enterText(field, 'Mein Entwurf');
+    await t.longPress(words(r'$0-own'));
+    await settle(t);
+    await t.tap(find.text('Edit'));
+    await settle(t);
+    expect(typed(t), 'Von mir 0');
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect(typed(t), 'Mein Entwurf');
+    expect(account.drafts.of([rooms[0]])?.text, 'Mein Entwurf');
+    await close(t);
+  });
+
+  testWidgets('@ schlägt Mitglieder vor, Enter wählt und erst das nächste sendet', (t) async {
+    await chat(t);
+    await t.enterText(field, 'Hallo @lena');
+    await settle(t);
+    final row = find.descendant(of: find.byType(Composer), matching: find.text('Anna Lena'));
+    expect(row, findsOneWidget);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(t);
+    expect(typed(t), 'Hallo @Anna Lena ');
+    expect(row, findsNothing);
+    expect(rooms[0].sent, isEmpty);
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(t);
+    expect(rooms[0].sent.single['m.mentions'], {'user_ids': [anna]});
+    // Mit Escape geschlossen, bleibt das Getippte stehen.
+    await t.enterText(field, '@an');
+    await settle(t);
+    await t.sendKeyEvent(LogicalKeyboardKey.escape);
+    await settle(t);
+    expect((row.evaluate().length, typed(t)), (0, '@an'));
+    await close(t);
+  });
+
+  testWidgets('/ am Anfang fügt einen Textbaustein ein', (t) async {
+    await t.runAsync(() async {
+      await account.store.setSnippet(null, 'Melde mich später');
+      await account.store.setSnippet(null, 'Bin');
+      await account.store.setSnippet('Bin', 'Bin unterwegs');
+    });
+    expect(account.store.snippets, ['Bin unterwegs', 'Melde mich später']);
+    await chat(t);
+    await t.enterText(field, '/spät');
+    await settle(t);
+    await t.tap(find.descendant(of: find.byType(Composer), matching: find.text('Melde mich später')));
+    await settle(t);
+    expect(typed(t), 'Melde mich später');
+    await t.enterText(field, 'und/oder');
+    await settle(t);
+    expect(find.text('Bin unterwegs'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Mehrere Nachrichten: auswählen, löschen, weiterleiten', (t) async {
+    await chat(t);
+    await t.longPress(words(r'$0-a'));
+    await settle(t);
+    await t.tap(find.text('Select several'));
+    await settle(t);
+    expect(find.text('1 selected'), findsOneWidget);
+    await t.tap(bubble(r'$0-own'), warnIfMissed: false);
+    await settle(t);
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.byIcon(Icons.delete_outline), findsNothing, reason: 'eine ist nicht von mir');
+    await t.tap(find.byIcon(Icons.forward));
+    await settle(t);
+    expect(find.byType(ForwardPage), findsOneWidget);
+    await t.tap(find.text('Arbeit'));
+    await settle(t);
+    await t.tap(find.text('Send to 1'));
+    await settle(t);
+    expect([for (final m in rooms[1].sent) m['body']], ['Erste 0', 'Von mir 0'], reason: 'älteste zuerst');
+    expect(find.text('2 selected'), findsNothing);
+
+    // Zurück beendet zuerst die Auswahl.
+    await t.longPress(words(r'$0-own'));
+    await settle(t);
+    await t.tap(find.text('Select several'));
+    await settle(t);
+    expect(find.byIcon(Icons.delete_outline), findsOneWidget);
+    await t.binding.handlePopRoute();
+    await settle(t);
+    expect(find.text('1 selected'), findsNothing);
+    expect(find.byType(ChatPage), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Mehrere Chats: auswählen und archivieren', (t) async {
+    await list(t);
+    await t.longPress(find.text('Familie'));
+    await settle(t);
+    await t.dragUntilVisible(find.text('Select several'), find.byType(SingleChildScrollView).last, const Offset(0, -60));
+    await t.tap(find.text('Select several'));
+    await settle(t);
+    await t.tap(find.text('Verein'));
+    await settle(t);
+    expect(find.text('2 selected'), findsOneWidget);
+    expect(find.byType(ChatPage), findsNothing);
+    await t.tap(find.byTooltip('Archive'));
+    await settle(t);
+    expect([for (final r in rooms) r.calls], [['archive true'], <String>[], ['archive true']]);
+    expect(find.text('2 selected'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Tastenkürzel: Chat wechseln, archivieren, suchen, Übersicht', (t) async {
+    await list(t, wide: true);
+    const alt = LogicalKeyboardKey.altLeft, shift = LogicalKeyboardKey.shiftLeft, ctrl = LogicalKeyboardKey.controlLeft;
+    String? shown() => t.widgetList<ChatPage>(find.byType(ChatPage)).firstOrNull?.rooms.first.title;
+    await chord(t, [alt], LogicalKeyboardKey.arrowDown);
+    expect(shown(), 'Familie');
+    expect(t.widget<TextField>(field).focusNode!.hasFocus, isTrue, reason: 'gleich weiterschreiben');
+    await chord(t, [alt], LogicalKeyboardKey.arrowDown);
+    expect(shown(), 'Arbeit');
+    await chord(t, [alt], LogicalKeyboardKey.arrowUp);
+    expect(shown(), 'Familie');
+    await chord(t, [alt, shift], LogicalKeyboardKey.keyA);
+    expect(rooms[0].calls, ['archive true']);
+    await chord(t, [ctrl], LogicalKeyboardKey.keyK);
+    expect(t.widget<TextField>(field).focusNode!.hasFocus, isFalse);
+    expect(t.widgetList<TextField>(find.byType(TextField)).first.focusNode!.hasFocus, isTrue);
+    await chord(t, [alt, shift], LogicalKeyboardKey.keyH);
+    expect(find.text('Keyboard shortcuts'), findsOneWidget);
+    // Unter einem Dialog gelten sie nicht.
+    await chord(t, [alt], LogicalKeyboardKey.arrowDown);
+    expect(shown(), 'Familie');
+    await close(t);
+  });
+
+  testWidgets('Geplantes steht im Chat, mit Antwort, und lässt sich ändern', (t) async {
+    final r = rooms[0];
+    final at = DateTime.now().add(const Duration(hours: 30));
+    await t.runAsync(() => c.plan(r, {'msgtype': 'm.text', 'body': 'Später'}, at, inReplyTo: c.db.events[r.id]!.last));
+    expect(c.delayed.single.content['m.relates_to'], {'m.in_reply_to': {'event_id': r'$0-a'}});
+    await chat(t);
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await settle(t);
+    expect(find.text('Später'), findsOneWidget);
+    await t.tap(find.text('Später'));
+    await settle(t);
+    expect(find.byType(PlannedPage), findsOneWidget);
+    await t.runAsync(() async {
+      final p = (await c.planned()).single;
+      await c.replacePlanned(p, content: {'msgtype': 'm.text', 'body': 'Neuer Text'});
+    });
+    expect(c.delayed.single.content['body'], 'Neuer Text');
+    expect(c.delayed.single.content['m.relates_to'], isNotNull, reason: 'die Antwort bleibt eine Antwort');
+    await close(t);
+  });
+
+  testWidgets('Ein getrenntes Netzwerk steht über der Chatliste und führt zu den Netzwerken', (t) async {
+    var opened = 0;
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: ChatsPage(account: account, theme: ThemeSettings(prefs), onOpenNetworks: () => opened++))));
+    await settle(t);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+    await account.health.report('whatsapp', [
+      Account({'id': '1', 'state': {'state_event': 'BAD_CREDENTIALS'}})
+    ]);
+    await settle(t);
+    await t.tap(find.textContaining('WhatsApp is disconnected.'));
+    expect(opened, 1);
+    await account.health.report('whatsapp', [
+      Account({'id': '1', 'state': {'state_event': 'CONNECTED'}})
+    ]);
+    await settle(t);
+    expect(find.byIcon(Icons.warning_amber_rounded), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Die Übersetzung steht unter dem Original', (t) async {
+    final r = rooms[0];
+    final timeline = await r.getTimeline();
+    Future<void> show(String? translation) => t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: MessageBubble(
+                event: c.db.events[r.id]!.last,
+                timeline: timeline,
+                receipts: ReadReceipts(timeline),
+                theme: ThemeSettings(prefs),
+                first: true,
+                showName: false,
+                translation: translation,
+                onReply: null,
+                onActions: () {},
+                onOpen: () {},
+                onReact: (_, _) {}))));
+    await show(null);
+    expect(find.text('Translation'), findsNothing);
+    await show('First 0');
+    double top(String s) => t.getTopLeft(find.textContaining(s, findRichText: true).first).dy;
+    expect(top('First 0'), greaterThan(top('Erste 0')));
+    timeline.cancelSubscriptions();
+    await close(t);
+  });
+
+  testWidgets('„Nur bei Erwähnung“ meldet nur, was an mich geht', (t) async {
+    const channel = MethodChannel('a11chats/device');
+    final told = <Object?>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method == 'notify') told.add((call.arguments as Map)['text']);
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await t.runAsync(() => account.store.setMentionsOnly(rooms[0].id, true));
+    final background = Background(account, prefs);
+    Event now(Room r, String body, [Map<String, Object?> more = const {}]) => Event(
+        content: {'msgtype': 'm.text', 'body': body, ...more},
+        type: EventTypes.Message,
+        eventId: EventId('\$$body'),
+        senderId: UserId(anna),
+        status: EventStatus.synced,
+        originServerTs: DateTime.now(),
+        room: r);
+    for (final e in [
+      now(rooms[0], 'Geplauder'),
+      now(rooms[0], 'An dich', {'m.mentions': {'user_ids': [me]}}),
+      now(rooms[1], 'Andere Gruppe'),
+    ]) {
+      c.onNotification.add(e);
+    }
+    await settle(t);
+    expect(told, ['An dich', 'Andere Gruppe']);
+    background.dispose();
+    await close(t);
+  });
+
+  test('Geplante Datei: hochgeladen, mit Beschriftung und lesbarer Zeile', () async {
+    final r = rooms[0];
+    final file = MatrixFile(bytes: Uint8List.fromList([1, 2, 3]), name: 'plan.pdf', mimeType: 'application/pdf');
+    final p = Planned(
+        '1',
+        r,
+        DateTime.now(),
+        Event(
+            content: {'msgtype': 'm.file', 'body': 'Der Plan', 'filename': file.name, 'file': {'url': 'mxc://example.org/1'}},
+            type: EventTypes.Message,
+            eventId: EventId(r'$p'),
+            senderId: UserId(me),
+            originServerTs: DateTime.now(),
+            room: r));
+    expect((p.isFile, p.text, p.label), (true, 'Der Plan', 'plan.pdf: Der Plan'));
+    expect(() => c.plan(r, {}, DateTime.now()), throwsArgumentError);
+  });
+
+  test('Nur was sich weitergeben lässt, wird weitergeleitet', () {
+    final r = rooms[0];
+    Event of(Map<String, Object?> content) => Event(
+        content: content,
+        type: EventTypes.Message,
+        eventId: EventId(r'$x'),
+        senderId: UserId(anna),
+        status: EventStatus.synced,
+        originServerTs: DateTime(2026),
+        room: r);
+    expect(canForward(of({'msgtype': 'm.text', 'body': 'Hallo'})), isTrue);
+    expect(canForward(of({'msgtype': 'm.image', 'body': 'a.png', 'url': 'mxc://example.org/a'})), isTrue);
+    expect(canForward(of({'msgtype': 'm.location', 'body': 'Hier', 'geo_uri': 'geo:1,2'})), isFalse);
+    expect(canForward(of({})), isFalse);
+    expect(r.network?.id, 'whatsapp');
+  });
+}
+
+class _Room extends Room {
+  _Room(String id, Client client)
+      : super(id: RoomId(id), client: client, summary: RoomSummary.fromJson({'m.joined_member_count': 4}));
+  final sent = <Map<String, dynamic>>[];
+  final calls = <String>[];
+  @override
+  bool get canSendDefaultMessages => true;
+  @override
+  Future<EventId?> sendEvent(Map<String, dynamic> content,
+      {String type = EventTypes.Message,
+      String? txid,
+      Event? inReplyTo,
+      EventId? editEventId,
+      EventId? threadRootEventId,
+      EventId? threadLastEventId,
+      bool displayPendingEvent = true}) async {
+    sent.add(content);
+    return EventId('\$${sent.length}');
+  }
+
+  @override
+  Future<void> setLowPriority(bool on) async => calls.add('archive $on');
+  @override
+  Future<void> setTyping(bool isTyping, {int? timeout}) async {}
+  @override
+  Future<void> setReadMarker(EventId? eventId, {String? mRead, bool? public}) async {}
+}
+
+typedef _Delayed = ({String id, Map<String, dynamic> content, DateTime since, int delay});
+
+class _Client extends Client {
+  _Client._(this.db, this.delayed)
+      : super('test', database: db, httpClient: MockClient((r) => _answer(r, delayed)));
+  factory _Client() => _Client._(_Database(), []);
+  final _Database db;
+  final List<_Delayed> delayed;
+  static int _next = 0;
+
+  static Future<http.Response> _answer(http.Request r, List<_Delayed> delayed) async {
+    http.Response json(Object body, [int status = 200]) =>
+        http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
+    final path = r.url.path;
+    if (r.url.queryParameters['org.matrix.msc4140.delay'] case final delay?) {
+      delayed.add((
+        id: 'd${_next++}',
+        content: jsonDecode(r.body) as Map<String, dynamic>,
+        since: DateTime.now(),
+        delay: int.parse(delay)
+      ));
+      return json({'delay_id': delayed.last.id});
+    }
+    if (path.contains('/account_data/') && r.method == 'PUT') return json({});
+    if (path.contains('delayed_events')) {
+      if (r.method == 'POST') {
+        final id = path.split('/').last;
+        delayed.removeWhere((d) => path.contains(d.id) || r.body.contains(d.id) || d.id == id);
+        return json({});
+      }
+      final list = [
+        for (final d in delayed)
+          {
+            'delay_id': d.id,
+            'room_id': '!0:example.org',
+            'type': 'm.room.message',
+            'delay': d.delay,
+            'running_since': d.since.millisecondsSinceEpoch,
+            'content': d.content,
+          }
+      ];
+      return json({'delayed_events': list, 'scheduled': list});
+    }
+    return json({'errcode': 'M_NOT_FOUND', 'error': 'nein'}, 404);
+  }
+}
+
+class _Database extends Fake implements DatabaseApi {
+  final events = <String, List<Event>>{};
+  @override
+  Future<List<Event>> getEventList(Room room, {int start = 0, bool onlySending = false, int? limit}) async =>
+      (events[room.id] ?? const []).skip(start).take(limit ?? 30).toList();
+  @override
+  Future<User?> getUser(UserId userId, Room room) async => null;
+  @override
+  Future<List<User>> getUsers(Room room) async => [];
+  @override
+  Future<List<Event>> getUnimportantRoomEventStatesForRoom(List<String> events, Room room) async => [];
+}
+
+class _Crypto extends Fake implements RustLibApi {
+  static Uint8List _mix(List<int> a, List<int> b) {
+    final out = Uint8List(32);
+    for (final (i, x) in [...a, ...b].indexed) {
+      out[i % 32] = (out[i % 32] * 31 + x) & 0xFF;
+    }
+    return out;
+  }
+
+  @override
+  Uint8List crateBindingsAesCtr({required List<int> input, required List<int> key, required List<int> iv}) {
+    final pad = _mix(key, iv);
+    return Uint8List.fromList([for (final (i, x) in input.indexed) x ^ pad[i % 32]]);
+  }
+
+  @override
+  Uint8List crateBindingsHmac({required List<int> key, required List<int> input}) => _mix(key, input);
+}
