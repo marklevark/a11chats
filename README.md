@@ -1,108 +1,90 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="150" alt="">
+
 # A11Chats
 
-Selbst gehosteter Posteingang für mehrere Messenger: WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn in einer App für Android und Web.
+**All your chats in one place, on your own server.**
 
-> **Status:** Vorabversion. Alle Funktionen sind gebaut und mit Testkonten geprüft, Erfahrung mit echten Konten über längere Zeit fehlt noch. Der Plan steht in [PLAN.md](PLAN.md).
+WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one inbox, for Android and the web.
 
-## Funktionen
+[Get started](#get-started) · [Server guide](docs/server.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [Deutsch](README.de.md)
 
-- Ein Posteingang für alle Netzwerke, mit kombinierbaren Filtern, Labels, Archiv, Anpinnen, Stummschalten und Zurückstellen
-- Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
-- Suche in allen Nachrichten, auch mit Tippfehlern, nach Zeitraum oder nur in Fotos, Dateien und Links
-- Infos zu Chats und Gruppen mit Mitgliedern, Medien, Lesezeichen und selbstlöschenden Nachrichten
-- Linkvorschauen, soweit das Netzwerk sie mitschickt. Die App ruft dafür keine Seiten auf
-- Geplante Nachrichten, Chats derselben Person zusammenfassen
-- Benachrichtigungen ohne Google oder andere Push-Dienste, auf Wunsch akkusparend über ein leeres Wecksignal von Google
-- Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
-- Text, Links, Fotos und Dateien aus anderen Apps teilen. Die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
-- Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
-- Farben, Sprechblasen und Hintergründe anpassbar
-- Oberfläche auf Englisch und Deutsch, weitere Sprachen sind je eine Datei in `app/lib/l10n`
+<img src="docs/images/phones.webp" width="860" alt="Three phone screens: the inbox with chats from all networks, a person whose WhatsApp and Signal chats are merged, and a dark group chat with a poll">
 
-## Aufbau
+</div>
 
-Ein Matrix-Server (Synapse) und die mautrix-Bridges laufen in Docker auf eigener Hardware. Die App spricht nur mit diesem Server. Suche, KI und geplante Nachrichten laufen in der App selbst, auf dem Server gibt es keinen Dienst, der mitliest.
+> [!NOTE]
+> A11Chats is a preview. All features are built and tested with test accounts, but long-term experience with real accounts is still missing.
 
-## Server einrichten
+## Features
 
-Voraussetzungen: Linux, Docker mit Compose, `cryptsetup`, `python3`, `openssl` und eine HTTPS-Adresse über einen Tunnel oder Reverse Proxy.
+**One inbox**
+- Chats from all networks in one list, with filters you can combine, labels, archive, pin, mute and snooze
+- Merge chats with the same person across networks and choose which one to reply on
+- Search all messages, even with typos, by date or only in photos, files and links
+
+**Everything you expect from a messenger**
+- Replies, reactions, editing, deleting, media, voice messages, stickers, GIFs and polls, as far as each network allows
+- Scheduled messages that go out even if your phone is off
+- Share from other apps, with your most used chats right in the Android share menu
+- Copy contacts to your address book and start calls in the original app
+- Customizable colors, bubbles and backgrounds. The app is available in English and German
+
+**Private by design**
+- Runs on your own hardware, with encrypted storage and nightly encrypted backups
+- Notifications without Google. Push via Google is optional and only sends an empty wake-up signal
+- Transcripts, summaries and reply suggestions via Groq, only with your own key and only when you ask for it
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.webp">
+  <img src="docs/images/desktop.webp" alt="The web app on a computer: chat list on the left, the open group chat on the right">
+</picture>
+
+## How it works
+
+```mermaid
+flowchart LR
+  N["WhatsApp<br>Signal<br>Google Messages<br>Instagram<br>LinkedIn"] <--> B
+  subgraph S["Your server"]
+    B["mautrix bridges"] <--> M["Matrix server<br>(Synapse)"]
+  end
+  M <-->|HTTPS| A["A11Chats<br>(Android, web)"]
+```
+
+A Matrix server and the [mautrix bridges](https://docs.mau.fi/bridges/) run in Docker on your own machine. The app only talks to this server. Search and AI run in the app, so there is no service on the server that reads along.
+
+All data is stored in an encrypted volume (LUKS2). Messages are also encrypted between the app and the bridges. Contact names, group names, times and reactions are not covered by that second layer. [What the encryption doesn't cover](docs/server.md#encryption)
+
+## Get started
+
+You need a Linux machine with Docker and an HTTPS address that points to it, through a tunnel or a reverse proxy.
+
+**1. Set up the server.** Download `a11chats-…-server.tar.gz` from the [latest release](https://github.com/tp-97/a11chats/releases/latest), then:
 
 ```sh
-# 1. Web-App bauen (Anleitung in app/README.md) und nach web/ kopieren
-# 2. Server einrichten
+mkdir a11chats
+tar -xzf a11chats-*-server.tar.gz -C a11chats
+cd a11chats
 ./install.sh
 ```
 
-Das Skript fragt nach Adresse, Benutzername und Passwort, richtet die Verschlüsselung ein und startet alles. Danach startet A11Chats auch nach Neustarts von selbst. Den angezeigten Notfall-Code gut aufheben.
+The script asks for an address, a username and a password, sets up encryption and starts everything. Its prompts are in German for now. Keep the recovery code it shows you in a safe place.
 
-WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden.
+**2. Install the app.** Get the APK from the same release. Most phones need the file ending in `arm64-v8a.apk`. The web app is available at your server's address.
 
-**Alter Verlauf:** Die Netzwerke liefern ältere Nachrichten nur beim Verbinden. Bei WhatsApp wird der volle Verlauf angefragt, wie weit er reicht, entscheidet WhatsApp. Das Handy sollte dabei entsperrt und im WLAN sein. Fotos und Sprachnachrichten, die WhatsApp und das Handy schon gelöscht haben, fehlen. Wie weit das Laden ist, steht in der App über der Chatliste und unter „Netzwerke“. Beim Trennen werden die Chats des Netzwerks aus A11Chats entfernt.
+**3. Connect your networks.** Sign in with the server address, username and password, then open “Networks” in the app.
 
-Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft.
+The [server guide](docs/server.md) covers requirements, message history, push, backups and updates.
 
-**Verschlüsselung:** Alle Daten liegen in einem verschlüsselten Speicher (LUKS2), Nachrichten sind zusätzlich zwischen App und Bridge verschlüsselt. Was das nicht abdeckt, steht in [PLAN.md](PLAN.md) unter 2.1.
+## Contributing
 
-## Push über Google (freiwillig)
+Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Building the app is described in [app/README.md](app/README.md), the design decisions in [PLAN.md](PLAN.md) (both in German).
 
-Ohne weiteres Zutun hält die Android-App selbst eine Verbindung zum Server. Das kommt ohne Google aus, braucht aber mehr Akku, und manche Handys beenden die Verbindung trotzdem. Mit einem eigenen, kostenlosen Firebase-Projekt weckt stattdessen Google die App, sobald etwas ankommt.
+## Please note
 
-**Was Google erfährt:** dass A11Chats auf dem Gerät installiert ist, wann ein Signal kommt und die IP-Adressen von Handy und Server. Text, Absender, Netzwerk und Chat stehen nicht im Signal. Die App holt die Nachricht danach direkt vom eigenen Server. Firebase Analytics ist nicht eingebaut.
+A11Chats is an independent project and not affiliated with any of the providers named here. Some bridges use unofficial interfaces, and providers may restrict or suspend accounts that use them.
 
-1. In der [Firebase-Konsole](https://console.firebase.google.com) ein Projekt anlegen, Google Analytics dabei ausschalten.
-2. Eine Android-App mit dem Paketnamen `org.a11chats.a11chats` hinzufügen und die `google-services.json` herunterladen. Die weiteren Schritte dort überspringen.
-3. Unter „Projekteinstellungen → Dienstkonten“ einen neuen privaten Schlüssel erzeugen. Diese Datei ist geheim.
-4. Beide Dateien auf den Server kopieren und dort einschalten:
+## License
 
-```sh
-scripts/push.sh on google-services.json dienstkonto.json
-```
-
-Danach die Schlüsseldatei löschen, eine Kopie liegt im verschlüsselten Speicher. Am Handy ist nichts einzurichten: Die App stellt sich beim nächsten Öffnen um, sobald ein Testsignal angekommen ist. Klappt das nicht oder fehlen die Google-Dienste, bleibt sie bei der eigenen Verbindung. Abschalten lässt es sich je Gerät unter „Einstellungen → Benachrichtigungen“ oder für alle mit `scripts/push.sh off`.
-
-## Backup
-
-`install.sh` richtet eine verschlüsselte Sicherung ein, die jede Nacht nach `BACKUP_DIR` läuft. Am besten liegt der Ordner auf einer anderen Festplatte, einstellbar in `.env`. Geöffnet wird sie mit dem Notfall-Code.
-
-```sh
-scripts/backup.sh status    # vorhandene Sicherungen
-scripts/backup.sh restore   # neueste Sicherung zurückholen
-```
-
-Nach einem Totalausfall: auf dem neuen Gerät `install.sh` mit derselben Adresse und demselben Benutzernamen ausführen, `BACKUP_DIR` in `.env` auf die alte Sicherung setzen und `scripts/backup.sh restore` starten. Gefragt wird nach dem alten Notfall-Code, er gilt auch weiterhin für die Sicherung.
-
-## Aktualisieren
-
-Am einfachsten per App. Einmal auf dem Server einschalten, das Backup muss dafür eingerichtet sein:
-
-```sh
-scripts/update.sh on
-```
-
-Danach gibt es in der App „Einstellungen → Server-Update“. Der Server macht ein Backup, prüft die Signatur der neuen Version, spielt sie ein und startet neu. Chats, Medien, Schlüssel und `.env` bleiben. Läuft danach etwas nicht, kehrt er von selbst zur vorherigen Version zurück. Eigene Änderungen an den mitgelieferten Dateien gehen beim Update verloren. Was passiert ist, steht in `update.log` im Datenordner.
-
-Die App kann das Update nur anstoßen, und nur mit dem Konto aus `OWNER`. Was eingespielt wird, entscheidet der Server: die neueste Version aus den [Releases](https://github.com/tp-97/a11chats/releases), signiert mit dem Schlüssel aus `config/release-signers` und neuer als die jetzige. Neue Hauptversionen von PostgreSQL gehen nur von Hand.
-
-Ohne App geht es mit `scripts/update.sh now`, aus dem Quellcode mit `git pull && scripts/setup.sh`. Beides nicht mischen, `update.sh` tauscht auch die Dateien im Git-Ordner aus.
-
-Die Android-App sucht selbst nach neuen Versionen in den [Releases](https://github.com/tp-97/a11chats/releases) und aktualisiert sich nach einem Tipp, zu finden unter „Einstellungen → App-Update“. Die Suche lässt sich dort abschalten.
-
-## Mitentwickeln
-
-Vor dem ersten Commit die Prüfung gegen Geheimnisse und persönliche Daten einschalten:
-
-```sh
-git config core.hooksPath .githooks
-```
-
-Eigene Suchmuster (Domain, Name, IP-Adressen) zeilenweise in `.private-patterns` eintragen. Die Datei bleibt lokal.
-
-## Hinweis
-
-A11Chats ist ein unabhängiges Projekt und steht in keiner Verbindung zu den genannten Anbietern. Die Bridges nutzen teils inoffizielle Schnittstellen; Anbieter können Konten einschränken oder sperren.
-
-## Lizenz
-
-[AGPL-3.0](LICENSE)
-
-Die Netzwerk-Logos stammen aus [Simple Icons](https://simpleicons.org) (CC0). Die Marken gehören ihren Inhabern, A11Chats steht mit ihnen in keiner Verbindung.
+[AGPL-3.0](LICENSE). The network logos come from [Simple Icons](https://simpleicons.org) (CC0), the trademarks belong to their owners. All people and messages in the screenshots are made up.

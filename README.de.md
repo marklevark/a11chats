@@ -1,0 +1,90 @@
+<div align="center">
+
+<img src="docs/images/logo.svg" width="150" alt="">
+
+# A11Chats
+
+**Alle Chats an einem Ort, auf dem eigenen Server.**
+
+WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn<br>in einem Posteingang, für Android und Web.
+
+[Loslegen](#loslegen) · [Serveranleitung](docs/server.de.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [English](README.md)
+
+<img src="docs/images/phones.webp" width="860" alt="Drei Handy-Ansichten: der Posteingang mit Chats aus allen Netzwerken, eine Person mit zusammengefasstem WhatsApp- und Signal-Chat und ein dunkler Gruppenchat mit Umfrage">
+
+</div>
+
+> [!NOTE]
+> A11Chats ist eine Vorabversion. Alle Funktionen sind gebaut und mit Testkonten geprüft, Erfahrung mit echten Konten über längere Zeit fehlt noch.
+
+## Funktionen
+
+**Ein Posteingang**
+- Chats aus allen Netzwerken in einer Liste, mit kombinierbaren Filtern, Labels, Archiv, Anpinnen, Stummschalten und Zurückstellen
+- Chats derselben Person über Netzwerke hinweg zusammenfassen und beim Antworten das Netzwerk wählen
+- Suche in allen Nachrichten, auch mit Tippfehlern, nach Zeitraum oder nur in Fotos, Dateien und Links
+
+**Alles, was ein Messenger können soll**
+- Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
+- Geplante Nachrichten, die auch bei ausgeschaltetem Handy rausgehen
+- Teilen aus anderen Apps, die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
+- Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
+- Farben, Sprechblasen und Hintergründe anpassbar, Oberfläche auf Englisch und Deutsch
+
+**Privat von Grund auf**
+- Läuft auf eigener Hardware, mit verschlüsseltem Speicher und verschlüsselter Sicherung jede Nacht
+- Benachrichtigungen ohne Google. Push über Google ist freiwillig und schickt nur ein leeres Wecksignal
+- Sprachnachrichten als Text, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.webp">
+  <img src="docs/images/desktop.webp" alt="Die Web-App am Computer: links die Chatliste, rechts der geöffnete Gruppenchat">
+</picture>
+
+## Aufbau
+
+```mermaid
+flowchart LR
+  N["WhatsApp<br>Signal<br>Google Messages<br>Instagram<br>LinkedIn"] <--> B
+  subgraph S["Eigener Server"]
+    B["mautrix-Bridges"] <--> M["Matrix-Server<br>(Synapse)"]
+  end
+  M <-->|HTTPS| A["A11Chats<br>(Android, Web)"]
+```
+
+Ein Matrix-Server und die [mautrix-Bridges](https://docs.mau.fi/bridges/) laufen in Docker auf eigener Hardware. Die App spricht nur mit diesem Server. Suche und KI laufen in der App, auf dem Server gibt es keinen Dienst, der mitliest.
+
+Alle Daten liegen in einem verschlüsselten Speicher (LUKS2). Nachrichten sind zusätzlich zwischen App und Bridge verschlüsselt. Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen deckt diese zweite Schicht nicht ab. [Was die Verschlüsselung nicht abdeckt](docs/server.de.md#verschlüsselung)
+
+## Loslegen
+
+Voraussetzung ist ein Linux-Rechner mit Docker und eine HTTPS-Adresse, die über einen Tunnel oder Reverse Proxy darauf zeigt.
+
+**1. Server einrichten.** `a11chats-…-server.tar.gz` aus dem [neuesten Release](https://github.com/tp-97/a11chats/releases/latest) herunterladen, dann:
+
+```sh
+mkdir a11chats
+tar -xzf a11chats-*-server.tar.gz -C a11chats
+cd a11chats
+./install.sh
+```
+
+Das Skript fragt nach Adresse, Benutzername und Passwort, richtet die Verschlüsselung ein und startet alles. Den angezeigten Notfall-Code gut aufheben.
+
+**2. App installieren.** Die APK liegt im selben Release. Die meisten Handys brauchen die Datei mit der Endung `arm64-v8a.apk`. Die Web-App ist unter der Adresse des Servers erreichbar.
+
+**3. Netzwerke verbinden.** Mit Serveradresse, Benutzername und Passwort anmelden und in der App „Netzwerke“ öffnen.
+
+Voraussetzungen, alter Verlauf, Push, Backup und Updates stehen in der [Serveranleitung](docs/server.de.md).
+
+## Mitentwickeln
+
+Fehlerberichte und Pull Requests sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md) (Englisch). Wie die App gebaut wird, steht in [app/README.md](app/README.md), die Entwurfsentscheidungen in [PLAN.md](PLAN.md).
+
+## Hinweis
+
+A11Chats ist ein unabhängiges Projekt und steht in keiner Verbindung zu den genannten Anbietern. Die Bridges nutzen teils inoffizielle Schnittstellen; Anbieter können Konten einschränken oder sperren.
+
+## Lizenz
+
+[AGPL-3.0](LICENSE). Die Netzwerk-Logos stammen aus [Simple Icons](https://simpleicons.org) (CC0), die Marken gehören ihren Inhabern. Alle Personen und Nachrichten in den Bildern sind erfunden.
