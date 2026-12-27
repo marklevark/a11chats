@@ -24,7 +24,7 @@ cd a11chats
 
 Aus dem Quellcode geht es auch. Dann zuerst die Web-App bauen ([app/README.md](../app/README.md)), nach `web/` kopieren und danach `./install.sh` starten.
 
-Das Skript fragt nach Adresse, Benutzername und Passwort (mindestens 12 Zeichen), richtet die Verschlüsselung ein und startet alles. Die Adresse lässt sich später nicht mehr ändern. Danach startet A11Chats auch nach Neustarts von selbst. Den angezeigten Notfall-Code gut aufheben.
+Das Skript fragt nach Adresse, Benutzername und Passwort (mindestens 12 Zeichen), richtet die Verschlüsselung ein und startet alles. Die Adresse lässt sich später nicht mehr ändern. Danach startet A11Chats auch nach Neustarts von selbst. Den angezeigten Notfall-Code gut aufheben. Die Skripte sprechen Deutsch, wenn die Systemsprache (`LANG`) deutsch ist, sonst Englisch. Für Deutsch auf einem englischen System: `LANG=de_DE.UTF-8 ./install.sh`.
 
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft. Alle Einstellungen stehen in `.env`, erklärt in [.env.example](../.env.example).
 

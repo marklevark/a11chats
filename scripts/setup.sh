@@ -4,7 +4,7 @@
 #   setup.sh --unencrypted   ohne Verschlüsselung, nur zum Testen
 . "$(dirname "$0")/lib.sh"
 if ! mountpoint -q "$DATA_DIR" && [ "${1:-}" != "--unencrypted" ]; then
-  die "Der verschlüsselte Speicher ist nicht offen. Bitte install.sh starten"
+  die "The encrypted volume is not open. Please run install.sh" "Der verschlüsselte Speicher ist nicht offen. Bitte install.sh starten"
 fi
 
 BRIDGES=(whatsapp signal gmessages instagram linkedin)
@@ -194,4 +194,4 @@ done
 # Neu anlegen statt nur starten, damit geänderte Einstellungen auch bei einem Update gelten
 docker compose up -d --wait --force-recreate --no-deps synapse
 docker compose up -d --wait --force-recreate --no-deps "${BRIDGES[@]}" proxy
-echo "A11Chats läuft."
+msg "A11Chats is running." "A11Chats läuft."
