@@ -87,8 +87,11 @@ class Connection extends ChangeNotifier with WidgetsBindingObserver {
     final since = DateTime.now();
     _leaving?.cancel();
     _leaving = Timer.periodic(const Duration(seconds: 15), (t) async {
-      final sending = _client.rooms.any((r) => r.lastEvent?.status.isSending ?? false);
-      if (sending && DateTime.now().difference(since) < const Duration(minutes: 10)) return;
+      final sending = _background.sending || _client.rooms.any((r) => r.lastEvent?.status.isSending ?? false);
+      // Viele Bilder dürfen länger dauern, solange es vorangeht.
+      final moved = _background.sendingMoved;
+      final last = moved != null && moved.isAfter(since) ? moved : since;
+      if (sending && DateTime.now().difference(last) < const Duration(minutes: 10)) return;
       t.cancel();
       await _rest();
     });

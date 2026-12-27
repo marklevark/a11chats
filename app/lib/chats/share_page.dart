@@ -6,51 +6,17 @@ import '../core/device.dart';
 import '../core/files.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
+import '../core/outbox.dart';
 import '../core/share.dart';
 
-/// Zeigt, was eine andere App geteilt hat, und schickt es nach einem Tipp ab. Liefert true, sobald es unterwegs ist.
-class SharePage extends StatefulWidget {
-  const SharePage({super.key, required this.shared, required this.rooms});
-  final Shared shared;
-  final List<Room> rooms;
-  @override
-  State<SharePage> createState() => _SharePageState();
-}
-
-class _SharePageState extends State<SharePage> {
-  late final _input = TextEditingController(text: widget.shared.text);
-  late final _pictures = {for (final f in _files) f: Device.instance.sharedThumbnail(f)};
-
-  /// Nummer der Datei, die gerade verschickt wird.
-  int? _sending;
-
-  List<SharedFile> get _files => widget.shared.files;
-
-  @override
-  void dispose() {
-    _input.dispose();
-    super.dispose();
-  }
-
-  Future<bool> _try(Future<Object?> Function() action) async {
-    try {
-      return await action() != null;
-    } catch (e, s) {
-      Logs().e('Sharing failed', e, s);
-      return false;
-    }
-  }
-
-  Future<void> _send() async {
-    final text = _input.text.trim();
-    if (_sending != null || text.isEmpty && _files.isEmpty) return;
-    final messenger = ScaffoldMessenger.of(context);
-    final problems = <String>[];
-    var tried = 0, failed = 0;
-    // Bei einem einzelnen Bild gehört der Text dazu, sonst ist er eine eigene Nachricht.
-    bool caption(Room r) => text.isNotEmpty && _files.length == 1 && r.canCaption(_files.single.type, text.length);
-    for (final (i, f) in _files.indexed) {
-      if (mounted) setState(() => _sending = i);
+/// Verschickt Geteiltes im Hintergrund an alle Chats. Liefert Hinweise zu allem, was nicht geklappt hat.
+Future<List<String>> sendShared(Outbox outbox, List<SharedFile> files, String text, List<Room> rooms) async {
+  final problems = <String>[];
+  final sent = <Future<bool>>[];
+  // Bei einem einzelnen Bild gehört der Text dazu, sonst ist er eine eigene Nachricht.
+  bool caption(Room r) => text.isNotEmpty && files.length == 1 && r.canCaption(files.single.type, text.length);
+  await outbox.during(() async {
+    for (final f in files) {
       final Uint8List bytes;
       try {
         final path = await Device.instance.copyShared(f, uploadLimit);
@@ -65,35 +31,69 @@ class _SharePageState extends State<SharePage> {
         continue;
       }
       final file = MatrixFile.fromMimeType(bytes: bytes, name: f.name, mimeType: f.mime);
-      for (final r in widget.rooms) {
-        tried++;
-        if (!await _try(() => r.sendFileEvent(file, extraContent: caption(r) ? {'body': text} : null))) failed++;
+      for (final r in rooms) {
+        final m = outbox.file(r, file, extraContent: caption(r) ? {'body': text} : null);
+        sent.add(m.sent);
+        await m.shown;
       }
     }
     // Ohne die Datei fehlt dem Text der Zusammenhang.
-    if (text.isNotEmpty && (_files.isEmpty || tried > 0)) {
-      if (mounted) setState(() => _sending = _files.length);
-      for (final r in widget.rooms) {
-        if (caption(r)) continue;
-        tried++;
-        if (!await _try(() => r.sendTextEvent(text, parseCommands: false))) failed++;
-      }
+    if (text.isEmpty || files.isNotEmpty && sent.isEmpty) return;
+    for (final r in rooms) {
+      if (!caption(r)) sent.add(outbox.text(r, text).sent);
     }
-    if (failed > 0) problems.add(tr('Not everything was sent. Long-press the failed message to send it again.'));
-    if (problems.isNotEmpty) messenger.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
-    if (!mounted) return;
-    tried > 0 ? Navigator.pop(context, true) : setState(() => _sending = null);
+  });
+  if ((await Future.wait(sent)).contains(false)) {
+    problems.add(tr('Not everything was sent. Long-press the failed message to send it again.'));
+  }
+  return problems;
+}
+
+/// Zeigt, was eine andere App geteilt hat, und schickt es nach einem Tipp ab. Die Seite schließt sich
+/// dabei sofort und liefert true, verschickt wird im Hintergrund.
+class SharePage extends StatefulWidget {
+  const SharePage({super.key, required this.outbox, required this.shared, required this.rooms});
+  final Outbox outbox;
+  final Shared shared;
+  final List<Room> rooms;
+  @override
+  State<SharePage> createState() => _SharePageState();
+}
+
+class _SharePageState extends State<SharePage> {
+  late final _input = TextEditingController(text: widget.shared.text);
+  late final _pictures = {for (final f in _files) f: Device.instance.sharedThumbnail(f)};
+
+  bool _sent = false;
+
+  List<SharedFile> get _files => widget.shared.files;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  void _send() {
+    final text = _input.text.trim();
+    if (_sent || text.isEmpty && _files.isEmpty) return;
+    _sent = true;
+    final messenger = ScaffoldMessenger.of(context);
+    sendShared(widget.outbox, _files, text, widget.rooms).then((problems) {
+      if (problems.isNotEmpty && messenger.mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(problems.join('\n'))));
+      }
+    });
+    Navigator.pop(context, true);
   }
 
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final s = t.colorScheme;
-    final sending = _sending;
     final alone = _files.isEmpty;
     final field = TextField(
         controller: _input,
-        enabled: sending == null,
         expands: alone,
         minLines: alone ? null : 1,
         maxLines: alone ? null : 5,
@@ -108,7 +108,7 @@ class _SharePageState extends State<SharePage> {
     final send = SizedBox.square(
         dimension: 52,
         child: IconButton.filled(
-            tooltip: tr('Send'), onPressed: sending == null ? _send : null, icon: const Icon(Icons.send_rounded)));
+            tooltip: tr('Send'), onPressed: _send, icon: const Icon(Icons.send_rounded)));
     return Scaffold(
       appBar: AppBar(
           titleSpacing: 0,
@@ -126,16 +126,6 @@ class _SharePageState extends State<SharePage> {
                         mainAxisSpacing: 8,
                         crossAxisSpacing: 8,
                         children: [for (final f in _files) _tile(f, BoxFit.cover)])),
-        if (sending != null) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          Padding(
-              padding: const EdgeInsets.only(top: 8),
-              child: Semantics(
-                  liveRegion: true,
-                  child: Text(sending < _files.length && _files.length > 1
-                      ? tr('Sending {0} of {1} …', [sending + 1, _files.length])
-                      : tr('Sending …')))),
-        ],
         Padding(
             padding: const EdgeInsets.fromLTRB(8, 8, 8, 8),
             child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [

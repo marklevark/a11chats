@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 
@@ -5,6 +6,7 @@ import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/share_page.dart';
 import 'package:a11chats/core/device.dart';
 import 'package:a11chats/core/networks.dart';
+import 'package:a11chats/core/outbox.dart';
 import 'package:a11chats/core/share.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -17,7 +19,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 final _shots = Platform.environment['A11_SHOTS'];
 
 void main() {
-  final client = Client('test', database: _NoDatabase())..userID = UserId('@me:example.org');
+  final client = _Client('test', database: _NoDatabase())..userID = UserId('@me:example.org');
 
   _Room room(String id, String name, String net, {List<String> tags = const [], Map<String, Object?>? files}) {
     final r = _Room(RoomId('!$id:example.org'), client);
@@ -166,11 +168,11 @@ void main() {
           key: shot,
           child: MaterialApp(
               debugShowCheckedModeBanner: false,
-              home: Builder(
+              home: Scaffold(body: Builder(
                   builder: (c) => TextButton(
                       onPressed: () async => result = await Navigator.of(c)
-                          .push<bool>(MaterialPageRoute(builder: (_) => SharePage(shared: shared, rooms: rooms))),
-                      child: const Text('los'))))));
+                          .push<bool>(MaterialPageRoute(builder: (_) => SharePage(outbox: Outbox(client), shared: shared, rooms: rooms))),
+                      child: const Text('los')))))));
       await t.tap(find.text('los'));
       await settle(t);
     }
@@ -208,7 +210,7 @@ void main() {
       await save(t, 'files');
       await t.tap(find.byTooltip('Send'));
       // Jede Datei wird wirklich gelesen, das dauert unterschiedlich lange.
-      for (var i = 0; i < 20 && result == null; i++) {
+      for (var i = 0; i < 20 && b.sent.length < 3; i++) {
         await settle(t);
       }
       for (final r in [a, b]) {
@@ -226,7 +228,7 @@ void main() {
       expect(a.sent, ['Lies das: https://example.org']);
     });
 
-    testWidgets('Unlesbar oder zu groß: verständlicher Hinweis, nichts geht raus', (t) async {
+    testWidgets('Unlesbar oder zu groß: verständlicher Hinweis auch nach dem Schließen, nichts geht raus', (t) async {
       final a = room('a', 'Anna', 'whatsapp');
       await open(
           t,
@@ -240,7 +242,20 @@ void main() {
       expect(a.sent, isEmpty);
       expect(find.textContaining('weg.jpg couldn\'t be read.'), findsOneWidget);
       expect(find.textContaining('riesig.mp4 is too large'), findsOneWidget);
-      expect(find.byType(SharePage), findsOneWidget);
+    });
+
+    testWidgets('Die Seite schließt sich sofort, auch wenn das Hochladen noch dauert', (t) async {
+      final a = room('a', 'Anna', 'whatsapp')..slow = Completer();
+      await open(t, const Shared(files: [photo]), [a]);
+      await t.tap(find.byTooltip('Send'));
+      await settle(t);
+      expect(result, isTrue);
+      expect(find.byType(SharePage), findsNothing);
+      expect(find.text('los'), findsOneWidget);
+      expect(a.sent, isEmpty);
+      a.slow!.complete();
+      await settle(t);
+      expect(a.sent, ['foto.jpg m.image null']);
     });
 
     testWidgets('Bricht das Senden ab, sagt die App, wie es weitergeht', (t) async {
@@ -266,6 +281,9 @@ class _Room extends Room {
   final sent = <String>[];
   bool broken = false, writable = true;
 
+  /// Hält das Hochladen an.
+  Completer<void>? slow;
+
   @override
   bool get canSendDefaultMessages => writable;
 
@@ -280,6 +298,7 @@ class _Room extends Room {
       EventId? threadRootEventId,
       EventId? threadLastEventId,
       bool displayPendingEvent = true}) async {
+    await slow?.future;
     if (broken) throw StateError('offline');
     sent.add('${file.name} ${file.msgType} ${extraContent?['body']}');
     return EventId('\$1');
@@ -303,7 +322,20 @@ class _Room extends Room {
   }
 }
 
+class _Client extends Client {
+  _Client(super.name, {required super.database});
+  @override
+  Future<void> handleSync(SyncUpdate sync, {Direction? direction}) async {}
+}
+
 class _NoDatabase implements DatabaseApi {
+  final _files = <Uri, Uint8List>{};
+  @override
+  Future<void> storeFile(Uri mxcUri, Uint8List bytes, int time) async => _files[mxcUri] = bytes;
+  @override
+  Future<Uint8List?> getFile(Uri mxcUri) async => _files[mxcUri];
+  @override
+  Future<void> transaction(Future<void> Function() action) => action();
   @override
   dynamic noSuchMethod(Invocation i) => null;
 }

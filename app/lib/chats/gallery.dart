@@ -17,7 +17,7 @@ import 'media.dart';
 bool isVisual(Event e) =>
     e.type == EventTypes.Message &&
     !e.redacted &&
-    e.hasAttachment &&
+    hasFile(e) &&
     (e.messageType == MessageTypes.Image && !isStickerImage(e) ||
         e.messageType == MessageTypes.Video && e.hasThumbnail);
 

@@ -1,0 +1,176 @@
+import 'dart:async';
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
+import 'package:matrix/matrix.dart';
+
+/// Unter dieser Adresse hebt das SDK eine Datei auf, bis sie verschickt ist.
+Uri pendingFile(String txid) => Uri(scheme: 'cache', host: 'file', path: txid);
+
+/// Eine Nachricht auf dem Weg. [shown] ist fertig, sobald sie im Chat steht,
+/// [sent] sagt danach, ob sie angekommen ist.
+typedef Outgoing = ({Future<void> shown, Future<bool> sent});
+
+/// Verschickt Dateien im Hintergrund, egal welche Seite gerade offen ist. Alle stehen
+/// sofort im Chat. Je Chat geht eine nach der anderen raus, damit die Reihenfolge stimmt.
+class Outbox {
+  Outbox(this._client);
+  final Client _client;
+
+  /// Letzte Nachricht in der Schlange jedes Chats.
+  final _last = <String, Future<bool>>{};
+
+  /// Damit auch das Anzeigen in der richtigen Reihenfolge geschieht.
+  Future<void> _showing = Future.value();
+
+  /// Was noch unterwegs ist und wann es dazukam.
+  final _waiting = <String, DateTime>{};
+  int _open = 0, _round = 0;
+
+  /// Solange noch etwas zu tun ist, darf Android die App nicht anhalten.
+  bool get busy => _open > 0;
+
+  /// Wann zuletzt etwas fertig wurde.
+  DateTime? moved;
+
+  /// Zählt Vorarbeit wie das Lesen der Dateien mit.
+  Future<T> during<T>(Future<T> Function() work) async {
+    _open++;
+    try {
+      return await work();
+    } finally {
+      _open--;
+      moved = DateTime.now();
+    }
+  }
+
+  /// Zeit zum Einsortieren. Was noch unterwegs ist, kommt nach allem, was schon da ist.
+  DateTime order(Event e) =>
+      _waiting[e.transactionId]?.add(const Duration(days: 3650)) ?? e.originServerTs;
+
+  Outgoing file(Room room, MatrixFile file, {Event? inReplyTo, Map<String, dynamic>? extraContent}) {
+    final MatrixFile(:name, :mimeType, :msgType) = file;
+    var info = file.info;
+    Map<String, dynamic> content() =>
+        {'msgtype': msgType, 'body': name, 'filename': name, 'info': info, ...?extraContent};
+    // Beim erneuten Senden liest das SDK hier nach, was dazugehört.
+    final extra = {
+      if (inReplyTo != null) 'in_reply_to': inReplyTo.eventId,
+      'extra_content': ?extraContent,
+    };
+    // In der Schlange bleibt nur die Ablage auf dem Gerät, sonst liegen viele Videos zugleich im Speicher.
+    Uint8List? bytes = file.bytes;
+    return _add(room, content, extra, prepare: (txid) async {
+      final data = bytes!;
+      if (msgType == MessageTypes.Image && info['w'] == null) info = {...info, ...await imageSize(data)};
+      await _client.database.storeFile(pendingFile(txid), data, DateTime.now().millisecondsSinceEpoch);
+      bytes = null;
+    }, send: (txid) async {
+      final data = bytes ?? await _client.database.getFile(pendingFile(txid));
+      if (data == null) throw StateError('File is gone');
+      return room.sendFileEvent(_restore(msgType, name, mimeType, info, data),
+          txid: txid, inReplyTo: inReplyTo, extraContent: extraContent);
+    });
+  }
+
+  Outgoing text(Room room, String text) => _add(room, () => {'msgtype': MessageTypes.Text, 'body': text}, const {},
+      send: (txid) => room.sendTextEvent(text, txid: txid, parseCommands: false));
+
+  Outgoing _add(Room room, Map<String, dynamic> Function() content, Map<String, Object?> extra,
+      {Future<void> Function(String txid)? prepare, required Future<Object?> Function(String txid) send}) {
+    final txid = _client.generateUniqueTransactionId(), round = _round, before = _last[room.id];
+    _waiting[txid] = DateTime.now();
+    // Sonst hält das SDK die Nachricht nach einer Minute Warten für gescheitert.
+    room.sendingQueueEventsByTxId.add(txid);
+
+    Future<void> show() async {
+      try {
+        await prepare?.call(txid);
+        if (round == _round) await _put(room, txid, content(), extra, EventStatus.sending);
+      } catch (e, s) {
+        // Verschickt wird sie trotzdem.
+        Logs().w('Pending message could not be shown', e, s);
+      }
+    }
+
+    final shown = _showing = _showing.then((_) => show());
+    Future<bool> run() async {
+      try {
+        await before;
+        await shown;
+        return round == _round && await send(txid) != null;
+      } catch (e, s) {
+        Logs().e('Sending failed', e, s);
+        if (round == _round) {
+          await _put(room, txid, content(), extra, EventStatus.error)
+              .catchError((Object e) => Logs().w('Failed message could not be marked', e));
+        }
+        return false;
+      } finally {
+        _waiting.remove(txid);
+        room.sendingQueueEventsByTxId.remove(txid);
+      }
+    }
+
+    final sent = during(run);
+    _last[room.id] = sent;
+    sent.whenComplete(() {
+      if (identical(_last[room.id], sent)) _last.remove(room.id);
+    });
+    return (shown: shown, sent: sent);
+  }
+
+  /// Zeigt eine Nachricht im Chat, die der Server noch nicht kennt. So macht es auch das SDK beim Senden.
+  Future<void> _put(
+          Room room, String txid, Map<String, dynamic> content, Map<String, Object?> extra, EventStatus status) =>
+      _client.database.transaction(() => _client.handleSync(SyncUpdate(
+          nextBatch: '',
+          rooms: RoomsUpdate(join: {
+            room.id: JoinedRoomUpdate(
+                timeline: TimelineUpdate(events: [
+              MatrixEvent(
+                  content: content,
+                  type: EventTypes.Message,
+                  eventId: EventId(txid),
+                  senderId: _client.userID!,
+                  originServerTs: DateTime.now(),
+                  unsigned: {messageSendingStatusKey: status.intValue, 'transaction_id': txid, ...extra})
+            ]))
+          }))));
+
+  /// Beim Abmelden: Was noch wartet, geht nicht mehr raus.
+  void clear() {
+    _round++;
+    _last.clear();
+    _waiting.clear();
+  }
+}
+
+/// Breite und Höhe, ohne das ganze Bild zu entpacken. Leer, wenn es sich nicht lesen lässt.
+Future<Map<String, int>> imageSize(Uint8List bytes) async {
+  try {
+    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    try {
+      final image = await ui.ImageDescriptor.encoded(buffer);
+      final size = {'w': image.width, 'h': image.height};
+      image.dispose();
+      return size;
+    } finally {
+      buffer.dispose();
+    }
+  } catch (_) {
+    return const {};
+  }
+}
+
+MatrixFile _restore(String type, String name, String mime, Map<String, dynamic> info, Uint8List bytes) {
+  final w = info['w'] as int?, h = info['h'] as int?, duration = info['duration'] as int?;
+  return switch (type) {
+    MessageTypes.Image => MatrixImageFile(
+        bytes: bytes, name: name, mimeType: mime, width: w, height: h, blurhash: info['xyz.amorgan.blurhash'] as String?),
+    MessageTypes.Video =>
+      MatrixVideoFile(bytes: bytes, name: name, mimeType: mime, width: w, height: h, duration: duration),
+    MessageTypes.Audio => MatrixAudioFile(bytes: bytes, name: name, mimeType: mime, duration: duration),
+    _ => MatrixFile(bytes: bytes, name: name, mimeType: mime),
+  };
+}

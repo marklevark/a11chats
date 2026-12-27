@@ -75,6 +75,10 @@ class Background {
     _prefs.setInt(_sinceKey, _saved).ignore();
   }
 
+  /// Es wird noch etwas verschickt, und zuletzt ging es dabei um diese Zeit voran.
+  bool get sending => account.outbox.busy;
+  DateTime? get sendingMoved => account.outbox.moved;
+
   final _open = <Future<void>>{};
   void _track(Future<void> work) {
     final done = work.catchError((Object e) => Logs().w('Background work failed', e));

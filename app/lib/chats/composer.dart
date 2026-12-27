@@ -30,10 +30,10 @@ class Composer extends StatefulWidget {
       required this.reply,
       required this.edit,
       required this.onDone,
-      this.others = const [],
-      this.onRoom,
-      this.onRecording});
+      this.merged = false});
   final AccountService account;
+
+  /// Hierhin wird gesendet. Kann wechseln, wenn mehrere Chats zusammengefasst sind.
   final Room room;
   final TextEditingController input;
   final FocusNode focus;
@@ -42,12 +42,8 @@ class Composer extends StatefulWidget {
   /// Antwort oder Bearbeitung ist erledigt oder abgebrochen.
   final VoidCallback onDone;
 
-  /// Alle Chats dieser Person, wenn mehrere zusammengefasst sind.
-  final List<Room> others;
-  final ValueChanged<Room>? onRoom;
-
-  /// Eine Sprachaufnahme läuft oder ist beendet.
-  final ValueChanged<bool>? onRecording;
+  /// Mehrere Chats sind zusammengefasst, dann steht das Netzwerk im leeren Feld.
+  final bool merged;
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -71,11 +67,19 @@ class _ComposerState extends State<Composer> {
   }
 
   @override
+  void didUpdateWidget(Composer old) {
+    super.didUpdateWidget(old);
+    if (_typing && old.room.id != _room.id) {
+      old.room.setTyping(false).ignore();
+      _room.setTyping(true, timeout: 20000).ignore();
+    }
+  }
+
+  @override
   void dispose() {
     widget.input.removeListener(_onInput);
     if (_typing) _room.setTyping(false).ignore();
     _tick?.cancel();
-    if (_recorder != null) widget.onRecording?.call(false);
     _recorder?.cancel().whenComplete(() => _recorder?.dispose()).ignore();
     super.dispose();
   }
@@ -117,31 +121,54 @@ class _ComposerState extends State<Composer> {
   Future<void> _plan() async {
     final text = widget.input.text.trim();
     if (text.isEmpty) return _say(tr('Write the message first, then pick a time.'));
+    final room = _room;
     final at = await pickMoment(context);
     if (at == null) return;
     await _try(() async {
-      await _room.client.plan(_room, text, at);
+      await room.client.plan(room, text, at);
       widget.input.clear();
       _say(tr('Scheduled for {0} at {1}.', [futureDay(at), clock(at)]));
     }, tr('The scheduled time couldn\'t be saved.'));
   }
 
+  /// Alles steht sofort im Chat und geht im Hintergrund raus, auch wenn man ihn verlässt.
   Future<void> _files(FileType type) async {
-    for (final f in await FilePicker.pickFiles(type: type)) {
-      await _try(() async {
-        if ((await f.length() ?? 0) > uploadLimit) return _say(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
-        await _room.sendFileEvent(MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name),
-            inReplyTo: widget.reply);
-        widget.onDone();
-      });
+    // Bis zum Schluss kann hier längst ein anderer Chat offen sein.
+    final room = _room, reply = widget.reply, done = widget.onDone;
+    final outbox = widget.account.outbox, messenger = ScaffoldMessenger.of(context);
+    void say(String text) => messenger.mounted ? messenger.showSnackBar(SnackBar(content: Text(text))) : null;
+    final picked = await FilePicker.pickFiles(type: type);
+    if (picked.isEmpty) return;
+    done();
+    final sent = <Future<bool>>[];
+    await outbox.during(() async {
+      for (final f in picked) {
+        try {
+          if ((await f.length() ?? 0) > uploadLimit) {
+            say(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
+            continue;
+          }
+          final file = MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name);
+          final m = outbox.file(room, file, inReplyTo: sent.isEmpty ? reply : null);
+          sent.add(m.sent);
+          await m.shown;
+        } catch (e, s) {
+          Logs().e('Picked file could not be read', e, s);
+          say(tr('{0} couldn\'t be read.', [f.name]));
+        }
+      }
+    });
+    if ((await Future.wait(sent)).contains(false)) {
+      say(tr('Not everything was sent. Long-press the failed message to send it again.'));
     }
   }
 
   Future<void> _poll() async {
+    final room = _room;
     final p = await showDialog<({String question, List<String> answers, bool multiple})>(
         context: context, builder: (_) => const PollDialog());
     if (p == null) return;
-    await _try(() => _room.startPoll(
+    await _try(() => room.startPoll(
         question: p.question,
         answers: [for (final (i, a) in p.answers.indexed) PollAnswer(id: '$i', mText: a)],
         kind: PollKind.disclosed,
@@ -149,10 +176,11 @@ class _ComposerState extends State<Composer> {
   }
 
   Future<void> _sticker() async {
+    final room = _room;
     final content = await showModalBottomSheet<Map<String, dynamic>>(
         context: context, showDragHandle: true, builder: (_) => StickerSheet(account: widget.account));
     if (content == null) return;
-    await _try(() => sendSticker(_room, content));
+    await _try(() => sendSticker(room, content));
   }
 
   Future<void> _attach() => showModalBottomSheet<void>(
@@ -200,7 +228,6 @@ class _ComposerState extends State<Composer> {
         final levels = _levels = [];
         // Endet von selbst, wenn der Rekorder aufgeräumt wird.
         r.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) => levels.add(a.current), onError: (_) {});
-        widget.onRecording?.call(true);
         setState(() {
           _recorder = r;
           _since = DateTime.now();
@@ -211,10 +238,10 @@ class _ComposerState extends State<Composer> {
   Future<void> _endVoice({required bool send}) async {
     final r = _recorder, since = _since;
     if (r == null || since == null) return;
+    final room = _room, reply = widget.reply;
     final length = DateTime.now().difference(since).inMilliseconds;
     _tick?.cancel();
     setState(() => _recorder = null);
-    widget.onRecording?.call(false);
     await _try(() async {
       try {
         if (!send || length < 700) return await r.cancel();
@@ -222,9 +249,9 @@ class _ComposerState extends State<Composer> {
         if (path == null) throw StateError('no recording');
         final bytes = kIsWeb ? await http.readBytes(Uri.parse(path)) : await takeFile(path);
         final ext = _mime.split('/').last.replaceFirst('mp4', 'm4a');
-        await _room.sendFileEvent(
+        await room.sendFileEvent(
             MatrixAudioFile(bytes: bytes, name: 'Sprachnachricht.$ext', mimeType: _mime, duration: length),
-            inReplyTo: widget.reply,
+            inReplyTo: reply,
             extraContent: {
               'org.matrix.msc3245.voice': <String, Object?>{},
               'org.matrix.msc1767.audio': {'duration': length, 'waveform': voiceWaveform(_levels)},
@@ -254,24 +281,6 @@ class _ComposerState extends State<Composer> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(children: [
-          if (widget.others.length > 1)
-            Align(
-                alignment: Alignment.centerLeft,
-                child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    padding: const EdgeInsets.only(bottom: 6),
-                    child: Row(spacing: 6, children: [
-                      for (final r in widget.others)
-                        ChoiceChip(
-                            showCheckmark: false,
-                            avatar: switch (r.network) {
-                              final n? => ExcludeSemantics(child: NetworkLogo(n, size: 16)),
-                              null => null,
-                            },
-                            label: Text(r.network?.name ?? r.title),
-                            selected: r.id == _room.id,
-                            onSelected: (_) => widget.onRoom?.call(r)),
-                    ]))),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
                 child: Material(
@@ -333,7 +342,7 @@ class _ComposerState extends State<Composer> {
                                       maxLines: 6,
                                       textCapitalization: TextCapitalization.sentences,
                                       decoration: InputDecoration(
-                                          hintText: widget.others.length > 1 && _room.network != null
+                                          hintText: widget.merged && _room.network != null
                                               ? tr('Message via {0}', [_room.network!.name])
                                               : tr('Message'),
                                           border: InputBorder.none,

@@ -106,7 +106,9 @@ class _ChatPageState extends State<ChatPage> {
   final _target = GlobalKey();
   final _timelines = <String, Timeline>{};
   final _lastRead = <String, String>{};
-  late Room _room = widget.focus?.room ?? widget.rooms.first;
+
+  /// Der Chat mit der neuesten Nachricht, egal von wem.
+  late Room _latest = widget.rooms.first;
   late Event? _found = widget.focus;
   Event? _reply;
   Event? _edit;
@@ -132,10 +134,6 @@ class _ChatPageState extends State<ChatPage> {
   /// würden den Übergang sichtbar anhalten.
   int _revealed = _step;
   static const _step = 4;
-
-  /// Netzwerk zum Senden selbst gewählt, dann wechselt es nicht mehr von allein.
-  bool _manual = false;
-  bool _recording = false;
 
   /// Nur der Verlauf dieses Chats, wenn mehrere zusammengefasst sind.
   String? _only;
@@ -255,14 +253,16 @@ class _ChatPageState extends State<ChatPage> {
     if (_events.length < 20) await _more();
   }
 
-  /// Ohne eigene Wahl wird über das Netzwerk geschrieben, über das zuletzt
-  /// etwas kam. Solange getippt oder aufgenommen wird, bleibt es, wie es ist.
+  /// Hierüber wird geschrieben: bei einer Antwort im Chat der Nachricht, sonst
+  /// im oben gewählten, sonst in dem mit der neuesten Nachricht, auch einer eigenen.
+  Room get _room =>
+      (_reply ?? _edit)?.room ?? widget.rooms.where((r) => r.id == _only).firstOrNull ?? _latest;
+
   void _follow() {
-    if (widget.rooms.length < 2 || _manual || _found != null) return;
-    if (_reply != null || _edit != null || _recording || _input.text.isNotEmpty) return;
-    final own = widget.account.client.userID;
-    final last = _events.where((e) => e.senderId != own).firstOrNull;
-    if (last != null) _room = last.room;
+    // Rund um eine Fundstelle sind die neuesten Nachrichten nicht geladen.
+    if (widget.rooms.length < 2 || _found != null) return;
+    final last = _merge(_timelines.values).firstOrNull;
+    if (last != null) _latest = last.room;
   }
 
   /// Zeigt nur den Verlauf eines Chats oder mit null wieder alle.
@@ -270,8 +270,6 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _only = r?.id;
       _newest = null;
-      if (r != null && _reply == null && _edit == null && !_recording && _input.text.isEmpty) _room = r;
-      _follow();
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
     if (_found != null) {
@@ -297,9 +295,11 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
-  List<Event> get _events => mergeTimelines([
-        for (final t in _shown) (events: t.events.where(isVisible).toList(), complete: !t.canRequestHistory),
-      ], (e) => e.originServerTs);
+  List<Event> get _events => _merge(_shown);
+
+  List<Event> _merge(Iterable<Timeline> timelines) => mergeTimelines([
+        for (final t in timelines) (events: t.events.where(isVisible).toList(), complete: !t.canRequestHistory),
+      ], widget.account.outbox.order);
 
   Future<void> _more() async {
     if (_loadingMore || !_shown.any((t) => t.canRequestHistory)) return;
@@ -318,6 +318,7 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _loadingMore = false;
       _moreFailed = failed;
+      _follow();
     });
   }
 
@@ -430,7 +431,7 @@ class _ChatPageState extends State<ChatPage> {
               }),
             if (own && text && e.room.can('edit'))
               item(Icons.edit_outlined, tr('Edit'), () async {
-                setState(() => (_edit = e, _reply = null, _room = e.room));
+                setState(() => (_edit = e, _reply = null));
                 _input.text = display.plaintextBody;
                 _focusNode.requestFocus();
               }),
@@ -528,8 +529,8 @@ class _ChatPageState extends State<ChatPage> {
         final file = await Navigator.of(context)
             .push<MatrixImageFile>(MaterialPageRoute(builder: (_) => ImageEditor(bytes: bytes)));
         if (file == null) return;
-        await e.room.sendFileEvent(file);
-        _say(tr('Edited photo sent.'));
+        final ok = await widget.account.outbox.file(e.room, file).sent;
+        _say(ok ? tr('Edited photo sent.') : tr('Not everything was sent. Long-press the failed message to send it again.'));
       });
 
   Future<void> _share(Event e) => _try(() async {
@@ -550,7 +551,7 @@ class _ChatPageState extends State<ChatPage> {
         MediaAction(marked ? Icons.star : Icons.star_outline, marked ? tr('Remove bookmark') : tr('Bookmark'),
             () => _try(() => store.setBookmark(e.room.id, e.eventId, !marked))),
       MediaAction(Icons.chat_outlined, tr('Show in chat'), () => _try(() => _goTo(e)), closes: true),
-      if (own && e.canRedact)
+      if (own && e.canRedact && e.status.isSent)
         MediaAction(Icons.delete_outline, e.room.can('delete') ? tr('Delete for everyone') : tr('Delete only here'),
             () => _try(() async => e.redactEvent()),
             closes: true, apart: true),
@@ -558,7 +559,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _startReply(Event e) {
-    setState(() => (_reply = e, _edit = null, _room = e.room));
+    setState(() => (_reply = e, _edit = null));
     _focusNode.requestFocus();
   }
 
@@ -630,7 +631,12 @@ class _ChatPageState extends State<ChatPage> {
   /// Zeigt den Verlauf rund um eine Nachricht.
   Future<void> _goTo(Event e) async {
     _drop();
-    setState(() => (_found = e, _room = e.room, _reply = null, _edit = null));
+    setState(() {
+      _found = e;
+      _reply = _edit = null;
+      // Sonst bliebe eine Fundstelle aus einem ausgeblendeten Chat unsichtbar.
+      if (_only != e.room.id) _only = null;
+    });
     await _load();
   }
 
@@ -786,16 +792,13 @@ class _ChatPageState extends State<ChatPage> {
                                 child: const Icon(Icons.keyboard_arrow_down))))),
           ])),
           Composer(
-              key: ValueKey(_room.id),
               account: widget.account,
               room: _room,
               input: _input,
               focus: _focusNode,
               reply: _reply,
               edit: _edit,
-              others: widget.rooms,
-              onRoom: (r) => setState(() => (_room = r, _reply = null, _edit = null, _manual = true)),
-              onRecording: (on) => _recording = on,
+              merged: widget.rooms.length > 1,
               onDone: () {
                 if (mounted) setState(() => _reply = _edit = null);
               }),
@@ -804,7 +807,7 @@ class _ChatPageState extends State<ChatPage> {
     );
   }
 
-  /// Schmale Leiste über dem Verlauf, um nur ein Netzwerk zu zeigen.
+  /// Schmale Leiste über dem Verlauf, um nur ein Netzwerk zu zeigen und darüber zu schreiben.
   Widget _filters(ColorScheme s) {
     Widget chip(String label, Widget? logo, bool on, Future<void> Function() tap) => ChoiceChip(
         label: Text(label),

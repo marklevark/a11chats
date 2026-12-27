@@ -1,67 +1,169 @@
 #!/usr/bin/env python3
-"""Draws the A11Chats logo: a speech bubble with "A11" cut out.
+"""Draws the A11Chats logo: "A11", the A being a speech bubble.
 
 Writes the Android vectors and all PNG icons (needs ImageMagick).
 Run from the repository root: python3 scripts/logo.py
 """
-import re
 import subprocess
+from concurrent.futures import ThreadPoolExecutor
+from math import cos, hypot, radians, sin, sqrt
 from pathlib import Path
 
-GREEN = "#17825B"
+BLUE, CYAN, BACKGROUND = "#0066FF", "#00D2FF", "#FFFFFF"
 RES = Path("app/android/app/src/main/res")
 WEB = Path("app/web")
+
+# The logo is drawn in its own units: 448 wide, 315 high.
+WIDTH = 448
+MIDDLE = (224, 150)  # optical middle, a bit above the real one because of the tail
 
 
 def f(v):
     return ("%.2f" % v).rstrip("0").rstrip(".")
 
 
-def path(u=1.0, off=0.0):
-    """The logo in a 24x24 box, scaled by u and shifted by off."""
-    X = lambda v: f(off + v * u)
-    R = lambda v: f(v * u)
-    p = lambda x, y: f"{X(x)},{X(y)}"
-    bubble = (f"M{p(6, 3)}H{X(18)}A{R(4)},{R(4)} 0,0 1,{p(22, 7)}V{X(13)}A{R(4)},{R(4)} 0,0 1,{p(18, 17)}"
-              f"H{X(12)}L{p(6.8, 21.2)}A{R(0.5)},{R(0.5)} 0,0 1,{p(6, 20.8)}V{X(17)}"
-              f"A{R(4)},{R(4)} 0,0 1,{p(2, 13)}V{X(7)}A{R(4)},{R(4)} 0,0 1,{p(6, 3)}Z")
-    top, bot = 6.5, 13.5
-    a0, w, s, tw = 4.5, 6.0, 1.6, 1.2  # A: left edge, width, stroke, flat apex
-    c = a0 + w / 2
-    k = (w / 2 - tw / 2) / (bot - top)
-    cb_top, cb_bot = 10.85, 12.15  # crossbar
-    in_r = lambda y: a0 + w - s - k * (bot - y)
-    in_l = lambda y: a0 + s + k * (bot - y)
-    apex = bot - (w - 2 * s) / (2 * k)
-    a = (f"M{p(c - tw / 2, top)}H{X(c + tw / 2)}L{p(a0 + w, bot)}H{X(a0 + w - s)}"
-         f"L{p(in_r(cb_bot), cb_bot)}H{X(in_l(cb_bot))}L{p(a0 + s, bot)}H{X(a0)}Z"
-         f"M{p(c, apex)}L{p(in_r(cb_top), cb_top)}H{X(in_l(cb_top))}Z")
-    one = lambda x0: (f"M{p(x0 + 1.7, top)}L{p(x0, 7.9)}V{X(9.4)}L{p(x0 + 1.8, 8.2)}"
-                      f"V{X(bot)}H{X(x0 + 3.5)}V{X(top)}Z")
-    return bubble + a + one(11.5) + one(16.0)
+class Pen:
+    """Builds path data, scaled by u and with MIDDLE placed at (mid, mid)."""
+
+    def __init__(self, u, mid):
+        self.u, self.dx, self.dy = u, mid - MIDDLE[0] * u, mid - MIDDLE[1] * u
+        self.d = ""
+
+    def at(self, p):
+        return f"{f(self.dx + p[0] * self.u)},{f(self.dy + p[1] * self.u)}"
+
+    def move(self, p):
+        self.d += "M" + self.at(p)
+
+    def line(self, p):
+        self.d += "L" + self.at(p)
+
+    def arc(self, r, p, sweep=1, large=0):
+        self.d += f"A{f(r * self.u)},{f(r * self.u)} 0,{large} {sweep},{self.at(p)}"
+
+    def close(self):
+        self.d += "Z"
 
 
-def png(out, size, scale, rounded=True):
+def tangent(a, b, r):
+    """The edge left of the way from a to b, r away from it: start and end."""
+    n = hypot(b[0] - a[0], b[1] - a[1])
+    nx, ny = (b[1] - a[1]) / n * r, -(b[0] - a[0]) / n * r
+    return (a[0] + nx, a[1] + ny), (b[0] + nx, b[1] + ny)
+
+
+def path(u, mid):
+    pen = Pen(u, mid)
+
+    # A: triangle with round corners, cut off beside the first 1
+    left, top, right, r = (54, 214), (144.5, 54), (235, 214), 54
+    one, half, gap = 313, 29, 49  # first 1: middle, half its width, distance to the cut
+    foot = 240  # middle of its lower end
+    cut = one - gap
+    p, q = tangent(left, top, r)
+    pen.move(p)
+    pen.line(q)
+    p, q = tangent(top, right, r)
+    pen.arc(r, p)
+    pen.line((cut, p[1] + (cut - p[0]) * (q[1] - p[1]) / (q[0] - p[0])))
+    pen.line((cut, foot))
+    # where the cut around the 1 meets the round corner: two circles
+    dx, dy = one - right[0], foot - right[1]
+    n = hypot(dx, dy)
+    a = (r * r - gap * gap + n * n) / (2 * n)
+    h = sqrt(r * r - a * a)
+    pen.arc(gap, (right[0] + (a * dx - h * dy) / n, right[1] + (a * dy + h * dx) / n), sweep=0)
+    pen.arc(r, (right[0], right[1] + r))
+    # tail
+    base, tip, tr = right[1] + r, (76, 306), 9
+    n = hypot(41, 32)
+    end = (tip[0] + 32 / n * tr, tip[1] + 41 / n * tr)
+    pen.line((end[0] + (end[1] - base) * 41 / 32, base))
+    pen.line(end)
+    pen.arc(tr, (tip[0] - tr, tip[1]))
+    pen.line((tip[0] - tr, base))
+    pen.line((left[0], base))
+    pen.arc(r, tangent(left, top, r)[0])
+    pen.close()
+
+    # hole of the A
+    corners, r = [(82, 198), (207, 198), (144.5, 88)], 13
+    for i in range(3):
+        p, q = tangent(corners[i - 1], corners[i], -r)
+        pen.arc(r, p, sweep=0) if i else pen.move(p)
+        pen.line(q)
+    pen.arc(r, tangent(corners[2], corners[0], -r)[0], sweep=0)
+    pen.close()
+
+    # 11: a thick line with round ends, from the flag over the top to the foot
+    for x in (one, one + 106):
+        flag, top, r = (x - 34, 59), (x, 30), half
+        p, q = tangent(flag, top, r)
+        inner = x - r
+        pen.move(p)
+        pen.line(q)
+        pen.arc(r, (x + r, top[1]))
+        pen.line((x + r, foot))
+        pen.arc(r, (inner, foot))
+        pen.line((inner, flag[1] + sqrt(r * r - (inner - flag[0]) ** 2)))
+        pen.arc(r, p)
+        pen.close()
+    return pen.d
+
+
+def gradient(u, mid):
+    """Start and end of the colour gradient, 24 degrees upwards."""
+    d = (cos(radians(24)), -sin(radians(24)))
+    return [(mid + d[0] * s * u, mid + d[1] * s * u) for s in (-235, 260)]
+
+
+def png(out, size, width, rounded=True, background=True):
+    """width: the logo's share of the icon's width."""
     big = size * 8  # draw large, then scale down for smooth edges
-    u = big * scale / 24
-    off = (big - 24 * u) / 2
-    svg = (f'<svg xmlns="http://www.w3.org/2000/svg" width="{big}" height="{big}" viewBox="0 0 {big} {big}">'
-           f'<rect width="{big}" height="{big}" rx="{big * 0.235 if rounded else 0}" fill="{GREEN}"/>'
-           f'<path fill="#fff" fill-rule="evenodd" d="{path(u, off)}"/></svg>')
-    subprocess.run(["magick", "-background", "none", "svg:-", "-resize", f"{size}x{size}",
-                    "-strip", f"PNG32:{out}"], input=svg.encode(), check=True)
+    shape = lambda draw: ["(", "-size", f"{big}x{big}", "xc:none", "-fill", "white", "-draw", draw,
+                          "-resize", f"{size}x{size}", ")"]
+    ends = ",".join(f(v) for point in gradient(size * width / WIDTH, size / 2) for v in point)
+    # ImageMagick cannot fill an SVG path with a gradient, so the logo is cut out of one
+    cmd = ["magick", "-size", f"{size}x{size}", "-define", f"gradient:vector={ends}", f"gradient:{BLUE}-{CYAN}", "-alpha", "set",
+           *shape(f"fill-rule evenodd path '{path(big * width / WIDTH, big / 2)}'"), "-compose", "DstIn", "-composite"]
+    if background:
+        box, r = f"0,0 {big - 1},{big - 1}", f(big * 0.235)
+        cmd += [*shape(f"fill {BACKGROUND} " + (f"roundrectangle {box} {r},{r}" if rounded else f"rectangle {box}")),
+                "-compose", "DstOver", "-composite"]
+    subprocess.run([*cmd, "-strip", f"PNG32:{out}"], check=True)
 
 
-def vector(file):
-    text = file.read_text()
-    file.write_text(re.sub(r'android:pathData="[^"]*"', f'android:pathData="{path()}"', text))
+def vector(out, size, width, coloured):
+    u, mid = size * width / WIDTH, size / 2
+    (x1, y1), (x2, y2) = gradient(u, mid)
+    fill = f"""
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="linear"
+                android:startX="{f(x1)}" android:startY="{f(y1)}" android:endX="{f(x2)}" android:endY="{f(y2)}"
+                android:startColor="{BLUE}" android:endColor="{CYAN}"/>
+        </aapt:attr>
+    </path>""" if coloured else ""
+    out.write_text(f"""<vector xmlns:android="http://schemas.android.com/apk/res/android"{'''
+    xmlns:aapt="http://schemas.android.com/aapt"''' if coloured else ""}
+    android:width="{size}dp" android:height="{size}dp" android:viewportWidth="{size}" android:viewportHeight="{size}">
+    <path {"" if coloured else 'android:fillColor="#FFFFFFFF" '}android:fillType="evenOdd"
+        android:pathData="{path(u, mid)}"{">" + fill if coloured else "/>"}
+</vector>
+""")
 
 
-vector(RES / "drawable/ic_launcher_foreground.xml")
-vector(RES / "drawable/ic_notification.xml")
-for name, size in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items():
-    png(RES / f"mipmap-{name}/ic_launcher.png", size, 0.706)
-png(WEB / "favicon.png", 48, 0.75)
-for size in (192, 512):
-    png(WEB / f"icons/Icon-{size}.png", size, 0.72)
-    png(WEB / f"icons/Icon-maskable-{size}.png", size, 0.56, rounded=False)
+vector(RES / "drawable/ic_launcher_foreground.xml", 108, 0.5, coloured=True)
+vector(RES / "drawable/ic_notification.xml", 24, 0.94, coloured=False)
+(RES / "values/colors.xml").write_text(f"""<resources>
+    <color name="ic_launcher_background">{BACKGROUND}</color>
+</resources>
+""")
+with ThreadPoolExecutor(4) as pool:
+    jobs = [pool.submit(png, RES / f"mipmap-{name}/ic_launcher.png", size, 0.75)
+            for name, size in {"mdpi": 48, "hdpi": 72, "xhdpi": 96, "xxhdpi": 144, "xxxhdpi": 192}.items()]
+    jobs.append(pool.submit(png, WEB / "favicon.png", 48, 1, background=False))
+    for size in (192, 512):
+        jobs.append(pool.submit(png, WEB / f"icons/Icon-{size}.png", size, 0.75))
+        jobs.append(pool.submit(png, WEB / f"icons/Icon-maskable-{size}.png", size, 0.62, rounded=False))
+for job in jobs:
+    job.result()

@@ -10,12 +10,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite/sqflite.dart' as sqflite;
 import 'package:vodozemac/vodozemac.dart' show CryptoUtils;
+import 'package:vodozemac/vodozemac.dart' as vod show isInitialized;
 
 import '../api.dart';
 import 'background.dart';
 import 'contacts.dart';
 import 'device.dart';
 import 'imports.dart';
+import 'outbox.dart';
 import 'push.dart';
 import 'server_update.dart';
 import 'share.dart';
@@ -63,6 +65,9 @@ class AccountService extends ChangeNotifier {
   bool _signingIn = false;
   final Store store;
   final Usage usage;
+
+  /// Alles, was gerade im Hintergrund verschickt wird.
+  late final outbox = Outbox(client);
   Background? _background;
   Connection? _connection;
 
@@ -80,8 +85,13 @@ class AccountService extends ChangeNotifier {
   /// Falls die alten Nachrichtenschlüssel nicht geladen werden konnten.
   String? cryptoProblem;
 
+  /// Jeder Hintergrund-Thread lädt sie für sich. Im Browser gibt es nur einen, dort wäre ein zweites Mal ein Fehler.
+  static Future<void> loadCrypto() async {
+    if (!vod.isInitialized()) await vod_init.init(wasmPath: './assets/assets/vodozemac/');
+  }
+
   static Future<AccountService> create(SharedPreferences prefs) async {
-    await vod_init.init(wasmPath: './assets/assets/vodozemac/');
+    await loadCrypto();
     final MatrixSdkDatabase database;
     if (kIsWeb) {
       database = await MatrixSdkDatabase.init('a11chats');
@@ -99,6 +109,8 @@ class AccountService extends ChangeNotifier {
         importantStateEvents: {'m.bridge', 'uk.half-shot.bridge', 'com.beeper.room_features', 'com.beeper.disappearing_timer'},
         roomPreviewLastEvents: {'org.matrix.msc3381.poll.start'},
         verificationMethods: const {},
+        // Sonst steht die Oberfläche still, solange ein Foto verkleinert oder entschlüsselt wird.
+        nativeImplementations: NativeImplementationsIsolate(compute, vodozemacInit: loadCrypto),
         shareKeysWith: ShareKeysWith.all,
         logLevel: kReleaseMode ? Level.warning : Level.info);
     final service = AccountService(client, prefs);
@@ -232,6 +244,7 @@ class AccountService extends ChangeNotifier {
   }
 
   Future<void> logout() async {
+    outbox.clear();
     await _connection?.stop();
     _connection = null;
     _background?.dispose();

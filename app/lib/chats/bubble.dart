@@ -141,7 +141,7 @@ class MessageBubble extends StatelessWidget {
     final big = Radius.circular(theme.radius);
     const small = Radius.circular(3);
     final meta = t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.7));
-    final sticker = display.hasAttachment && isStickerImage(display) && !event.redacted;
+    final sticker = hasFile(display) && isStickerImage(display) && !event.redacted;
     final link = event.redacted ? null : LinkPreview.of(display);
     final text = _isText(display);
     final post = SharedPost.of(display);
@@ -291,7 +291,7 @@ class MessageBubble extends StatelessWidget {
     if (e.type == EventTypes.Encrypted || e.messageType == MessageTypes.BadEncrypted) {
       return Text(tr('This message can\'t be decrypted yet.'), style: soft);
     }
-    if (e.hasAttachment) {
+    if (hasFile(e)) {
       final media = MediaContent(event: e, color: fg);
       final caption = SharedPost.of(e)?.rest ?? captionOf(e) ?? '';
       if (caption.isEmpty) return media;
@@ -319,7 +319,7 @@ class MessageBubble extends StatelessWidget {
       !event.redacted &&
       e.type == EventTypes.Message &&
       e.messageType != MessageTypes.BadEncrypted &&
-      !e.hasAttachment &&
+      !hasFile(e) &&
       lostMedia(e) == null;
 
   String _words(Event e) => e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;

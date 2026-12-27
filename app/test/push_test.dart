@@ -51,6 +51,10 @@ class _Client extends Fake implements Client {
 class _Background extends Fake implements Background {
   @override
   Future<void> settle() async {}
+  @override
+  bool sending = false;
+  @override
+  DateTime? sendingMoved;
 }
 
 void main() {
@@ -59,6 +63,7 @@ void main() {
   late SharedPreferences prefs;
   late List<String> calls;
   late Connection connection;
+  late _Background background;
 
   /// [offer] ist die Antwort des Servers, [arrives] sagt, ob das Testsignal ankommt.
   Future<void> open(WidgetTester tester,
@@ -78,7 +83,7 @@ void main() {
       }
       return offer == null ? http.Response('{"errcode": "M_UNRECOGNIZED"}', 404) : http.Response(jsonEncode(offer), 200);
     }));
-    connection = Connection(client, prefs, api, _Background());
+    connection = Connection(client, prefs, api, background = _Background());
     final started = connection.start();
     await tester.pump(const Duration(seconds: 31));
     await started;
@@ -109,6 +114,21 @@ void main() {
     await state(tester, away);
     await tester.pump(const Duration(minutes: 1));
     expect(client.log, isEmpty);
+    await state(tester, back);
+    await end(tester);
+  });
+
+  testWidgets('Solange noch Bilder rausgehen, bleibt die App im Hintergrund wach', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await state(tester, [AppLifecycleState.resumed]);
+    await open(tester);
+    background.sending = true;
+    await state(tester, away);
+    await tester.pump(const Duration(minutes: 5));
+    expect(calls.last, 'hold=true');
+    background.sending = false;
+    await tester.pump(const Duration(seconds: 16));
+    expect(calls.last, 'hold=false');
     await state(tester, back);
     await end(tester);
   });

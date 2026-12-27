@@ -139,7 +139,7 @@ class _ChatsPageState extends State<ChatsPage> {
         : await nav.push<List<Room>>(MaterialPageRoute(
             builder: (_) => ForwardPage(client: _client, types: types, hint: tr('Share with …'), next: true)));
     if (rooms == null || !mounted) return;
-    final sent = await nav.push<bool>(MaterialPageRoute(builder: (_) => SharePage(shared: shared, rooms: rooms)));
+    final sent = await nav.push<bool>(MaterialPageRoute(builder: (_) => SharePage(outbox: widget.account.outbox, shared: shared, rooms: rooms)));
     if (sent == true && rooms.length == 1 && mounted) _open(_person(rooms.single));
   }
 

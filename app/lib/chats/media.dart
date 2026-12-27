@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/i18n.dart';
+import '../core/outbox.dart';
 import 'voice.dart';
 
 final _files = <String, Future<MatrixFile>>{};
@@ -15,11 +16,30 @@ Future<MatrixFile> loadAttachment(Event e, {bool thumbnail = false}) {
   final key = '${e.eventId}$thumbnail';
   if (_files.length > 60) _files.remove(_files.keys.first);
   return _files.putIfAbsent(key, () {
-    final f = e.downloadAndDecryptAttachment(getThumbnail: thumbnail);
-    f.then<void>((_) {}, onError: (Object _) => _files.remove(key));
+    final f = e.status.isSent ? e.downloadAndDecryptAttachment(getThumbnail: thumbnail) : _loadPending(e);
+    f.then<void>((_) {}, onError: (Object _) {
+      _files.remove(key);
+    });
     return f;
   });
 }
+
+/// Was noch nicht verschickt ist, liegt nur auf dem Gerät. Fehlt es dort, würde das SDK
+/// beim Laden gleich die ganze Nachricht löschen.
+Future<MatrixFile> _loadPending(Event e) async {
+  final id = e.transactionId;
+  final bytes = id == null ? null : await e.room.client.database.getFile(pendingFile(id));
+  if (bytes == null) throw StateError('File is gone');
+  return MatrixFile(
+      bytes: bytes, name: e.content.tryGet<String>('filename') ?? e.text, mimeType: e.attachmentMimetype);
+}
+
+/// Hat einen Anhang. Vor dem Hochladen fehlt dessen Adresse noch.
+bool hasFile(Event e) =>
+    e.hasAttachment ||
+    !e.status.isSent &&
+        e.type == EventTypes.Message &&
+        const {MessageTypes.Image, MessageTypes.Video, MessageTypes.Audio, MessageTypes.File}.contains(e.messageType);
 
 void forgetAttachment(Event e) => _files.removeWhere((k, _) => k.startsWith(e.eventId));
 
