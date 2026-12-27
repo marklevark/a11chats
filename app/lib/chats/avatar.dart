@@ -9,15 +9,47 @@ import '../core/networks.dart';
 
 final _cache = <String, Future<Uint8List?>>{};
 
+/// Schon geladene Bilder. So stehen sie beim Scrollen im ersten Bild da und
+/// nicht erst nach dem Buchstaben.
+final _ready = <String, Uint8List>{};
+
+/// Lädt ein kleines Profilbild. Es bleibt auch nach einem Neustart auf dem Gerät.
 Future<Uint8List?> loadAvatar(Client client, Uri mxc) => _cache.putIfAbsent('$mxc', () async {
-      try {
-        final r = await client.getContentThumbnail(mxc.host, mxc.pathSegments.first, 128, 128, method: Method.crop);
-        return r.data;
-      } catch (_) {
-        _cache.remove('$mxc');
-        return null;
+      final bytes = await _stored(client, mxc) ?? await _fetch(client, mxc);
+      if (bytes == null) {
+        _cache.remove('$mxc')?.ignore();
+      } else {
+        _ready['$mxc'] = bytes;
       }
+      return bytes;
     });
+
+/// Eigener Name, damit das kleine Bild nie für das Original gehalten wird.
+Uri _smallOf(Uri mxc) => mxc.replace(queryParameters: {'avatar': '128'});
+
+Future<Uint8List?> _stored(Client client, Uri mxc) async {
+  try {
+    final bytes = await client.database.getFile(_smallOf(mxc));
+    return bytes == null || bytes.isEmpty ? null : bytes;
+  } catch (_) {
+    return null;
+  }
+}
+
+Future<Uint8List?> _fetch(Client client, Uri mxc) async {
+  final Uint8List bytes;
+  try {
+    bytes = (await client.getContentThumbnail(mxc.host, mxc.pathSegments.first, 128, 128, method: Method.crop)).data;
+  } catch (_) {
+    return null;
+  }
+  try {
+    await client.database.storeFile(_smallOf(mxc), bytes, DateTime.now().millisecondsSinceEpoch);
+  } catch (_) {
+    // Ohne Platz auf dem Gerät wird es beim nächsten Start wieder geladen.
+  }
+  return bytes;
+}
 
 /// Rundes Profilbild mit kleinem Netzwerk-Zeichen.
 class A11Avatar extends StatelessWidget {
@@ -48,10 +80,15 @@ class A11Avatar extends StatelessWidget {
                   child: uri == null
                       ? fallback
                       : FutureBuilder(
+                          initialData: _ready['$uri'],
                           future: loadAvatar(client, uri!),
                           builder: (_, d) => d.data == null
                               ? fallback
-                              : Image.memory(d.data!, fit: BoxFit.cover, gaplessPlayback: true)))),
+                              : Image.memory(d.data!,
+                                  fit: BoxFit.cover,
+                                  gaplessPlayback: true,
+                                  frameBuilder: (_, image, frame, now) => now || frame != null ? image : fallback,
+                                  errorBuilder: (_, _, _) => fallback)))),
           if (n != null)
             Positioned(
                 right: -3,

@@ -101,7 +101,31 @@ class _Names extends MatrixDefaultLocalizations {
   String groupWith(String displayname) => tr('Group with {0}', [displayname]);
 }
 
+/// Partner je Direktchat, gültig für den Eintrag, aus dem er stammt.
+final _partners = Expando<(BasicEvent, Map<String, String>)>();
+
 extension A11Room on Room {
+  /// Gegenüber in einem Direktchat, wie [directChatMatrixID]. Das SDK baut dafür
+  /// bei jedem Aufruf die Liste aller Direktchats neu auf. Für die Chatliste
+  /// wächst das quadratisch mit der Zahl der Chats.
+  String? get partner {
+    if (membership == Membership.invite) return directChatMatrixID;
+    final source = client.accountData['m.direct'];
+    if (source == null) return null;
+    var known = _partners[client];
+    if (known == null || !identical(known.$1, source)) {
+      final byRoom = <String, String>{};
+      for (final MapEntry(key: user, value: rooms) in source.content.entries) {
+        if (rooms is! List) continue;
+        for (final room in rooms.whereType<String>()) {
+          byRoom.putIfAbsent(room, () => user);
+        }
+      }
+      _partners[client] = known = (source, byRoom);
+    }
+    return known.$2[id.toString()];
+  }
+
   String get title => getLocalizedDisplayname(const _Names());
 
   /// Netzwerk des Chats laut Bridge, sonst null.
@@ -114,7 +138,7 @@ extension A11Room on Room {
         }
       }
     }
-    final other = directChatMatrixID;
+    final other = partner;
     if (other != null) {
       for (final n in networkStyles.values) {
         if (other.startsWith('@${n.id}_')) return n;
@@ -125,7 +149,7 @@ extension A11Room on Room {
 
   /// Verwaltungschat mit einer Bridge, für die Chatliste uninteressant.
   bool get isBridgeControl {
-    final other = directChatMatrixID;
+    final other = partner;
     return other != null && networkStyles.keys.any((id) => other.startsWith('@${id}bot:'));
   }
 
@@ -159,7 +183,7 @@ extension A11Room on Room {
 
   bool get archived => isLowPriority;
   bool get muted => pushRuleState != PushRuleState.notify;
-  bool get isGroup => !isDirectChat && (summary.mJoinedMemberCount ?? 0) > 2;
+  bool get isGroup => partner == null && (summary.mJoinedMemberCount ?? 0) > 2;
 
   List<String> get labels =>
       [for (final t in tags.keys) if (t.startsWith(labelPrefix)) t.substring(labelPrefix.length)]..sort();

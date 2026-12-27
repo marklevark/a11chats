@@ -217,9 +217,13 @@ class _ChatsPageState extends State<ChatsPage> {
       );
 
   @override
-  Widget build(BuildContext context) => LayoutBuilder(builder: (context, box) {
+  Widget build(BuildContext context) {
+    // Geht die Tastatur auf, ändert sich in jedem Bild nur die Höhe. Dieselbe
+    // Liste wird dann neu angeordnet, aber nicht neu gefiltert und aufgebaut.
+    final lists = <bool, Widget>{};
+    return LayoutBuilder(builder: (context, box) {
         final wide = _wide = box.maxWidth >= 760;
-        final list = _list(wide);
+        final list = lists[wide] ??= _list(wide);
         if (!wide) return list;
         final room = _selected == null ? null : _client.getRoomById(RoomId(_selected!));
         return Row(children: [
@@ -237,6 +241,7 @@ class _ChatsPageState extends State<ChatsPage> {
                       embedded: true)),
         ]);
       });
+  }
 
   Widget _list(bool wide) {
     final t = Theme.of(context);
@@ -250,7 +255,9 @@ class _ChatsPageState extends State<ChatsPage> {
     final query = _search.text.trim();
     final searching = query.length > 1 || _range != null || _kind != Kind.any;
     final shown = groupPeople(
-        filterRooms(all, filters: _on, query: query, snoozed: snoozed), all, widget.account.store.personOf);
+        _on.isEmpty && query.isEmpty ? active : filterRooms(all, filters: _on, query: query, snoozed: snoozed),
+        all,
+        widget.account.store.personOf);
     final archived = filterRooms(all, filters: {'archive'}).length;
     final later = filterRooms(all, filters: {'snoozed'}, snoozed: snoozed).length;
     final nets = {for (final r in active) ?r.network}.toList();
@@ -338,7 +345,11 @@ class _ChatsPageState extends State<ChatsPage> {
                     onOpen: (e) => _open(_person(e.room), focus: e))
                 : shown.isEmpty
                 ? _empty(active.isEmpty)
-                : HeaderList(header: filters, itemCount: shown.length, itemBuilder: (_, i) => _tile(shown[i], wide))),
+                : HeaderList(
+                    header: filters,
+                    keys: [for (final p in shown) _tileKey(p.first)],
+                    itemCount: shown.length,
+                    itemBuilder: (_, i) => _tile(shown[i], wide))),
       ]))),
     );
   }
@@ -357,6 +368,8 @@ class _ChatsPageState extends State<ChatsPage> {
                   ],
                 ])));
 
+  Key _tileKey(Room r) => ValueKey('${r.id}${r.archived}');
+
   Widget _tile(List<Room> person, bool wide) {
     final r = person.first;
     final t = Theme.of(context);
@@ -374,7 +387,7 @@ class _ChatsPageState extends State<ChatsPage> {
             ? ''
             : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
     return Swipe(
-      key: ValueKey('${r.id}${r.archived}'),
+      key: _tileKey(r),
       threshold: 0.4,
       background: _swipe(Alignment.centerLeft, Icons.mark_chat_read_outlined, s.secondaryContainer),
       secondaryBackground: _swipe(Alignment.centerRight, Icons.archive_outlined, s.tertiaryContainer),
@@ -426,18 +439,30 @@ class _ChatsPageState extends State<ChatsPage> {
 /// Die Kopfzeile folgt dabei dem Finger. Die Liste behält ihre Höhe, sonst
 /// würden sich die Zeilen beim Scrollen zusätzlich verschieben und es ruckelt.
 class HeaderList extends StatelessWidget {
-  const HeaderList({super.key, required this.header, required this.itemCount, required this.itemBuilder});
+  const HeaderList(
+      {super.key, required this.header, required this.itemCount, required this.itemBuilder, this.keys = const []});
   final Widget header;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
+
+  /// Schlüssel der Zeilen in ihrer Reihenfolge. Damit wandern Zeilen mit, wenn
+  /// ein Chat nach oben rückt, statt alle neu aufgebaut zu werden.
+  final List<Key> keys;
+
   @override
-  Widget build(BuildContext context) => CustomScrollView(slivers: [
-        // Deckend, weil die Kopfzeile beim Hochscrollen über den Zeilen liegt.
-        SliverFloatingHeader(child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: header)),
-        SliverPadding(
-            padding: const EdgeInsets.only(bottom: 88),
-            sliver: SliverList.builder(itemCount: itemCount, itemBuilder: itemBuilder)),
-      ]);
+  Widget build(BuildContext context) {
+    Map<Key, int>? places;
+    return CustomScrollView(slivers: [
+      // Deckend, weil die Kopfzeile beim Hochscrollen über den Zeilen liegt.
+      SliverFloatingHeader(child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: header)),
+      SliverPadding(
+          padding: const EdgeInsets.only(bottom: 88),
+          sliver: SliverList.builder(
+              findChildIndexCallback: (k) => (places ??= {for (final (i, k) in keys.indexed) k: i})[k],
+              itemCount: itemCount,
+              itemBuilder: itemBuilder)),
+    ]);
+  }
 }
 
 /// Hinweis über der Liste, solange alte Nachrichten geladen werden.

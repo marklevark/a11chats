@@ -279,8 +279,11 @@ class _ComposerState extends State<Composer> {
                     borderRadius: BorderRadius.circular(26),
                     clipBehavior: Clip.antiAlias,
                     child: Column(children: [
-                      if (quote != null)
-                        Container(
+                      AnimatedSize(
+                        duration: const Duration(milliseconds: 160),
+                        curve: Curves.easeOutCubic,
+                        alignment: Alignment.topCenter,
+                        child: quote == null ? const SizedBox(width: double.infinity) : Container(
                             margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                             padding: const EdgeInsets.only(left: 12),
                             decoration: BoxDecoration(
@@ -296,7 +299,7 @@ class _ComposerState extends State<Composer> {
                                     if (widget.edit != null) widget.input.clear();
                                     widget.onDone();
                                   }),
-                            ])),
+                            ]))),
                       if (recording)
                         SizedBox(
                             height: 52,

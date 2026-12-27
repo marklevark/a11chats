@@ -1,4 +1,7 @@
 import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
@@ -111,7 +114,24 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Älteres ließ sich nicht laden, etwa ohne Verbindung.
   bool _moreFailed = false;
-  bool _atEnd = true;
+  final _atEnd = ValueNotifier(true);
+
+  /// Fertige Zeilen und woraus sie entstanden sind. Hat sich nichts davon
+  /// geändert, überspringt Flutter die Zeile beim nächsten Aufbau.
+  final _rows = <String, (List<Object?>, Widget)>{};
+
+  /// Neueste Zeile beim letzten Aufbau und Zeilen, die gerade erst dazukamen.
+  Event? _newest;
+  final _fresh = <String>{};
+
+  /// Der Übergang in den Chat ist fertig.
+  bool _entered = false;
+  Animation<double>? _entering;
+
+  /// So viele Zeilen sind währenddessen schon aufgebaut. Alle in einem Bild
+  /// würden den Übergang sichtbar anhalten.
+  int _revealed = _step;
+  static const _step = 4;
 
   /// Netzwerk zum Senden selbst gewählt, dann wechselt es nicht mehr von allein.
   bool _manual = false;
@@ -136,8 +156,7 @@ class _ChatPageState extends State<ChatPage> {
     _scroll.addListener(() {
       if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600) _more();
       if (_found != null && _scroll.position.pixels < 400) _newer();
-      final end = _scroll.position.pixels < 300;
-      if (end != _atEnd) setState(() => _atEnd = end);
+      _atEnd.value = _scroll.position.pixels < 300;
     });
     widget.account.store.addListener(_changed);
     // Nur was diese Chats betrifft: sonst baut jede Nachricht, Lesebestätigung
@@ -154,7 +173,30 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_entered || _entering != null) return;
+    final route = ModalRoute.of(context), a = route?.animation;
+    // Im ersten Bild misst Flutter die Seite unsichtbar aus und meldet den
+    // Übergang so lange als fertig.
+    if (a == null || a.isCompleted && !route!.offstage) {
+      _entered = true;
+    } else {
+      _entering = a..addStatusListener(_onEntering);
+    }
+  }
+
+  void _onEntering(AnimationStatus s) {
+    if (s != AnimationStatus.completed) return;
+    _entering?.removeStatusListener(_onEntering);
+    _entering = null;
+    if (mounted) setState(() => _entered = true);
+  }
+
+  @override
   void dispose() {
+    _entering?.removeStatusListener(_onEntering);
+    _atEnd.dispose();
     Background.visible.removeAll([for (final r in widget.rooms) r.id]);
     widget.account.store.removeListener(_changed);
     _sync.cancel();
@@ -227,6 +269,7 @@ class _ChatPageState extends State<ChatPage> {
   Future<void> _filter(Room? r) async {
     setState(() {
       _only = r?.id;
+      _newest = null;
       if (r != null && _reply == null && _edit == null && !_recording && _input.text.isEmpty) _room = r;
       _follow();
     });
@@ -596,6 +639,9 @@ class _ChatPageState extends State<ChatPage> {
       t.cancelSubscriptions();
     }
     _timelines.clear();
+    _rows.clear();
+    _fresh.clear();
+    _newest = null;
   }
 
   Future<void> _info() async {
@@ -719,17 +765,25 @@ class _ChatPageState extends State<ChatPage> {
           Expanded(
               child: Stack(children: [
             Positioned.fill(child: _messages()),
-            if (!_atEnd || _found != null)
-              Positioned(
-                  right: 12,
-                  bottom: 12,
-                  child: FloatingActionButton.small(
-                      heroTag: null,
-                      tooltip: tr('To the latest messages'),
-                      backgroundColor: s.surface,
-                      foregroundColor: s.onSurface,
-                      onPressed: _toEnd,
-                      child: const Icon(Icons.keyboard_arrow_down))),
+            Positioned(
+                right: 12,
+                bottom: 12,
+                child: ValueListenableBuilder(
+                    valueListenable: _atEnd,
+                    builder: (_, end, _) => AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 160),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
+                        child: end && _found == null
+                            ? const SizedBox.shrink()
+                            : FloatingActionButton.small(
+                                heroTag: null,
+                                tooltip: tr('To the latest messages'),
+                                backgroundColor: s.surface,
+                                foregroundColor: s.onSurface,
+                                onPressed: _toEnd,
+                                child: const Icon(Icons.keyboard_arrow_down))))),
           ])),
           Composer(
               key: ValueKey(_room.id),
@@ -805,15 +859,23 @@ class _ChatPageState extends State<ChatPage> {
     final small = store.collapsed;
     final receipts = <String, ReadReceipts>{};
     final rows = groupMedia(events, _display);
+    _notice(rows);
+    final all = _entered || _found != null || _revealed >= rows.length;
+    if (!all) WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(rows.length));
+    Map<Key, int>? places;
     return ListView.builder(
+      // Kommt unten eine Nachricht dazu, wandern die Zeilen mit, statt alle neu
+      // aufgebaut zu werden und ihre Bilder neu zu laden.
+      findChildIndexCallback: (k) => (places ??= {for (final (i, r) in rows.indexed) ValueKey(_rowId(r)): i})[k],
       controller: _scroll,
       reverse: true,
       padding: const EdgeInsets.symmetric(vertical: 8),
       // Rund um eine Fundstelle wird alles aufgebaut, damit sie anspringbar ist.
       // Sonst etwas mehr als üblich im Voraus, damit Bilder schon geladen sind,
-      // wenn sie ins Bild kommen.
-      scrollCacheExtent: ScrollCacheExtent.pixels(_found == null ? 1000 : 20000),
-      itemCount: rows.length + (_loadingMore || _moreFailed ? 1 : 0),
+      // wenn sie ins Bild kommen. Während der Chat hereinkommt, erst nur das
+      // Sichtbare, damit der Übergang nicht stockt.
+      scrollCacheExtent: ScrollCacheExtent.pixels(_found != null ? 20000 : _entered ? 1000 : 0),
+      itemCount: !all ? _revealed : rows.length + (_loadingMore || _moreFailed ? 1 : 0),
       itemBuilder: (context, i) {
         if (i == rows.length) {
           return Padding(
@@ -826,32 +888,123 @@ class _ChatPageState extends State<ChatPage> {
         final older = i + 1 < rows.length ? rows[i + 1].first : null;
         final newDay = older == null || dayOf(older.originServerTs) != dayOf(e.originServerTs);
         final found = focus != null && row.any((x) => x.eventId == focus);
-        return Column(key: found ? _target : ValueKey(e.transactionId ?? e.eventId), children: [
-          if (newDay) _DayMark(dayLabel(e.originServerTs)),
+        final timeline = _timelines[e.room.id]!;
+        final read = receipts[e.room.id] ??= ReadReceipts(timeline);
+        final id = _rowId(row);
+        final day = newDay ? dayLabel(e.originServerTs) : null;
+        final first = newDay || older.senderId != e.senderId;
+        final showNetwork = newDay || older.room.id != e.room.id;
+        final bookmarked = row.any((x) => marks.contains(x.eventId));
+        final private = canWritePrivately(e.room, e.senderId), canReply = e.room.can('reply');
+        // Alles, wovon das Aussehen der Zeile abhängt.
+        final from = <Object?>[
+          for (final x in row) ...[
+            x, x.status, x.redacted, read.read(x), read.answered(x), //
+            for (final MapEntry(:key, :value) in (timeline.aggregatedEvents[x.eventId] ?? const {}).entries) ...[
+              key,
+              for (final y in value) ...[y, y.status, y.redacted],
+            ],
+          ],
+          timeline, day, first, many, showNetwork, bookmarked, private, canReply, //
+          e.room.isGroup, e.senderFromMemoryOrFallback.calcDisplayname(), _transcripts[e.eventId],
+          small.contains(e.room.id), widget.theme.radius, widget.theme.bubble, widget.theme.accent, language,
+        ];
+        // Ein Zitat hängt auch an der zitierten Nachricht, die Fundstelle an den Farben der Liste.
+        final keep = !found && e.inReplyToEventId() == null;
+        if (keep) {
+          if (_rows[id] case (final had, final widget) when listEquals(had, from)) return widget;
+        }
+        final content = Column(children: [
+          if (day != null) _DayMark(day),
           ColoredBox(
               color: found ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.18) : Colors.transparent,
               child: MessageBubble(
                   event: e,
                   stack: row.length > 1 ? row.reversed.toList() : const [],
-                  timeline: _timelines[e.room.id]!,
-                  receipts: receipts[e.room.id] ??= ReadReceipts(_timelines[e.room.id]!),
+                  timeline: timeline,
+                  receipts: read,
                   theme: widget.theme,
-                  first: newDay || older.senderId != e.senderId,
+                  first: first,
                   showName: e.room.isGroup,
                   network: many ? e.room.network : null,
-                  showNetwork: newDay || older.room.id != e.room.id,
+                  showNetwork: showNetwork,
                   transcript: _transcripts[e.eventId],
                   collapsed: small.contains(e.room.id),
-                  bookmarked: row.any((x) => marks.contains(x.eventId)),
-                  onName: canWritePrivately(e.room, e.senderId) ? () => _private(e) : null,
-                  onReply: e.room.can('reply') ? () => _startReply(e) : null,
+                  bookmarked: bookmarked,
+                  onName: private ? () => _private(e) : null,
+                  onReply: canReply ? () => _startReply(e) : null,
                   onActions: () => _actions(e, stack: row.length > 1),
                   onOpen: () => _open(e),
                   onReact: _react)),
         ]);
+        final built = Arriving(
+            key: found ? _target : ValueKey(id), isNew: () => _fresh.remove(id), child: content);
+        if (keep) _rows[id] = (from, built);
+        return built;
       },
     );
   }
+
+  void _reveal(int rows) {
+    if (!mounted || _entered || _revealed >= rows) return;
+    // Ist der Bildschirm voll, baut die Liste von selbst nichts weiter auf.
+    final full = _scroll.hasClients && _scroll.position.maxScrollExtent > 0;
+    setState(() => _revealed = full ? rows : math.min(rows, _revealed + _step));
+  }
+
+  /// Bleibt gleich, wenn eine eigene Nachricht beim Senden ihre endgültige Kennung bekommt.
+  static String _rowId(List<Event> row) => row.last.transactionId ?? row.last.eventId.toString();
+
+  /// Merkt sich, was seit dem letzten Aufbau unten dazukam. Nur das gleitet
+  /// herein, nicht nachgeladener Verlauf und nicht viel auf einmal.
+  void _notice(List<List<Event>> rows) {
+    final before = _newest;
+    _newest = rows.first.first;
+    if (before == null || _found != null || !_atEnd.value) return;
+    final added = rows.takeWhile((r) => r.last.originServerTs.isAfter(before.originServerTs)).map(_rowId).toList();
+    if (added.length <= 3) _fresh.addAll(added.where((id) => !_rows.containsKey(id)));
+  }
+}
+
+/// Lässt eine neue Zeile einmal von unten hereingleiten. Sind Animationen am
+/// Gerät ausgeschaltet, ist sie sofort da.
+class Arriving extends StatefulWidget {
+  const Arriving({super.key, required this.isNew, required this.child});
+
+  /// Wird einmal gefragt, wenn die Zeile zum ersten Mal erscheint.
+  final bool Function() isNew;
+  final Widget child;
+  @override
+  State<Arriving> createState() => _ArrivingState();
+}
+
+class _ArrivingState extends State<Arriving> with SingleTickerProviderStateMixin {
+  late final _shown = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
+  late final _curve = CurvedAnimation(parent: _shown, curve: Curves.easeOutCubic);
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.isNew() && !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
+      _shown.forward(from: 0);
+    }
+  }
+
+  @override
+  void dispose() {
+    _curve.dispose();
+    _shown.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => AnimatedBuilder(
+      animation: _curve,
+      // Nach der Bewegung wird nichts mehr beschnitten, sonst fehlte der Schatten der Blase.
+      builder: (_, child) => ClipRect(
+          clipBehavior: _shown.isCompleted ? Clip.none : Clip.hardEdge,
+          child: Align(alignment: Alignment.topCenter, heightFactor: _curve.value, child: child)),
+      child: FadeTransition(opacity: _curve, child: widget.child));
 }
 
 class _DayMark extends StatelessWidget {
