@@ -1,0 +1,11 @@
+name: Idea
+description: Suggest an improvement
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would you like to do?
+      description: Describe the situation first, then your idea. English or German is fine.
+    validations:
+      required: true

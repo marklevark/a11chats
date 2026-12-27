@@ -3,7 +3,7 @@
 #   push.sh on google-services.json dienstkonto.json   einschalten, beide Dateien kommen aus Firebase
 #   push.sh off                                        ausschalten, die App hält die Verbindung wieder selbst
 #   push.sh status
-# Anleitung: README.md, Abschnitt „Push über Google“
+# Anleitung: docs/server.de.md, Abschnitt „Push über Google“
 . "$(dirname "$0")/lib.sh"
 file=$DATA_DIR/synapse/push.json
 case "${1:-status}" in
