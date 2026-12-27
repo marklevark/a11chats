@@ -343,7 +343,7 @@ const de = <String, String>{
   'System notification settings': 'Systemeinstellungen für Benachrichtigungen',
   'Sound, vibration, lock screen': 'Ton, Vibration, Sperrbildschirm',
   'You can mute, snooze or hide the text of a single chat in its info.': 'Einzelne Chats kannst du in ihren Infos stummschalten, zurückstellen oder ihren Text verbergen.',
-  'Everyone you have a chat with, with name and number where the network knows them. They are kept separately, your own contacts stay unchanged. Copy again to update them.': 'Alle, mit denen du einen Chat hast, mit Name und Nummer, soweit das Netzwerk sie kennt. Sie werden getrennt gespeichert, deine eigenen Kontakte bleiben unverändert. Zum Aktualisieren einfach noch einmal kopieren.',
+  'Everyone you have a chat with, with name and number where the network knows them. They are kept separately, your own contacts stay unchanged. If you saved someone under another name, that name is used. Copy again to update them.': 'Alle, mit denen du einen Chat hast, mit Name und Nummer, soweit das Netzwerk sie kennt. Sie werden getrennt gespeichert, deine eigenen Kontakte bleiben unverändert. Hast du jemanden unter einem anderen Namen gespeichert, gilt dieser. Zum Aktualisieren einfach noch einmal kopieren.',
   'What A11Chats does by itself when a message arrives.': 'Was A11Chats von selbst tut, wenn eine Nachricht ankommt.',
   'Done': 'Fertig',
   'Continue': 'Weiter',

@@ -47,6 +47,8 @@ object Contacts {
         val people = contacts.groupBy { it["phone"] ?: it["room"] }.values
         // Der eigene Bereich wird jedes Mal neu aufgebaut, so verschwinden auch alte Einträge.
         deleteOwn(c)
+        // Vor dem Eintragen nachsehen, danach stünden dort auch die eigenen Einträge.
+        val saved = people.mapNotNull { it[0]["phone"] }.associateWith { savedName(c, it) }
         for (block in people.chunked(50)) {
             val ops = ArrayList<ContentProviderOperation>()
             for (person in block) {
@@ -55,8 +57,7 @@ object Contacts {
                     .withValue(RawContacts.ACCOUNT_NAME, account.name).withValue(RawContacts.ACCOUNT_TYPE, TYPE).build()
                 fun data(mime: String) = ContentProviderOperation.newInsert(own(Data.CONTENT_URI))
                     .withValueBackReference(Data.RAW_CONTACT_ID, row).withValue(Data.MIMETYPE, mime)
-                // Nicht jedes Netzwerk kennt den Namen, dann steht dort nur die Nummer.
-                val name = person.mapNotNull { it["name"] }.let { all -> all.firstOrNull { it.any(Char::isLetter) } ?: all.firstOrNull() }
+                val name = saved[person[0]["phone"]] ?: person[0]["name"]
                 ops += data(StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, name).build()
                 person[0]["phone"]?.let {
                     ops += data(Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, it).withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()
@@ -69,6 +70,22 @@ object Contacts {
             c.contentResolver.applyBatch(ContactsContract.AUTHORITY, ops)
         }
         return people.size
+    }
+
+    /**
+     * Name, unter dem die Nummer sonst im Telefonbuch steht. Ohne ihn könnte Android den Namen aus
+     * dem Netzwerk statt des selbst vergebenen anzeigen. Einträge ohne Namen zählen nicht.
+     */
+    private fun savedName(c: Context, phone: String): String? {
+        val lookup = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phone))
+        val ids = c.contentResolver.query(lookup, arrayOf(ContactsContract.PhoneLookup.CONTACT_ID), null, null, null)
+            ?.use { q -> generateSequence { if (q.moveToNext()) q.getLong(0) else null }.toList() }.orEmpty()
+        return ids.distinct().firstNotNullOfOrNull { id ->
+            c.contentResolver.query(ContactsContract.Contacts.CONTENT_URI, arrayOf(ContactsContract.Contacts.DISPLAY_NAME),
+                "${ContactsContract.Contacts._ID} = ? AND ${ContactsContract.Contacts.DISPLAY_NAME_SOURCE} >= ?",
+                arrayOf("$id", "${ContactsContract.DisplayNameSources.ORGANIZATION}"), null)
+                ?.use { if (it.moveToFirst()) it.getString(0)?.takeIf(String::isNotBlank) else null }
+        }
     }
 
     private fun deleteOwn(c: Context) =

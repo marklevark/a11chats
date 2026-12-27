@@ -369,6 +369,30 @@ void main() {
   test('Bester Name: Nummern und Platzhalter zählen nicht', () {
     expect(bestName(['+49 170 0000000', 'Anna']), 'Anna');
     expect(bestName(['+491700000000', '']), isNull);
+    expect(bestName(['+49∙∙∙∙∙∙∙00', '+49 (170) 000-0000', 'Unbekannt']), isNull);
+    expect(bestName(['+491700000000', '🌸']), '🌸');
+  });
+
+  test('Telefonbuch bekommt die Namen aus WhatsApp', () {
+    const phone = '+491700000000';
+    final rows = addressBook(const [
+      Contact(network: 'gmessages', id: '1', name: phone, phone: phone, room: '!sms'),
+      Contact(network: 'signal', id: '2', name: 'A. Signal', phone: phone, room: '!signal'),
+      Contact(network: 'instagram', id: '3', name: 'Ben', room: '!insta'),
+      Contact(network: 'whatsapp', id: '4', name: 'Anna', phone: phone, room: '!wa'),
+      Contact(network: 'whatsapp', id: '5', name: '+491700000001', phone: '+491700000001', room: '!neu'),
+    ]);
+    expect({for (final r in rows) r['room']: r['name']},
+        {'!wa': 'Anna', '!neu': '+491700000001', '!sms': 'Anna', '!signal': 'Anna', '!insta': 'Ben'});
+  });
+
+  test('Kennt WhatsApp keinen Namen, zählt der aus einem anderen Netzwerk', () {
+    const phone = '+491700000000';
+    final rows = addressBook(const [
+      Contact(network: 'whatsapp', id: '1', name: phone, phone: phone, room: '!wa'),
+      Contact(network: 'signal', id: '2', name: 'Anna', phone: phone, room: '!signal'),
+    ]);
+    expect([for (final r in rows) r['name']], ['Anna', 'Anna']);
   });
 }
 

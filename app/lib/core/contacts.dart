@@ -35,12 +35,29 @@ String? normalPhone(String input) {
   return RegExp(r'^\+[1-9][0-9]{6,14}$').hasMatch(s) ? s : null;
 }
 
-/// Erster echter Name. Fehlt einer, trägt die Bridge die Nummer als Namen ein.
+/// Erster echter Name, das kann auch nur ein Emoji sein. Fehlt einer, trägt die Bridge die Nummer als Namen ein.
 String? bestName(Iterable<String> names) {
   for (final n in names) {
-    if (n.contains(RegExp(r'\p{L}', unicode: true)) && n != 'Unbekannt') return n.trim();
+    if (n.contains(RegExp(r'[\p{L}\p{So}]', unicode: true)) && n != 'Unbekannt') return n.trim();
   }
   return null;
+}
+
+/// Zeilen fürs Telefonbuch. Wer mit derselben Nummer in mehreren Netzwerken ist, heißt überall
+/// gleich, und zwar wie in WhatsApp, sofern dort ein Name bekannt ist.
+List<Map<String, Object?>> addressBook(List<Contact> list) {
+  final sorted = [
+    for (final c in list) if (c.network == 'whatsapp') c,
+    for (final c in list) if (c.network != 'whatsapp') c,
+  ];
+  final names = <String, String>{};
+  for (final c in sorted) {
+    if ((c.phone, bestName([c.name])) case (final phone?, final name?)) names.putIfAbsent(phone, () => name);
+  }
+  return [
+    for (final c in sorted)
+      {'room': c.room, 'name': names[c.phone] ?? c.name, 'phone': c.phone, 'network': networkStyles[c.network]!.name},
+  ];
 }
 
 /// Telefonnummer aus der Kennung, falls das Netzwerk sie dort nennt.

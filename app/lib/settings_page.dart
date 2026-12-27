@@ -8,6 +8,7 @@ import 'chats/bookmarks_page.dart';
 import 'chats/chat_page.dart';
 import 'chats/info_page.dart' show problemUrl;
 import 'core/account.dart';
+import 'core/contacts.dart';
 import 'core/device.dart';
 import 'core/i18n.dart';
 import 'core/networks.dart';
@@ -226,16 +227,13 @@ class _ContactsPageState extends State<_ContactsPage> with _Work {
   Future<void> _copy() => run(() async {
         if (!await Device.instance.askContacts()) return say(tr('Please allow access to your contacts.'));
         final list = await widget.account.contacts.direct(refresh: true);
-        final n = await Device.instance.syncContacts([
-          for (final c in list)
-            {'room': c.room, 'name': c.name, 'phone': c.phone, 'network': networkStyles[c.network]!.name},
-        ]);
+        final n = await Device.instance.syncContacts(addressBook(list));
         say(tr('{0} contacts are now in your address book.', [n]));
       });
 
   @override
   Widget build(BuildContext context) => _Sub(title: tr('Contacts'), busy: busy, children: [
-        _hint(context, tr('Everyone you have a chat with, with name and number where the network knows them. They are kept separately, your own contacts stay unchanged. Copy again to update them.')),
+        _hint(context, tr('Everyone you have a chat with, with name and number where the network knows them. They are kept separately, your own contacts stay unchanged. If you saved someone under another name, that name is used. Copy again to update them.')),
         ListTile(
             leading: const Icon(Icons.person_add_alt),
             title: Text(tr('Copy contacts to the address book')),
