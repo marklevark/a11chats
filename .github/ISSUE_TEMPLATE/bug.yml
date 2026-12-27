@@ -1,0 +1,41 @@
+name: Bug report
+description: Something doesn't work as expected
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Please remove chat contents, names, phone numbers, server addresses and keys before you post. English or German is fine.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happens?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: App version
+      description: Shown under Settings → App update
+      placeholder: "0.7.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where?
+      multiple: true
+      options: [Android app, Web app, Server]
+    validations:
+      required: true
+  - type: dropdown
+    id: network
+    attributes:
+      label: Which network?
+      multiple: true
+      options: [WhatsApp, Signal, Google Messages, Instagram, LinkedIn, Not related to a network]
+  - type: textarea
+    id: more
+    attributes:
+      label: Device, logs or screenshots
+      description: Phone model and Android version, browser, or server log, if relevant

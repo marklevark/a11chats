@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the A11Chats logo: "A11", the A being a speech bubble.
 
-Writes the Android vectors and all PNG icons (needs ImageMagick).
+Writes the Android vectors, all PNG icons (needs ImageMagick) and the SVG for the project page.
 Run from the repository root: python3 scripts/logo.py
 """
 import subprocess
@@ -12,6 +12,7 @@ from pathlib import Path
 BLUE, CYAN, BACKGROUND = "#0066FF", "#00D2FF", "#FFFFFF"
 RES = Path("app/android/app/src/main/res")
 WEB = Path("app/web")
+IMAGES = Path("docs/images")
 
 # The logo is drawn in its own units: 448 wide, 315 high.
 WIDTH = 448
@@ -152,6 +153,21 @@ def vector(out, size, width, coloured):
 """)
 
 
+def svg(out, size):
+    """The bare logo, readable on light and dark."""
+    u, mid = size / WIDTH, size / 2
+    (x1, y1), (x2, y2) = gradient(u, mid)
+    out.write_text(f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 {f(size * 0.14)} {size} {f(size * 0.72)}">
+<title>A11Chats</title>
+<linearGradient id="g" gradientUnits="userSpaceOnUse" x1="{f(x1)}" y1="{f(y1)}" x2="{f(x2)}" y2="{f(y2)}">
+<stop stop-color="{BLUE}"/><stop offset="1" stop-color="{CYAN}"/>
+</linearGradient>
+<path fill="url(#g)" fill-rule="evenodd" d="{path(u, mid)}"/>
+</svg>
+""")
+
+
+svg(IMAGES / "logo.svg", 512)
 vector(RES / "drawable/ic_launcher_foreground.xml", 108, 0.5, coloured=True)
 vector(RES / "drawable/ic_notification.xml", 24, 0.94, coloured=False)
 (RES / "values/colors.xml").write_text(f"""<resources>
