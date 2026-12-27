@@ -2,9 +2,11 @@ import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../core/i18n.dart';
+import '../core/link_draft.dart';
 import 'media.dart';
 
-/// Vorschau eines Links, wie sie das Netzwerk mitgeschickt hat. Die App ruft die Seite dafür nicht auf.
+/// Vorschau eines Links, wie sie an der Nachricht hängt. Die App ruft die Seite dafür nicht auf.
 class LinkPreview {
   LinkPreview._(this.url, this.title, this.text, this._image, this.ratio);
   final Uri url;
@@ -15,7 +17,7 @@ class LinkPreview {
   final double ratio;
 
   static LinkPreview? of(Event e) {
-    final list = e.content['com.beeper.linkpreviews'];
+    final list = e.content[previewKey];
     if (list is! List) return null;
     for (final p in list.whereType<Map<Object?, Object?>>()) {
       String text(String key) => switch (p[key]) { final String s => s.trim(), _ => '' };
@@ -43,6 +45,82 @@ class LinkPreview {
     }
     return null;
   }
+}
+
+/// Die Vorschau zum Weiterverwenden, wenn man eine Nachricht bearbeitet.
+LinkDraft? sentDraft(Event e) {
+  final p = LinkPreview.of(e);
+  final raw = keptPreviews(e.content, e.text)?.first;
+  if (p == null || raw is! Map) return null;
+  return LinkDraft.sent(raw['matched_url'] as String, raw.cast<String, Object?>(),
+      title: p.title, text: p.text, picture: p._image == null ? null : loadContent(e.room, 'link-${e.eventId}', p._image));
+}
+
+/// Beim Schreiben: die Vorschau, die mitgeschickt wird. Leer, solange es keine gibt.
+class LinkDraftCard extends StatelessWidget {
+  const LinkDraftCard(this.watcher, {super.key, this.margin = const EdgeInsets.fromLTRB(8, 8, 8, 0)});
+  final LinkWatcher watcher;
+  final EdgeInsets margin;
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: watcher,
+      builder: (context, _) {
+        final s = Theme.of(context).colorScheme, t = Theme.of(context).textTheme;
+        final draft = watcher.draft;
+        final host = Uri.tryParse(watcher.url ?? '')?.host.replaceFirst('www.', '') ?? '';
+        final soft = t.bodySmall?.copyWith(color: s.onSurfaceVariant);
+        Widget line(String text, TextStyle? style) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
+        return AnimatedSize(
+            duration: const Duration(milliseconds: 160),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: draft == null && !watcher.loading
+                ? const SizedBox(width: double.infinity)
+                : Container(
+                    margin: margin,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(color: s.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
+                    child: Row(children: [
+                      if (draft?.picture case final picture?)
+                        SizedBox.square(
+                            dimension: 64,
+                            child: FutureBuilder(
+                                future: picture,
+                                builder: (_, d) => d.data == null
+                                    ? const SizedBox()
+                                    : Image.memory(d.data!,
+                                        cacheHeight: (64 * MediaQuery.devicePixelRatioOf(context)).round(),
+                                        fit: BoxFit.cover,
+                                        gaplessPlayback: true,
+                                        errorBuilder: (_, _, _) => const SizedBox())))
+                      else if (draft == null)
+                        const Padding(
+                            padding: EdgeInsets.only(left: 14),
+                            child: SizedBox.square(dimension: 18, child: CircularProgressIndicator(strokeWidth: 2)))
+                      else
+                        Padding(
+                            padding: const EdgeInsets.only(left: 12), child: Icon(Icons.link, size: 20, color: s.primary)),
+                      const SizedBox(width: 12),
+                      Expanded(
+                          child: Padding(
+                              padding: const EdgeInsets.symmetric(vertical: 6),
+                              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                if (draft == null)
+                                  line(tr('Loading link preview …'), t.bodyMedium)
+                                else ...[
+                                  if (draft.title.isNotEmpty)
+                                    line(draft.title, t.titleSmall?.copyWith(fontWeight: FontWeight.w600)),
+                                  if (draft.text.isNotEmpty) line(draft.text, soft),
+                                ],
+                                line(host, soft),
+                              ]))),
+                      IconButton(
+                          tooltip: tr('Send without preview'),
+                          icon: const Icon(Icons.close, size: 20),
+                          onPressed: watcher.close),
+                    ])));
+      });
 }
 
 class LinkPreviewCard extends StatelessWidget {

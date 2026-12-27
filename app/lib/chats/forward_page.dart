@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/i18n.dart';
+import '../core/link_draft.dart';
 import '../core/networks.dart';
 import '../core/poll.dart';
 import '../core/sticker.dart';
@@ -37,7 +38,8 @@ bool forwardsText(Event e) =>
 /// Reiner Text ohne Erwähnungen, die gälten nur im alten Chat.
 Future<void> forwardTo(Event shown, Room to) async {
   if (forwardsText(shown)) {
-    await to.sendEvent({'msgtype': MessageTypes.Text, 'body': shown.plaintextBody});
+    final text = shown.plaintextBody;
+    await to.sendEvent({'msgtype': MessageTypes.Text, 'body': text, previewKey: ?keptPreviews(shown.content, text)});
     return;
   }
   final content = forwardContent(shown, to);
