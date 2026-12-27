@@ -8,9 +8,6 @@
 
 WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn<br>in einem Posteingang, für Android und Web.
 
-[![Neueste Version](https://img.shields.io/github/v/release/tp-97/a11chats?label=Version&color=0066FF)](https://github.com/tp-97/a11chats/releases/latest)
-[![Lizenz: AGPL-3.0](https://img.shields.io/github/license/tp-97/a11chats?label=Lizenz&color=0066FF)](LICENSE)
-
 [Loslegen](#loslegen) · [Serveranleitung](docs/server.de.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [English](README.md)
 
 <img src="docs/images/phones.webp" width="860" alt="Drei Handy-Ansichten: der Posteingang mit Chats aus allen Netzwerken, eine Person mit zusammengefasstem WhatsApp- und Signal-Chat und ein dunkler Gruppenchat mit Umfrage">
@@ -48,11 +45,11 @@ WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn<br>in einem 
 
 ```mermaid
 flowchart LR
-  N["WhatsApp · Signal<br>Google Messages<br>Instagram · LinkedIn"] <--> B
+  N["WhatsApp<br>Signal<br>Google Messages<br>Instagram<br>LinkedIn"] <--> B
   subgraph S["Eigener Server"]
     B["mautrix-Bridges"] <--> M["Matrix-Server<br>(Synapse)"]
   end
-  M <-->|HTTPS| A["A11Chats<br>Android und Web"]
+  M <-->|HTTPS| A["A11Chats<br>(Android, Web)"]
 ```
 
 Ein Matrix-Server und die [mautrix-Bridges](https://docs.mau.fi/bridges/) laufen in Docker auf eigener Hardware. Die App spricht nur mit diesem Server. Suche und KI laufen in der App, auf dem Server gibt es keinen Dienst, der mitliest.

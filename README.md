@@ -8,9 +8,6 @@
 
 WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one inbox, for Android and the web.
 
-[![Latest release](https://img.shields.io/github/v/release/tp-97/a11chats?label=release&color=0066FF)](https://github.com/tp-97/a11chats/releases/latest)
-[![License: AGPL-3.0](https://img.shields.io/github/license/tp-97/a11chats?color=0066FF)](LICENSE)
-
 [Get started](#get-started) · [Server guide](docs/server.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [Deutsch](README.de.md)
 
 <img src="docs/images/phones.webp" width="860" alt="Three phone screens: the inbox with chats from all networks, a person whose WhatsApp and Signal chats are merged, and a dark group chat with a poll">
@@ -32,7 +29,7 @@ WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one in
 - Scheduled messages that go out even if your phone is off
 - Share from other apps, with your most used chats right in the Android share menu
 - Copy contacts to your address book and start calls in the original app
-- Themes, bubble shapes and chat backgrounds, in English and German
+- Customizable colors, bubbles and backgrounds. The app is available in English and German
 
 **Private by design**
 - Runs on your own hardware, with encrypted storage and nightly encrypted backups
@@ -48,11 +45,11 @@ WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one in
 
 ```mermaid
 flowchart LR
-  N["WhatsApp · Signal<br>Google Messages<br>Instagram · LinkedIn"] <--> B
+  N["WhatsApp<br>Signal<br>Google Messages<br>Instagram<br>LinkedIn"] <--> B
   subgraph S["Your server"]
     B["mautrix bridges"] <--> M["Matrix server<br>(Synapse)"]
   end
-  M <-->|HTTPS| A["A11Chats<br>Android and web"]
+  M <-->|HTTPS| A["A11Chats<br>(Android, web)"]
 ```
 
 A Matrix server and the [mautrix bridges](https://docs.mau.fi/bridges/) run in Docker on your own machine. The app only talks to this server. Search and AI run in the app, so there is no service on the server that reads along.
