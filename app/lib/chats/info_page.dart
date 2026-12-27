@@ -205,7 +205,7 @@ class _InfoPageState extends State<InfoPage> {
           constraints: const BoxConstraints(maxWidth: 640),
           child: ListView(padding: const EdgeInsets.only(bottom: 32), children: [
             const SizedBox(height: 12),
-            Center(child: A11Avatar(client: r.client, name: r.title, uri: r.avatar, network: net, size: 104)),
+            Center(child: ZoomableAvatar(client: r.client, name: r.title, uri: r.avatar, network: net, size: 104)),
             const SizedBox(height: 14),
             Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),

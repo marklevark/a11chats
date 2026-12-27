@@ -383,6 +383,8 @@ const de = <String, String>{
   'No messages were found around this day.': 'Um diesen Tag herum gibt es keine Nachrichten.',
   'Group info': 'Gruppeninfo',
   'Contact info': 'Kontaktinfo',
+  'Profile picture': 'Profilbild',
+  'View profile picture': 'Profilbild ansehen',
   'Search': 'Suchen',
   'Go to date': 'Zu Datum springen',
   'Bring back now': 'Jetzt zurückholen',
