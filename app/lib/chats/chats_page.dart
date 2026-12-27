@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
@@ -91,7 +90,8 @@ class _ChatsPageState extends State<ChatsPage> {
   DateTimeRange? _range;
   String? _selected;
   Event? _focus;
-  bool _wide = false, _filters = true;
+  bool _wide = false;
+  final _filterRow = GlobalKey();
   late final StreamSubscription<String> _opened;
   late final StreamSubscription<void> _shared;
 
@@ -283,6 +283,17 @@ class _ChatsPageState extends State<ChatsPage> {
             selected: _on.contains(id),
             onSelected: (v) => setState(() => v ? _on.add(id) : _on.remove(id))),
     ];
+    // Der Schlüssel hält die Zeile seitlich an ihrem Platz, wenn sie zwischen Liste und Suche wechselt.
+    final filters = SizedBox(
+        key: _filterRow,
+        height: 48,
+        child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: row.length,
+            separatorBuilder: (_, _) => const SizedBox(width: 8),
+            itemBuilder: (_, i) => Center(child: row[i])));
+    final scrolls = !searching && shown.isNotEmpty;
     return Scaffold(
       floatingActionButton: FloatingActionButton(
           heroTag: null, tooltip: tr('New chat'), onPressed: _newChat, child: const Icon(Icons.add_comment_outlined)),
@@ -305,27 +316,13 @@ class _ChatsPageState extends State<ChatsPage> {
                             tooltip: tr('Clear search'), icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
                     fillColor: t.colorScheme.surfaceContainerHigh,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
-        // Beim Lesen nach unten stört die Filterzeile, beim Hochscrollen kommt sie zurück.
-        ClipRect(
-            child: AnimatedAlign(
-                alignment: Alignment.bottomCenter,
-                heightFactor: _filters || searching ? 1 : 0,
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-                child: SizedBox(
-                    height: 48,
-                    child: ListView.separated(
-                        scrollDirection: Axis.horizontal,
-                        padding: const EdgeInsets.symmetric(horizontal: 16),
-                        itemCount: row.length,
-                        separatorBuilder: (_, _) => const SizedBox(width: 8),
-                        itemBuilder: (_, i) => Center(child: row[i]))))),
         const UpdateLine(),
         _ImportLine(widget.account.imports, onTap: widget.onOpenNetworks),
         if (widget.account.cryptoProblem != null)
           Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
               child: Text(widget.account.cryptoProblem!, style: TextStyle(color: t.colorScheme.error))),
+        if (!scrolls) filters,
         Expanded(
             child: searching
                 ? SearchView(
@@ -341,25 +338,9 @@ class _ChatsPageState extends State<ChatsPage> {
                     onOpen: (e) => _open(_person(e.room), focus: e))
                 : shown.isEmpty
                 ? _empty(active.isEmpty)
-                : NotificationListener<UserScrollNotification>(
-                    onNotification: _scrolled,
-                    child: ListView.builder(
-                        padding: const EdgeInsets.only(bottom: 88),
-                        itemCount: shown.length,
-                        itemBuilder: (_, i) => _tile(shown[i], wide)))),
+                : HeaderList(header: filters, itemCount: shown.length, itemBuilder: (_, i) => _tile(shown[i], wide))),
       ]))),
     );
-  }
-
-  bool _scrolled(UserScrollNotification n) {
-    final show = switch (n.direction) {
-      ScrollDirection.reverse => false,
-      ScrollDirection.forward => true,
-      ScrollDirection.idle => _filters,
-    };
-    // Kurze Listen füllen den Bildschirm nicht, dort bleibt alles stehen.
-    if (show != _filters && (show || n.metrics.maxScrollExtent > 120)) setState(() => _filters = show);
-    return false;
   }
 
   Widget _empty(bool none) => Center(
@@ -437,6 +418,26 @@ class _ChatsPageState extends State<ChatsPage> {
 
   Widget _swipe(Alignment a, IconData i, Color c) =>
       Container(color: c, alignment: a, padding: const EdgeInsets.symmetric(horizontal: 24), child: Icon(i));
+}
+
+/// Liste, deren Kopfzeile beim Lesen nach unten mit hinausscrollt und beim
+/// Hochscrollen von überall wieder hereinkommt.
+///
+/// Die Kopfzeile folgt dabei dem Finger. Die Liste behält ihre Höhe, sonst
+/// würden sich die Zeilen beim Scrollen zusätzlich verschieben und es ruckelt.
+class HeaderList extends StatelessWidget {
+  const HeaderList({super.key, required this.header, required this.itemCount, required this.itemBuilder});
+  final Widget header;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  @override
+  Widget build(BuildContext context) => CustomScrollView(slivers: [
+        // Deckend, weil die Kopfzeile beim Hochscrollen über den Zeilen liegt.
+        SliverFloatingHeader(child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: header)),
+        SliverPadding(
+            padding: const EdgeInsets.only(bottom: 88),
+            sliver: SliverList.builder(itemCount: itemCount, itemBuilder: itemBuilder)),
+      ]);
 }
 
 /// Hinweis über der Liste, solange alte Nachrichten geladen werden.

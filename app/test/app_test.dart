@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:a11chats/api.dart';
+import 'package:a11chats/chats/chats_page.dart';
 import 'package:a11chats/chats/swipe.dart';
 import 'package:a11chats/connect_page.dart';
 import 'package:a11chats/core/imports.dart';
@@ -361,5 +362,46 @@ void main() {
     await tester.pumpAndSettle();
     expect(swiped, hasLength(1));
     expect(find.text('Zeile 1'), findsNothing);
+  });
+
+  testWidgets('Chatliste: Filter scrollen mit, die Zeilen folgen genau dem Finger', (tester) async {
+    await tester.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: HeaderList(
+                header: const SizedBox(height: 48, child: Text('Filter')),
+                itemCount: 50,
+                itemBuilder: (_, i) => SizedBox(height: 60, child: Text('Zeile $i'))))));
+    final filter = find.text('Filter').hitTestable(), row = find.text('Zeile 8');
+    // Beim Ziehen nimmt die Liste keine Tipps an, dann zählt nur die Lage.
+    double top() => tester.getTopLeft(find.text('Filter', skipOffstage: false)).dy;
+    double y() => tester.getTopLeft(row).dy;
+    expect(filter, findsOneWidget);
+    expect(tester.getTopLeft(find.text('Zeile 0')).dy, 48);
+
+    final finger = await tester.startGesture(const Offset(300, 500));
+    await finger.moveBy(const Offset(0, -30));
+    await tester.pump();
+    Future<void> follow(double dy) async {
+      final before = y();
+      await finger.moveBy(Offset(0, dy));
+      // Auch in den Bildern danach darf nichts nachrutschen.
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(y(), moreOrLessEquals(before + dy), reason: 'Bild $i nach $dy');
+      }
+    }
+
+    for (var i = 0; i < 10; i++) {
+      await follow(-20);
+    }
+    expect(top(), lessThanOrEqualTo(-48), reason: 'ganz hinausgescrollt');
+    for (var i = 0; i < 4; i++) {
+      await follow(20);
+    }
+    expect(top(), 0, reason: 'kommt mitten in der Liste zurück');
+    expect(tester.getTopLeft(find.text('Zeile 0', skipOffstage: false)).dy, lessThan(0));
+    await finger.up();
+    await tester.pumpAndSettle();
+    expect(filter, findsOneWidget);
   });
 }
