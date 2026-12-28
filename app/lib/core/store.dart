@@ -29,6 +29,21 @@ class Rule {
       (network.isEmpty || network == net) && (text.isEmpty || body.toLowerCase().contains(text.toLowerCase()));
 }
 
+/// Das SDK liest beim Entschlüsseln jedes Byte als eigenes Zeichen, aus „ü“ wird „Ã¼“. Frühere
+/// Versionen haben das wieder gespeichert, bei jeder Änderung eine Ebene mehr. Deshalb so oft
+/// zurück, bis der Text kein UTF-8 in Einzelbytes mehr ist.
+@visibleForTesting
+String readable(String s) {
+  while (s.codeUnits.any((c) => c > 0x7f)) {
+    try {
+      s = utf8.decode(latin1.encode(s));
+    } catch (_) {
+      break;
+    }
+  }
+  return s;
+}
+
 /// Einstellungen, die auf allen Geräten gleich sind. Der Server speichert sie
 /// verschlüsselt, der Schlüssel entsteht aus dem Passwort in der App.
 class Store extends ChangeNotifier {
@@ -68,7 +83,7 @@ class Store extends ChangeNotifier {
           EncryptedContent(iv: c['iv'] as String, ciphertext: c['ciphertext'] as String, mac: c['mac'] as String),
           key,
           name);
-      return jsonDecode(text) as Map<String, dynamic>;
+      return jsonDecode(text, reviver: (_, v) => v is String ? readable(v) : v) as Map<String, dynamic>;
     } catch (_) {
       return null;
     }
