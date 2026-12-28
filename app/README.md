@@ -3,10 +3,13 @@
 Eine Flutter-App für Android und Web. Der Server liefert die Web-Version selbst aus.
 
 ```bash
+../scripts/web-fonts.sh                              # Noto-Schriften holen
 flutter build web --release --no-web-resources-cdn   # Ergebnis nach ../web kopieren
 flutter build apk --release --split-per-abi
 flutter test
 ```
+
+Emojis und fremde Schriftzeichen lädt die Web-App vom eigenen Server statt von Google. `web-fonts.sh` holt die Noto-Schriften dafür vor dem Bauen nach `web/fonts` und vergleicht sie mit `scripts/web-fonts.sha256`. Nach einem Flutter-Update meldet das Skript, wenn sich die Liste geändert hat, dann einmal mit `--renew` aufrufen. Die APK enthält sie nicht. Lizenz: [SIL OFL 1.1](web/fonts/LICENSE.txt).
 
 Zum Bauen für Android braucht es zusätzlich Rust, weil die Verschlüsselung (vodozemac) daraus übersetzt wird.
 

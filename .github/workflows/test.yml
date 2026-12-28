@@ -33,6 +33,7 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze
       - run: flutter test
+      - run: ../scripts/web-fonts.sh
       # Findet, was nur im Browser nicht übersetzt.
       - run: flutter build web --release --no-web-resources-cdn
 
