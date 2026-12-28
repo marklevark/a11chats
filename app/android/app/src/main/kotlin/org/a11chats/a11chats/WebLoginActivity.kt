@@ -69,6 +69,16 @@ class WebLoginActivity : Activity() {
         })
         web.settings.javaScriptEnabled = true
         web.settings.domStorageEnabled = true
+        // Manche Seiten bieten die Anmeldung nur einem Computer an.
+        val hints = p.optJSONArray("user_agent_hints")?.let { h -> (0 until h.length()).map(h::optString) }.orEmpty()
+        if ("desktop" in hints && "native" !in hints) web.settings.apply {
+            userAgentString = userAgentString.replaceFirst(Regex("\\([^)]*\\)"), "(X11; Linux x86_64)")
+                .replace(" Version/4.0", "").replace(" Mobile", "")
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            builtInZoomControls = true
+            displayZoomControls = false
+        }
         CookieManager.getInstance().setAcceptThirdPartyCookies(web, true)
 
         val init = p.optString("init_js")

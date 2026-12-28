@@ -3,6 +3,7 @@
 [English](server.md) · [Zurück zur Übersicht](../README.de.md)
 
 - [Einrichten](#einrichten)
+- [Telegram und Discord](#telegram-und-discord)
 - [Alter Verlauf](#alter-verlauf)
 - [Verschlüsselung](#verschlüsselung)
 - [Push über Google](#push-über-google-freiwillig)
@@ -28,11 +29,33 @@ Das Skript fragt nach Adresse, Benutzername und Passwort (mindestens 12 Zeichen)
 
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft. Alle Einstellungen stehen in `.env`, erklärt in [.env.example](../.env.example).
 
-WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden.
+WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden. Telegram und Discord müssen vorher eingeschaltet werden.
+
+## Telegram und Discord
+
+Beide laufen erst, wenn man sie auf dem Server einschaltet. Danach erscheinen sie in der App unter „Netzwerke“ zum Verbinden.
+
+**Telegram** verlangt einen eigenen, kostenlosen API-Schlüssel. Auf [my.telegram.org/apps](https://my.telegram.org/apps) mit der Telefonnummer anmelden, eine App mit beliebigem Namen anlegen und `api_id` und `api_hash` bereithalten. Das Skript fragt danach:
+
+```sh
+scripts/network.sh on telegram
+```
+
+**Discord** ist experimentell. Die Bridge dafür ist eine Vorabversion, die sich täglich ändern kann. Außerdem verbieten die Regeln von Discord, ein normales Konto über andere Programme zu nutzen. Sperren sind selten, aber möglich. Am sichersten ist es, nur Direktnachrichten und wenige Server zu nutzen.
+
+```sh
+scripts/network.sh on discord
+```
+
+Direktnachrichten kommen nach dem Verbinden von selbst. Welche Server dazukommen, wählt man in der App unter „Netzwerke → Discord → Server auswählen“. In Umfragen von Discord lässt sich nur das Ergebnis sehen, abstimmen geht dort nicht.
+
+Zum Ausschalten in der App trennen, dann `scripts/network.sh off telegram` oder `off discord`. Was gerade läuft, zeigt `scripts/network.sh status`.
 
 ## Alter Verlauf
 
 Die Netzwerke liefern ältere Nachrichten nur beim Verbinden. Bei WhatsApp wird der volle Verlauf angefragt, wie weit er reicht, entscheidet WhatsApp. Das Handy sollte dabei entsperrt und im WLAN sein. Fotos und Sprachnachrichten, die WhatsApp und das Handy schon gelöscht haben, fehlen. Wie weit das Laden ist, steht in der App über der Chatliste und unter „Netzwerke“.
+
+Bei Telegram, Messenger und Instagram kommen je Chat die letzten 200 Nachrichten, bei Discord die letzten 100. Für verschlüsselte Chats im Messenger fragt die App beim Verbinden nach der PIN für den sicheren Speicher.
 
 Beim Trennen werden die Chats des Netzwerks aus A11Chats entfernt.
 
@@ -43,7 +66,8 @@ Alle Daten liegen in einem verschlüsselten Speicher (LUKS2), Nachrichten und Me
 - Wer Administratorrechte auf dem laufenden Server hat, kommt an die Daten.
 - Der Server öffnet den Speicher beim Start selbst. Wird das ganze Gerät gestohlen, schützt nur noch das Linux-Passwort.
 - Ohne Sicherheitschip (TPM 2.0) liegt der Schlüssel auf der Systemplatte. Das Skript warnt in diesem Fall.
-- Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen sind in Matrix nicht Ende-zu-Ende verschlüsselt. Ein Tunnel-Anbieter, bei dem TLS endet, kann sie technisch sehen, ebenso Zugangsdaten beim Verbinden von Instagram, LinkedIn und Google.
+- Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen sind in Matrix nicht Ende-zu-Ende verschlüsselt. Ein Tunnel-Anbieter, bei dem TLS endet, kann sie technisch sehen, ebenso Zugangsdaten beim Verbinden von Instagram, LinkedIn, Google, Messenger, Telegram und Discord.
+- Normale Chats bei Telegram, Instagram, LinkedIn und Discord kann auch der Anbieter selbst lesen, das ändert A11Chats nicht. Geheime Chats von Telegram bleiben auf dem Handy und erscheinen hier nicht.
 - Der Auslagerungsspeicher des Servers liegt außerhalb und sollte ebenfalls verschlüsselt werden.
 
 ## Push über Google (freiwillig)

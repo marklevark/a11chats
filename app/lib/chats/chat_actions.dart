@@ -83,7 +83,7 @@ Future<void> writePrivately(AccountService account, Room group, String user) asy
 
 /// Ruft in der Original-App an. Kennt das Netzwerk dort keine Anrufe, öffnet sich nur der Chat.
 Future<void> callContact(String? network, Contact? c, {required bool video}) async {
-  final ok = await Device.instance.call(network ?? '', phone: c?.phone, username: c?.username, video: video);
+  final ok = await Device.instance.call(network ?? '', phone: c?.phone, username: c?.username, id: c?.remoteId, video: video);
   if (!ok) throw ApiException(tr('No phone number is known for this contact.'));
 }
 

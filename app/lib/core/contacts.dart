@@ -10,12 +10,22 @@ class Contact {
         name = _name(j),
         avatar = Uri.tryParse(j['avatar_url'] as String? ?? ''),
         phone = _identifier(j, 'tel:'),
-        username = _identifier(j, 'instagram:') ?? _identifier(j, 'linkedin:') ?? _identifier(j, 'signal:'),
+        username = const ['instagram:', 'linkedin:', 'signal:', 'telegram:', 'discord:']
+            .map((p) => _identifier(j, p))
+            .nonNulls
+            .firstOrNull,
         mxid = j['mxid'] as String?,
         room = _filled(j['dm_room_mxid']);
   final String network, id, name;
   final Uri? avatar;
   final String? phone, username, mxid, room;
+
+  /// Kennung im Netzwerk selbst, etwa die Nummer des Telegram-Kontos.
+  String? get remoteId => RegExp('^@${network}_([0-9]+):').firstMatch(mxid ?? '')?[1];
+
+  /// Telegram-Bots und Meldungen von Telegram selbst gehören nicht ins Telefonbuch.
+  bool get isService =>
+      network == 'telegram' && (remoteId == '777000' || (phone == null && (username?.toLowerCase().endsWith('bot') ?? false)));
 
   static String? _filled(Object? v) => v is String && v.isNotEmpty ? v : null;
   static String? _identifier(Map<String, dynamic> j, String prefix) {
@@ -45,7 +55,8 @@ String? bestName(Iterable<String> names) {
 
 /// Zeilen fürs Telefonbuch. Wer mit derselben Nummer in mehreren Netzwerken ist, heißt überall
 /// gleich, und zwar wie in WhatsApp, sofern dort ein Name bekannt ist.
-List<Map<String, Object?>> addressBook(List<Contact> list) {
+List<Map<String, Object?>> addressBook(List<Contact> everyone) {
+  final list = everyone.where((c) => !c.isService);
   final sorted = [
     for (final c in list) if (c.network == 'whatsapp') c,
     for (final c in list) if (c.network != 'whatsapp') c,

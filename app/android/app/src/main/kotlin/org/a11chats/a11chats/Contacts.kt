@@ -103,7 +103,10 @@ object Contacts {
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
     }.getOrNull()
 
-    /** Startet den Anruf in WhatsApp oder Signal, sofern die Nummer dort im Telefonbuch steht. */
+    /**
+     * Startet den Anruf in WhatsApp, Signal oder Telegram, sofern die Person dort im Telefonbuch steht.
+     * Bei Telegram ist [phone] die Kennung des Kontos, so trägt Telegram seine Kontakte ein.
+     */
     fun call(c: Context, activity: Activity?, network: String, phone: String, video: Boolean): Boolean {
         val a = activity ?: return false
         if (c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false
@@ -111,7 +114,18 @@ object Contacts {
             "whatsapp" -> "com.whatsapp" to "vnd.android.cursor.item/vnd.com.whatsapp.${if (video) "video" else "voip"}.call"
             "signal" -> "org.thoughtcrime.securesms" to
                 "vnd.android.cursor.item/vnd.org.thoughtcrime.securesms.${if (video) "videocall" else "call"}"
+            "telegram" -> "org.telegram.messenger" to
+                "vnd.android.cursor.item/vnd.org.telegram.messenger.android.call${if (video) ".video" else ""}"
             else -> return false
+        }
+        fun start(row: String): Boolean {
+            val uri = Uri.withAppendedPath(Data.CONTENT_URI, row)
+            return runCatching { a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).setPackage(pkg)) }.isSuccess
+        }
+        if (network == "telegram") {
+            val row = c.contentResolver.query(Data.CONTENT_URI, arrayOf(Data._ID), "${Data.MIMETYPE} = ? AND ${Data.DATA1} = ?",
+                arrayOf(mime, phone), null)?.use { if (it.moveToFirst()) it.getString(0) else null }
+            return row != null && start(row)
         }
         val lookup = Uri.withAppendedPath(ContactsContract.PhoneLookup.CONTENT_FILTER_URI, Uri.encode(phone))
         val ids = c.contentResolver.query(lookup, arrayOf(ContactsContract.PhoneLookup.CONTACT_ID), null, null, null)
@@ -123,10 +137,7 @@ object Contacts {
                 while (q.moveToNext()) {
                     // Ein Kontakt kann mehrere Nummern haben, nur die richtige anrufen.
                     if (q.getString(1)?.filter(Char::isDigit)?.endsWith(digits.takeLast(9)) != true) continue
-                    val uri = Uri.withAppendedPath(Data.CONTENT_URI, q.getString(0))
-                    return runCatching {
-                        a.startActivity(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mime).setPackage(pkg))
-                    }.isSuccess
+                    return start(q.getString(0))
                 }
             }
         }

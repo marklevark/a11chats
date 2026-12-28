@@ -159,7 +159,6 @@ class _InfoPageState extends State<InfoPage> {
     final net = r.network;
     final group = r.isGroup;
     final phone = widget.contact?.phone ?? widget.contact?.username;
-    final mobile = net?.id == 'whatsapp' || net?.id == 'signal';
     final snoozed = store.snoozed[r.id];
     final away = snoozed != null && snoozed.isAfter(DateTime.now());
     final status = [
@@ -227,9 +226,9 @@ class _InfoPageState extends State<InfoPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 child: Row(spacing: 10, children: [
                   if (!group && net != null)
-                    button(mobile || net.id == 'gmessages' ? Icons.call_outlined : Icons.open_in_new,
-                        mobile || net.id == 'gmessages' ? tr('Call') : tr('Open'), () => widget.onCall(video: false)),
-                  if (!group && mobile) button(Icons.videocam_outlined, tr('Video'), () => widget.onCall(video: true)),
+                    button(net.calls ? Icons.call_outlined : Icons.open_in_new,
+                        net.calls ? tr('Call') : tr('Open'), () => widget.onCall(video: false)),
+                  if (!group && (net?.video ?? false)) button(Icons.videocam_outlined, tr('Video'), () => widget.onCall(video: true)),
                   button(Icons.search, tr('Search'), () => _jump(SearchPage(history: widget.account.history, rooms: widget.rooms))),
                   if (!group)
                     button(r.muted ? Icons.notifications_off_outlined : Icons.notifications_outlined,

@@ -384,7 +384,14 @@ class _ComposerState extends State<Composer> {
   Future<void> _poll() async {
     final room = _room;
     final p = await showDialog<({String question, List<String> answers, bool multiple})>(
-        context: context, builder: (_) => const PollDialog());
+        context: context, builder: (_) {
+          final f = room.features;
+          int? limit(String key) => switch (f?[key]) { final int n when n > 0 => n, _ => null };
+          return PollDialog(
+              most: limit('poll_max_options') ?? 12,
+              length: limit('poll_option_max_length'),
+              onlyMultiple: f?['poll_multiple_choice_only'] == true);
+        });
     if (p == null) return;
     await _try(() => room.startPoll(
         question: p.question,

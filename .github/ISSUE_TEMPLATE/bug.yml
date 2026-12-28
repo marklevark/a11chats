@@ -33,7 +33,7 @@ body:
     attributes:
       label: Which network?
       multiple: true
-      options: [WhatsApp, Signal, Google Messages, Instagram, LinkedIn, Not related to a network]
+      options: [WhatsApp, Signal, Telegram, Google Messages, Messenger, Instagram, LinkedIn, Discord, Not related to a network]
   - type: textarea
     id: more
     attributes:

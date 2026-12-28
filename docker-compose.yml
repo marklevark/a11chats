@@ -76,6 +76,29 @@ services:
     volumes:
       - { type: bind, source: "${DATA_DIR}/linkedin", target: /data, bind: { create_host_path: false } }
 
+  facebook:
+    <<: [*common, *bridge]
+    image: dock.mau.dev/mautrix/meta:v0.2612.0
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/facebook", target: /data, bind: { create_host_path: false } }
+
+  # Die beiden folgenden laufen nur, wenn sie mit scripts/network.sh eingeschaltet sind
+  telegram:
+    <<: [*common, *bridge]
+    profiles: [telegram]
+    image: dock.mau.dev/mautrix/telegram:v0.2612.0
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/telegram", target: /data, bind: { create_host_path: false } }
+
+  # Vorabversion: Nur sie hat die gleiche Schnittstelle wie die anderen Bridges. Ohne feste Version, weil
+  # ihre alten Stände nach etwa zwei Wochen verschwinden. Neu geladen wird sie nur bei einem Update.
+  discord:
+    <<: [*common, *bridge]
+    profiles: [discord]
+    image: dock.mau.dev/mautrix/discord:megadiscord
+    volumes:
+      - { type: bind, source: "${DATA_DIR}/discord", target: /data, bind: { create_host_path: false } }
+
   proxy:
     <<: *common
     image: caddy:2-alpine

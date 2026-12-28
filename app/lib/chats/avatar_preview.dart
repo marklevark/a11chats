@@ -169,8 +169,7 @@ class _AvatarPreviewState extends State<AvatarPreview> {
     final s = t.colorScheme;
     final net = widget.network, room = widget.rooms.firstOrNull, notify = widget.notify;
     final group = room != null && room.isGroup;
-    final mobile = net?.id == 'whatsapp' || net?.id == 'signal';
-    final calls = mobile || net?.id == 'gmessages';
+    final calls = net?.calls ?? false;
     final names = {?net?.name, for (final r in widget.rooms) ?r.network?.name}.join(', ');
     final muted = notify == Notify.none;
     Widget line(String text) => Text(text,
@@ -214,7 +213,7 @@ class _AvatarPreviewState extends State<AvatarPreview> {
                 if (!group && net != null)
                   button(calls ? Icons.call_outlined : Icons.open_in_new, calls ? tr('Call') : tr('Open in the original app'),
                       Quick.call),
-                if (!group && mobile) button(Icons.videocam_outlined, tr('Video call'), Quick.video),
+                if (!group && (net?.video ?? false)) button(Icons.videocam_outlined, tr('Video call'), Quick.video),
                 if (notify != null) ...[
                   group
                       ? button(describeNotify(notify).$1, tr('Notifications'), Quick.notify)

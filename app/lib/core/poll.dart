@@ -1,5 +1,8 @@
 import 'package:matrix/matrix.dart';
 
+import '../api.dart';
+import 'networks.dart';
+
 /// Eine Umfrage samt Auszählung.
 ///
 /// Die Bridges schicken Umfragen als normale Textnachricht, die Umfrage selbst hängt
@@ -103,11 +106,49 @@ class PollResult {
 }
 
 extension PollVoting on Event {
-  bool get canVote => status.isSent && room.canSendEvent(PollEventContent.responseType);
+  /// Nennt das Netzwerk Umfragen gar nicht, zeigt die Bridge sie nur an und nimmt keine Stimmen entgegen.
+  bool get canVote =>
+      status.isSent &&
+      room.canSendEvent(PollEventContent.responseType) &&
+      (room.features?.containsKey('poll') ?? true);
 
   /// Ersetzt die eigene Stimme. Ohne [answers] wird sie zurückgenommen.
   Future<void> vote(Set<String> answers) => room.sendEvent({
         'm.relates_to': {'rel_type': RelationshipTypes.reference, 'event_id': eventId},
         PollEventContent.responseType: {'answers': answers.toList()},
       }, type: PollEventContent.responseType);
+}
+
+/// Fragt das Netzwerk nach dem Stand einer Umfrage. Telegram und Discord melden nicht jede
+/// Stimme einzeln, dort zählt nur diese Angabe.
+class PollCounter {
+  PollCounter(this._api);
+  final Api _api;
+  final _known = <String, (DateTime, Future<PollCounts?>)>{};
+
+  /// Beim Blättern erscheint dieselbe Umfrage oft mehrmals, dann reicht der letzte Stand.
+  static const _fresh = Duration(seconds: 30);
+
+  /// Der Zähler eines angemeldeten Kontos.
+  static final of = Expando<PollCounter>();
+
+  /// Null, wenn die Stimmen einzeln ankommen oder die Bridge nichts sagen kann.
+  Future<PollCounts?> count(Event poll, {bool refresh = false}) async {
+    final net = poll.room.network;
+    if (net == null || !poll.status.isSynced || poll.room.features?['poll_results_api'] != true) return null;
+    final old = _known[poll.eventId];
+    if (!refresh && old != null && DateTime.now().difference(old.$1) < _fresh) return old.$2;
+    final asked = _ask(net.id, poll.eventId);
+    _known[poll.eventId] = (DateTime.now(), asked);
+    return asked;
+  }
+
+  Future<PollCounts?> _ask(String network, String event) async {
+    try {
+      return await _api.pollCounts(network, event);
+    } on ApiException catch (e) {
+      Logs().w('Poll results not available', e);
+      return null;
+    }
+  }
 }

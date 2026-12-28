@@ -578,7 +578,7 @@ class _ChatPageState extends State<ChatPage> {
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (e.room.can('reaction'))
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                for (final emoji in const ['👍', '❤️', '😂', '😮', '😢', '🙏'])
+                for (final emoji in e.room.reactions(const ['👍', '❤️', '😂', '😮', '😢', '🙏']))
                   IconButton(
                       tooltip: tr('React with {0}', [emoji]),
                       onPressed: () {
@@ -899,7 +899,7 @@ class _ChatPageState extends State<ChatPage> {
     final members = _room.isGroup ? tr('{0} members', [_room.summary.mJoinedMemberCount ?? 0]) : '';
     final sub = typing ? tr('typing …') : [names, members].where((x) => x.isNotEmpty).join(', ');
     final canCall = _room.isDirectChat && _room.network != null;
-    final mobile = _room.network?.id == 'whatsapp' || _room.network?.id == 'signal';
+    final calls = _room.network?.calls ?? false;
     final auto = store.autoTranscribe.contains(_room.id);
     final page = Scaffold(
       appBar: _marked.isNotEmpty ? _markBar() : AppBar(
@@ -925,14 +925,14 @@ class _ChatPageState extends State<ChatPage> {
             ])),
           ])),
           actions: [
-            if (canCall && mobile)
+            if (canCall && _room.network!.video)
               IconButton(
                   tooltip: tr('Video call'), onPressed: () => _call(video: true), icon: const Icon(Icons.videocam_outlined)),
             if (canCall)
               IconButton(
-                  tooltip: mobile || _room.network?.id == 'gmessages' ? tr('Call') : tr('Open in the original app'),
+                  tooltip: calls ? tr('Call') : tr('Open in the original app'),
                   onPressed: () => _call(video: false),
-                  icon: Icon(mobile || _room.network?.id == 'gmessages' ? Icons.call_outlined : Icons.open_in_new)),
+                  icon: Icon(calls ? Icons.call_outlined : Icons.open_in_new)),
             PopupMenuButton<Future<void> Function()>(
                 tooltip: tr('More'),
                 onSelected: (f) => f(),

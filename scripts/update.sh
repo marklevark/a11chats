@@ -132,6 +132,8 @@ swap() {
 undo() {
   local f db
   msg "Restoring the previous version" "Der vorherige Stand wird zurückgeholt"
+  # Auch Netzwerke anhalten, die erst mit der neuen Version dazukamen. Der alte Stand kennt sie nicht.
+  stop_others || true
   for f in "${parts[@]}"; do
     rm -rf "${work:?}/back"
     [ ! -e "$work/old/$f" ] || cp -a "$work/old/$f" "$work/back" || return 1

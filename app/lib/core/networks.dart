@@ -8,10 +8,17 @@ import 'logos.dart';
 
 /// Alles, was die App über ein Netzwerk wissen muss.
 class NetworkStyle {
-  const NetworkStyle(this.id, this.name, this.color, this.appFlows, this.webFlows, this._appHint, [String? webHint])
-      : _webHint = webHint ?? _appHint;
-  final String id, name, _appHint, _webHint;
+  const NetworkStyle(this.id, this.name, this.color, this.appFlows, this.webFlows, this._appHint,
+      {this._webHint, this._scan, this.calls = false, this.video = false, this.optional = false});
+  final String id, name, _appHint;
+  final String? _webHint, _scan;
   final Color color;
+
+  /// Lässt sich dort anrufen, auch mit Video? Sonst öffnet sich nur der Chat in der Original-App.
+  final bool calls, video;
+
+  /// Läuft auf dem Server erst, wenn man es dort einschaltet.
+  final bool optional;
 
   /// Anmeldewege in bevorzugter Reihenfolge.
   final List<String> appFlows, webFlows;
@@ -23,20 +30,33 @@ class NetworkStyle {
     return HSLColor.fromColor(color).withLightness(0.7).toColor();
   }
 
-  String get hint => tr(kIsWeb ? _webHint : _appHint);
+  String get hint => tr(kIsWeb ? _webHint ?? _scan ?? _appHint : _appHint);
+
+  /// Hinweis über einem QR-Code.
+  String get scanHint => _scan == null ? hint : tr(_scan);
 }
 
 const networkStyles = <String, NetworkStyle>{
   'whatsapp': NetworkStyle('whatsapp', 'WhatsApp', Color(0xFF25D366), ['phone', 'qr'], ['qr', 'phone'],
-      'Connect with your phone number.', 'Scan the QR code in WhatsApp under “Linked devices”.'),
+      'Connect with your phone number.',
+      scan: 'Scan the QR code in WhatsApp under “Linked devices”.', calls: true, video: true),
   'signal': NetworkStyle('signal', 'Signal', Color(0xFF3B45FD), ['qr'], ['qr'],
-      'Easiest to connect in the web app on a computer.', 'Scan the QR code in Signal under “Linked devices”.'),
+      'Easiest to connect in the web app on a computer.',
+      scan: 'Scan the QR code in Signal under “Linked devices”.', calls: true, video: true),
+  'telegram': NetworkStyle('telegram', 'Telegram', Color(0xFF26A5E4), ['phone', 'qr'], ['qr', 'phone'],
+      'Connect with your phone number.',
+      scan: 'Scan the QR code in Telegram under “Devices”.', calls: true, video: true, optional: true),
   'gmessages': NetworkStyle('gmessages', 'Google Messages', Color(0xFF1A73E8), ['google', 'qr'], ['qr', 'google'],
-      'With your Google account, as in Google Messages.', 'Please connect in the Android app.'),
+      'With your Google account, as in Google Messages.', webHint: 'Please connect in the Android app.', calls: true),
+  'facebook': NetworkStyle('facebook', 'Messenger', Color(0xFF0866FF), ['messenger-lite-android', 'messenger-lite', 'facebook'],
+      ['messenger-lite-android', 'messenger-lite'], 'With your Facebook username and password.'),
   'instagram': NetworkStyle('instagram', 'Instagram', Color(0xFFD62976), ['instagram-password', 'android'],
       ['instagram-password', 'android'], 'With username and password.'),
   'linkedin': NetworkStyle(
       'linkedin', 'LinkedIn', Color(0xFF0A66C2), ['password'], ['password'], 'With email and password.'),
+  'discord': NetworkStyle('discord', 'Discord', Color(0xFF5865F2), ['token', 'qr', 'machine'], ['qr', 'machine'],
+      'With your Discord account. Discord does not allow this officially and could block your account.',
+      scan: 'Scan the QR code in the Discord app under “Scan QR Code” in the settings.', optional: true),
 };
 
 /// Logo eines Netzwerks in seinen Farben.
@@ -128,14 +148,18 @@ extension A11Room on Room {
 
   String get title => getLocalizedDisplayname(const _Names());
 
+  /// Was die Bridge über den Chat sagt.
+  Iterable<Map<String, Object?>> get _bridgeInfo => [
+        for (final type in const ['m.bridge', 'uk.half-shot.bridge'])
+          for (final state in states[type]?.values ?? const <StrippedStateEvent>[]) state.content,
+      ];
+
   /// Netzwerk des Chats laut Bridge, sonst null.
   NetworkStyle? get network {
-    for (final type in const ['m.bridge', 'uk.half-shot.bridge']) {
-      for (final state in states[type]?.values ?? const <StrippedStateEvent>[]) {
-        final bot = state.content.tryGet<String>('bridgebot') ?? '';
-        for (final n in networkStyles.values) {
-          if (bot.startsWith('@${n.id}bot:')) return n;
-        }
+    for (final info in _bridgeInfo) {
+      final bot = info.tryGet<String>('bridgebot') ?? '';
+      for (final n in networkStyles.values) {
+        if (bot.startsWith('@${n.id}bot:')) return n;
       }
     }
     final other = partner;
@@ -183,7 +207,31 @@ extension A11Room on Room {
 
   bool get archived => isLowPriority;
   bool get muted => pushRuleState != PushRuleState.notify;
-  bool get isGroup => partner == null && (summary.mJoinedMemberCount ?? 0) > 2;
+
+  /// In Kanälen und auf Servern kennt die Bridge oft nur wenige Mitglieder, dort zählt ihre Angabe.
+  bool get isGroup {
+    if (partner != null) return false;
+    for (final info in _bridgeInfo) {
+      if (!info.containsKey('bridgebot')) continue;
+      // Ohne Angabe ist es eine Gruppe oder ein Kanal.
+      return (info['com.beeper.room_type.v2'] ?? info['com.beeper.room_type']) != 'dm';
+    }
+    return (summary.mJoinedMemberCount ?? 0) > 2;
+  }
+
+  /// Emojis, mit denen man hier reagieren kann: die üblichen, soweit erlaubt, aufgefüllt mit
+  /// anderen erlaubten. Manche Netzwerke und Gruppen lassen nur bestimmte zu.
+  List<String> reactions(List<String> usual) {
+    final allowed = features?['allowed_reactions'];
+    if (allowed is! List || allowed.isEmpty) return usual;
+    String plain(String s) => s.replaceAll('\uFE0F', '');
+    final list = {for (final a in allowed.whereType<String>()) plain(a): a};
+    final known = {for (final u in usual) if (list.containsKey(plain(u))) plain(u): u};
+    return {...known, for (final MapEntry(:key, :value) in list.entries) if (!known.containsKey(key)) key: value}
+        .values
+        .take(usual.length)
+        .toList();
+  }
 
   List<String> get labels =>
       [for (final t in tags.keys) if (t.startsWith(labelPrefix)) t.substring(labelPrefix.length)]..sort();

@@ -24,7 +24,14 @@ Future<DateTime?> pickMoment(BuildContext context, [String? title]) async {
 }
 
 class PollDialog extends StatefulWidget {
-  const PollDialog({super.key});
+  const PollDialog({super.key, this.most = 12, this.length, this.onlyMultiple = false});
+
+  /// Was das Netzwerk erlaubt: Zahl der Antworten und ihre Länge.
+  final int most;
+  final int? length;
+
+  /// Manche Netzwerke kennen nur Umfragen mit mehreren Antworten.
+  final bool onlyMultiple;
   @override
   State<PollDialog> createState() => _PollDialogState();
 }
@@ -32,7 +39,7 @@ class PollDialog extends StatefulWidget {
 class _PollDialogState extends State<PollDialog> {
   final _question = TextEditingController();
   final _answers = [TextEditingController(), TextEditingController()];
-  bool _multiple = false;
+  late bool _multiple = widget.onlyMultiple;
 
   @override
   void dispose() {
@@ -61,13 +68,14 @@ class _PollDialogState extends State<PollDialog> {
             for (final (i, a) in _answers.indexed)
               TextField(
                   controller: a,
+                  maxLength: widget.length,
                   onChanged: (_) => setState(() {
-                        if (i == _answers.length - 1 && a.text.isNotEmpty && _answers.length < 12) {
+                        if (i == _answers.length - 1 && a.text.isNotEmpty && _answers.length < widget.most) {
                           _answers.add(TextEditingController());
                         }
                       }),
                   decoration: InputDecoration(labelText: tr('Answer {0}', [i + 1]))),
-            SwitchListTile(
+            if (!widget.onlyMultiple) SwitchListTile(
                 contentPadding: EdgeInsets.zero,
                 title: Text(tr('Allow multiple answers')),
                 value: _multiple,
