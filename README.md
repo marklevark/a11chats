@@ -39,7 +39,7 @@ WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one in
 **Private by design**
 - Runs on your own hardware, with encrypted storage and nightly encrypted backups
 - Notifications without Google. Push via Google is optional and only sends an empty wake-up signal
-- Transcripts, translations, summaries and reply suggestions via Groq, only with your own key and only when you ask for it
+- Transcripts with a short version without filler words, translations, summaries and reply suggestions via Groq, only with your own key and only when you ask for it
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.webp">

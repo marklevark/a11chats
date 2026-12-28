@@ -44,6 +44,9 @@ String readable(String s) {
   return s;
 }
 
+/// Text einer Sprachnachricht im Wortlaut und, wenn es eine gibt, die Kurzfassung ohne Füllwörter.
+typedef Transcript = ({String text, String? short});
+
 /// Einstellungen, die auf allen Geräten gleich sind. Der Server speichert sie
 /// verschlüsselt, der Schlüssel entsteht aus dem Passwort in der App.
 class Store extends ChangeNotifier {
@@ -223,15 +226,30 @@ class Store extends ChangeNotifier {
         for (final b in bookmarks.take(300)) if (b.event != event) {'room': b.room, 'event': b.event},
       ]);
 
-  Future<Map<String, String>> transcripts(Room room) async =>
+  /// Kurzfassungen liegen als eigener Eintrag daneben, damit ältere Versionen der App den Wortlaut weiter lesen.
+  static const _short = 'short:';
+
+  Future<Map<String, String>> _transcripts(Room room) async =>
       (await _open(room.roomAccountData[transcriptType], transcriptType))?.cast<String, String>() ?? {};
 
-  Future<void> saveTranscript(Room room, String eventId, String text) async {
-    final all = await transcripts(room)
-      ..[eventId] = text;
+  Future<Map<String, Transcript>> transcripts(Room room) async {
+    final all = await _transcripts(room);
+    return {
+      for (final MapEntry(:key, :value) in all.entries)
+        if (!key.startsWith(_short)) key: (text: value, short: all['$_short$key']),
+    };
+  }
+
+  Future<void> saveTranscript(Room room, String eventId, Transcript t) async {
+    final all = await _transcripts(room)
+      ..[eventId] = t.text;
+    if (t.short case final short?) all['$_short$eventId'] = short;
     // Der Server begrenzt die Größe eines Eintrags, die ältesten fallen heraus.
     while (all.length > 1 && jsonEncode(all).length > 40000) {
-      all.remove(all.keys.first);
+      final oldest = all.keys.first;
+      all
+        ..remove(oldest)
+        ..remove('$_short$oldest');
     }
     final sealed = await _seal(all, transcriptType);
     await _client.setAccountDataPerRoom(UserId(_client.userID!), RoomId(room.id), transcriptType, sealed);
