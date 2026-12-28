@@ -8,7 +8,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../api.dart';
 import 'i18n.dart';
 import 'networks.dart';
-import 'web_notify_stub.dart' if (dart.library.js_interop) 'web_notify.dart' as web;
+import 'browser_stub.dart' if (dart.library.js_interop) 'browser.dart' as web;
 
 /// Eine Datei, die eine andere App teilt. Gelesen wird sie erst beim Senden.
 class SharedFile {
@@ -129,9 +129,19 @@ class Device {
   Future<bool> pinChat(String room, String name, Uint8List? picture) async =>
       await _call<bool>('pinChat', {'room': room, 'name': name, 'picture': picture}) ?? false;
 
-  /// Öffnet das Teilen-Menü von Android.
-  Future<bool> share(String name, String mime, Uint8List bytes) async =>
-      await _call<bool>('share', {'name': name, 'mime': mime, 'bytes': bytes}) ?? false;
+  /// Gibt es ein Teilen-Menü für diese Art Datei? Im Browser hängt das von ihm und vom System ab.
+  bool canShare(String mime) => android || kIsWeb && web.canShare(mime);
+
+  /// Öffnet das Teilen-Menü von Android oder vom Browser.
+  Future<void> share(String name, String mime, Uint8List bytes) =>
+      kIsWeb ? web.share(name, mime, bytes) : _call<bool>('share', {'name': name, 'mime': mime, 'bytes': bytes});
+
+  /// Im Browser öffnet ein Rechtsklick ab jetzt nur noch das Menü der App.
+  void claimRightClick() => web.claimRightClick();
+
+  /// Meldet im Browser eingefügte Bilder, solange [wanted] zutrifft. Android liefert sie über die Tastatur.
+  void Function() onPastedPicture(bool Function() wanted, void Function(Uint8List) take) =>
+      web.onPastedPicture(wanted, take);
 
   /// Holt ab, was zuletzt geteilt wurde, höchstens einmal.
   Future<Shared?> takeShared() async => switch (await _call<Map<Object?, Object?>>('takeShared')) {
@@ -171,7 +181,7 @@ class Device {
       await _call<bool>('installUpdate', {'path': path, 'sha256': sha256}) ?? false;
 
   Future<void> startBackground() => _call('startBackground');
-  Future<void> stopBackground() => _call('stopBackground');
+  Future<void> stopBackground() async => kIsWeb ? web.closeAll() : await _call<void>('stopBackground');
 
   /// Beendet die dauerhafte Verbindung, die Anmeldung bleibt.
   Future<void> pauseBackground() => _call('pauseBackground');
@@ -217,14 +227,17 @@ class Device {
 
   /// Meldet, dass ein Netzwerk nicht mehr verbunden ist. Eine neue Meldung ersetzt die alte.
   Future<void> notifyNetwork(String id, String title, String text) async => kIsWeb
-      ? web.show('network-$id', title, text, () => _networks.add(null))
+      ? web.show(_networkTag(id), title, text, () => _networks.add(null))
       : await _call<void>('notifyNetwork', {'id': id, 'title': title, 'text': text});
-  Future<void> cancelNetwork(String id) => _call('cancelNetwork', {'id': id});
+  Future<void> cancelNetwork(String id) async =>
+      kIsWeb ? web.close(_networkTag(id)) : await _call<void>('cancelNetwork', {'id': id});
+  static String _networkTag(String id) => 'network-$id';
 
   /// Kostet die Verbindung womöglich Datenvolumen? Der Browser verrät es nicht.
   Future<bool> metered() async => await _call<bool>('metered') ?? false;
 
-  Future<void> cancelNotification(String room) => _call('cancel', {'room': room});
+  Future<void> cancelNotification(String room) async =>
+      kIsWeb ? web.close(room) : await _call<void>('cancel', {'room': room});
 
   Future<bool> askContacts() async => await _call<bool>('askContacts') ?? false;
   Future<int> syncContacts(List<Map<String, Object?>> contacts) async =>

@@ -544,7 +544,7 @@ class _ChatsPageState extends State<ChatsPage> {
       secondaryBackground: _swipe(Alignment.centerRight, Icons.archive_outlined, s.tertiaryContainer),
       onSwipe: (d) => _do(() => d == DismissDirection.startToEnd ? toggleRead(r) : r.setLowPriority(!r.archived)),
       child: GestureDetector(
-        onSecondaryTap: choosing ? null : () => _menu(r),
+        onSecondaryTap: () => choosing ? _mark(r) : _menu(r),
         child: ListTile(
         selected: open || marked,
         selectedTileColor: marked ? s.secondaryContainer : s.surfaceContainerHigh,

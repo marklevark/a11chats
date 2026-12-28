@@ -17,6 +17,7 @@ import 'package:a11chats/core/schedule.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:a11chats/planned_page.dart';
 import 'package:a11chats/theme.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -248,6 +249,41 @@ void main() {
     await settle(t);
     expect([for (final r in rooms) r.calls], [['archive true'], <String>[], ['archive true']]);
     expect(find.text('2 selected'), findsNothing);
+    await close(t);
+  });
+
+  testWidgets('Ein Rechtsklick öffnet dasselbe wie langes Drücken', (t) async {
+    await list(t);
+    await t.tap(find.text('Familie'), buttons: kSecondaryButton);
+    await settle(t);
+    await t.dragUntilVisible(find.text('Select several'), find.byType(SingleChildScrollView).last, const Offset(0, -60));
+    await t.tap(find.text('Select several'));
+    await settle(t);
+    await t.tap(find.text('Verein'), buttons: kSecondaryButton);
+    await settle(t);
+    expect(find.text('2 selected'), findsOneWidget, reason: 'während einer Auswahl zählt er dazu');
+    await t.pumpWidget(const SizedBox());
+
+    await chat(t);
+    await t.tap(words(r'$0-a'), buttons: kSecondaryButton);
+    await settle(t);
+    await t.tap(find.text('Select several'));
+    await settle(t);
+    await t.tap(bubble(r'$0-own'), buttons: kSecondaryButton, warnIfMissed: false);
+    await settle(t);
+    expect(find.text('2 selected'), findsOneWidget);
+    await t.tap(find.byTooltip('End selection'));
+    await settle(t);
+
+    await t.enterText(field, 'Für später');
+    await settle(t);
+    await t.tap(find.byIcon(Icons.send_rounded), buttons: kSecondaryButton);
+    await settle(t);
+    expect(find.byType(DatePickerDialog), findsOneWidget);
+    expect(rooms[0].sent, isEmpty);
+    await t.tap(find.text('Cancel'));
+    await settle(t);
+    expect(typed(t), 'Für später');
     await close(t);
   });
 

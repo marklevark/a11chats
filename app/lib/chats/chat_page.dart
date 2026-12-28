@@ -15,6 +15,7 @@ import '../core/device.dart';
 import '../core/drafts.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
+import '../core/outbox.dart';
 import '../core/poll.dart';
 import '../core/schedule.dart';
 import '../core/search.dart';
@@ -725,7 +726,7 @@ class _ChatPageState extends State<ChatPage> {
             .push<MatrixImageFile>(MaterialPageRoute(builder: (_) => ImageEditor(bytes: bytes)));
         if (file == null) return;
         final ok = await widget.account.outbox.file(e.room, file).sent;
-        _say(ok ? tr('Edited photo sent.') : tr('Not everything was sent. Long-press the failed message to send it again.'));
+        _say(ok ? tr('Edited photo sent.') : notAllSent);
       });
 
   Future<void> _share(Event e) => _try(() async {
@@ -741,7 +742,7 @@ class _ChatPageState extends State<ChatPage> {
     return [
       if (d.messageType == MessageTypes.Image && !isGif(d) && e.room.canSendDefaultMessages && e.room.canSendType('m.image'))
         MediaAction(Icons.edit_outlined, tr('Edit'), () => _editImage(e)),
-      if (Device.android) MediaAction(Icons.share_outlined, tr('Share'), () => _share(e)),
+      if (Device.instance.canShare(d.attachmentMimetype)) MediaAction(Icons.share_outlined, tr('Share'), () => _share(e)),
       if (e.status.isSynced)
         MediaAction(marked ? Icons.star : Icons.star_outline, marked ? tr('Remove bookmark') : tr('Bookmark'),
             () => _try(() => store.setBookmark(e.room.id, e.eventId, !marked))),
@@ -1271,6 +1272,7 @@ class _Choosable extends StatelessWidget {
         child: GestureDetector(
             behavior: on ? HitTestBehavior.opaque : HitTestBehavior.deferToChild,
             onTap: on ? onTap : null,
+            onSecondaryTap: on ? onTap : null,
             child: ColoredBox(
                 color: marked ? s.primary.withValues(alpha: 0.18) : Colors.transparent,
                 child: Row(children: [

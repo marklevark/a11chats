@@ -2,14 +2,21 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:matrix/matrix.dart';
 
+import 'i18n.dart';
 import 'link_draft.dart';
 import 'networks.dart';
 import 'sticker.dart';
 
 /// Unter dieser Adresse hebt das SDK eine Datei auf, bis sie verschickt ist.
 Uri pendingFile(String txid) => Uri(scheme: 'cache', host: 'file', path: txid);
+
+/// Hinweis, wenn etwas liegen blieb.
+String get notAllSent => kIsWeb
+    ? tr('Not everything was sent. Right-click or long press the failed message to send it again.')
+    : tr('Not everything was sent. Long-press the failed message to send it again.');
 
 /// Eine Nachricht auf dem Weg. [shown] ist fertig, sobald sie im Chat steht,
 /// [sent] sagt danach, ob sie angekommen ist.

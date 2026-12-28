@@ -23,7 +23,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Chats from all networks in one list, with filters you can combine, labels, archive, pin, mute and snooze
 - Merge chats with the same person across networks and choose which one to reply on
 - Search all messages, even with typos, by date or only in photos, files and links. The search index is stored encrypted on your device
-- Select several chats at once, and use keyboard shortcuts on the web
+- Select several chats at once, and use keyboard shortcuts and right-click on the web
 - A warning if a network is disconnected or the backup is overdue
 
 **Everything you expect from a messenger**
