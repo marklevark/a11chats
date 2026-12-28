@@ -16,6 +16,7 @@ import '../core/search.dart';
 import '../core/updates.dart' show repo;
 import '../theme.dart';
 import 'avatar.dart';
+import 'avatar_preview.dart';
 import 'bookmarks_page.dart';
 import 'chat_actions.dart';
 import 'search_view.dart';
@@ -241,7 +242,7 @@ class _InfoPageState extends State<InfoPage> {
             if (group)
               row(Icons.group_outlined, tr('Members'),
                   () => Navigator.of(context)
-                      .push(MaterialPageRoute<void>(builder: (_) => MembersPage(room: r, account: widget.account))),
+                      .push(MaterialPageRoute<void>(builder: (_) => MembersPage(room: r, account: widget.account, theme: widget.theme))),
                   sub: '${r.summary.mJoinedMemberCount ?? 0}'),
             row(Icons.photo_library_outlined, tr('Media, files and links'),
                 () => _jump(SearchPage(history: widget.account.history, rooms: widget.rooms, kind: Kind.media))),
@@ -292,11 +293,12 @@ class _InfoPageState extends State<InfoPage> {
   }
 }
 
-/// Alle Mitglieder einer Gruppe. Ein Tipp öffnet den Chat mit der Person.
+/// Alle Mitglieder einer Gruppe. Ein Tipp öffnet den Chat mit der Person, einer aufs Bild die Vorschau.
 class MembersPage extends StatefulWidget {
-  const MembersPage({super.key, required this.room, required this.account});
+  const MembersPage({super.key, required this.room, required this.account, required this.theme});
   final Room room;
   final AccountService account;
+  final ThemeSettings theme;
   @override
   State<MembersPage> createState() => _MembersPageState();
 }
@@ -313,17 +315,26 @@ class _MembersPageState extends State<MembersPage> {
       ..sort((a, b) => a.calcDisplayname().toLowerCase().compareTo(b.calcDisplayname().toLowerCase()));
   }
 
-  Future<void> _open(User u) async {
+  Future<void> _open(User u) => _try(() => writePrivately(widget.account, widget.room, u.id));
+
+  Future<void> _try(Future<void> Function() action) async {
     if (_busy) return;
     setState(() => _busy = true);
     try {
-      await writePrivately(widget.account, widget.room, u.id);
-    } on ApiException catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
+      await action();
+    } catch (e, s) {
+      Logs().e('Member action failed', e, s);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e is ApiException ? e.message : tr('That didn\'t work. Please try again.'))));
+      }
     } finally {
       if (mounted) setState(() => _busy = false);
     }
   }
+
+  Future<void> _preview(User u) => showMemberPreview(context,
+      account: widget.account, theme: widget.theme, group: widget.room, user: u, onMessage: () => _open(u), run: _try);
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -353,8 +364,11 @@ class _MembersPageState extends State<MembersPage> {
                           final u = list[i];
                           final me = u.id == widget.room.client.userID;
                           return ListTile(
-                              leading: A11Avatar(
-                                  client: widget.room.client, name: u.calcDisplayname(), uri: u.avatarUrl, size: 42),
+                              leading: TappableAvatar(
+                                  label: tr('Preview of {0}', [u.calcDisplayname()]),
+                                  onTap: canWritePrivately(widget.room, u.id) ? () => _preview(u) : null,
+                                  child: A11Avatar(
+                                      client: widget.room.client, name: u.calcDisplayname(), uri: u.avatarUrl, size: 42)),
                               title: Text(me ? tr('You') : u.calcDisplayname()),
                               subtitle: u.powerLevel.level >= 50 && !me ? Text(tr('Admin')) : null,
                               onTap: me ? null : () => _open(u));

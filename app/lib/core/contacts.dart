@@ -101,19 +101,25 @@ class Contacts {
     final net = room.network?.id;
     final other = room.directChatMatrixID;
     if (net == null || other == null) return null;
-    final hits = [for (final c in await _known(net)) if (c.room == room.id || c.mxid == other) c];
+    return _find(net, other, room.title, room: room.id, avatar: room.avatar);
+  }
+
+  /// Jemand aus einer Gruppe, auch ohne Direktchat.
+  Future<Contact> forMember(String network, String user, String name) => _find(network, user, name);
+
+  Future<Contact> _find(String net, String other, String title, {String? room, Uri? avatar}) async {
+    final hits = [for (final c in await _known(net)) if (room != null && c.room == room || c.mxid == other) c];
     final hit = hits.firstOrNull;
-    final title = room.title;
     final phone = hits.map((c) => c.phone).nonNulls.firstOrNull ?? phoneFromId(other) ?? normalPhone(title);
     return Contact(
         network: net,
         id: hit?.id ?? other,
         name: bestName([for (final c in hits) c.name, title]) ?? phone ?? title,
-        avatar: hit?.avatar ?? room.avatar,
+        avatar: hit?.avatar ?? avatar,
         phone: phone,
         username: hit?.username,
         mxid: other,
-        room: room.id);
+        room: room ?? hit?.room);
   }
 
   /// Alle Personen mit Direktchat, wie sie ins Telefonbuch sollen.

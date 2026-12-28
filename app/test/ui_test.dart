@@ -1,13 +1,17 @@
 import 'dart:convert';
 
 import 'package:a11chats/api.dart';
+import 'package:a11chats/chats/avatar.dart';
+import 'package:a11chats/chats/avatar_preview.dart';
 import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/chats_page.dart';
 import 'package:a11chats/chats/composer.dart';
 import 'package:a11chats/chats/forward_page.dart';
+import 'package:a11chats/chats/info_page.dart';
 import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/background.dart';
+import 'package:a11chats/core/device.dart';
 import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/core/schedule.dart';
 import 'package:a11chats/planned_page.dart';
@@ -18,7 +22,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
-import 'package:matrix/matrix.dart' hide Visibility;
+import 'package:matrix/matrix.dart' hide Device, Visibility;
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: implementation_imports
 import 'package:vodozemac/src/generated/frb_generated.dart' show RustLib, RustLibApi;
@@ -311,6 +315,202 @@ void main() {
     await close(t);
   });
 
+  group('Vorschau am Profilbild', () {
+    final preview = find.byType(AvatarPreview);
+    Finder button(String label) => find.descendant(of: preview, matching: find.byTooltip(label));
+    Future<void> tapPicture(WidgetTester t, String name) async {
+      await t.tapAt(t.getCenter(find.descendant(of: find.widgetWithText(ListTile, name), matching: find.byType(A11Avatar))));
+      await settle(t);
+    }
+
+    List<MethodCall> device(WidgetTester t) {
+      const channel = MethodChannel('a11chats/device');
+      final calls = <MethodCall>[];
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+        calls.add(call);
+        return call.method == 'call' ? true : null;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      return calls;
+    }
+
+    void makeDirect(Room r, String user) => c.accountData['m.direct'] = BasicEvent(type: 'm.direct', content: {
+          user: [r.id.toString()]
+        });
+
+    testWidgets('Gruppe: öffnet statt des Chats die Vorschau, Nachricht führt in den Chat', (t) async {
+      await list(t);
+      await tapPicture(t, 'Familie');
+      expect(preview, findsOneWidget);
+      expect(find.byType(ChatPage), findsNothing);
+      expect(find.descendant(of: preview, matching: find.text('WhatsApp, 4 members')), findsOneWidget);
+      expect(button('Call'), findsNothing);
+      expect(button('Video call'), findsNothing);
+      await t.tap(button('Message'));
+      await settle(t);
+      expect(preview, findsNothing);
+      expect(t.widget<ChatPage>(find.byType(ChatPage)).rooms.single.id, rooms[0].id);
+      await close(t);
+    });
+
+    testWidgets('Direktchat: Nummer steht da, Anruf und Video gehen an die Original-App', (t) async {
+      final calls = device(t);
+      makeDirect(rooms[0], '@whatsapp_4915550001:example.org');
+      await list(t);
+      for (final (label, video) in [('Call', false), ('Video call', true)]) {
+        await tapPicture(t, 'Familie');
+        expect(find.descendant(of: preview, matching: find.text('WhatsApp, +4915550001')), findsOneWidget);
+        await t.tap(button(label));
+        await settle(t);
+        expect(preview, findsNothing);
+        expect(calls.lastWhere((x) => x.method == 'call').arguments,
+            {'network': 'whatsapp', 'phone': '+4915550001', 'video': video});
+      }
+      await close(t);
+    });
+
+    testWidgets('Info öffnet die Infoseite, bei Gruppen kommt die Wahl der Benachrichtigungen', (t) async {
+      await list(t);
+      await tapPicture(t, 'Arbeit');
+      await t.tap(button('Notifications'));
+      await settle(t);
+      expect(find.text('Only when I\'m mentioned'), findsOneWidget);
+      await t.tapAt(const Offset(200, 20));
+      await settle(t);
+      await tapPicture(t, 'Arbeit');
+      await t.tap(button('Group info'));
+      await settle(t);
+      expect(t.widget<InfoPage>(find.byType(InfoPage)).rooms.single.id, rooms[1].id);
+      await close(t);
+    });
+
+    testWidgets('Langes Drücken öffnet weiter das Menü, bei einer Auswahl wird nur markiert', (t) async {
+      await list(t);
+      final picture = find.descendant(of: find.widgetWithText(ListTile, 'Familie'), matching: find.byType(A11Avatar));
+      await t.longPressAt(t.getCenter(picture));
+      await settle(t);
+      expect(preview, findsNothing);
+      await t.tap(find.text('Select several'));
+      await settle(t);
+      await tapPicture(t, 'Arbeit');
+      expect(preview, findsNothing);
+      expect(find.text('2 selected'), findsOneWidget);
+      await close(t);
+    });
+
+    /// Macht die Mitgliederliste der ersten Gruppe vollständig, mit jemandem ohne Namen.
+    const ben = '@whatsapp_4915550002:example.org';
+    void fillGroup() {
+      for (final (id, name) in [(ben, '+49 1555 0002'), ('@whatsapp_3:example.org', 'Carla'), (me, 'Ich')]) {
+        // ignore: invalid_use_of_internal_member
+        rooms[0].setState(StrippedStateEvent(
+            type: 'm.room.member', content: {'membership': 'join', 'displayname': name}, senderId: UserId(id), stateKey: id));
+      }
+      c.db.events[rooms[0].id]!.insert(
+          0,
+          Event(
+              content: {'msgtype': 'm.text', 'body': 'Hallo von Ben'},
+              type: EventTypes.Message,
+              eventId: EventId(r'$ben'),
+              senderId: UserId(ben),
+              status: EventStatus.synced,
+              originServerTs: DateTime(2026, 12, 20, 12, 5),
+              room: rooms[0]));
+    }
+
+    testWidgets('Gruppenchat: Name oder Nummer öffnet die Vorschau, ohne Direktchat nur mit Nachricht und Anruf', (t) async {
+      final calls = device(t);
+      fillGroup();
+      await chat(t);
+      await t.tap(find.text('+49 1555 0002'));
+      await settle(t);
+      expect(preview, findsOneWidget);
+      expect(find.descendant(of: preview, matching: find.text('WhatsApp')), findsOneWidget,
+          reason: 'die Nummer steht schon als Name da');
+      expect(button('Message'), findsOneWidget);
+      for (final label in ['Mute', 'Contact info', 'Notifications', 'Group info']) {
+        expect(button(label), findsNothing, reason: label);
+      }
+      await t.tap(button('Call'));
+      await settle(t);
+      expect(calls.lastWhere((x) => x.method == 'call').arguments,
+          {'network': 'whatsapp', 'phone': '+4915550002', 'video': false});
+      await close(t);
+    });
+
+    testWidgets('Gruppenchat: mit Direktchat führen Nachricht und Info dorthin', (t) async {
+      makeDirect(rooms[1], anna);
+      final opened = <String>[];
+      final sub = Device.instance.opened.listen(opened.add);
+      addTearDown(sub.cancel);
+      await chat(t);
+      await t.tap(find.text('Anna Lena').first);
+      await settle(t);
+      expect(button('Mute'), findsOneWidget);
+      await t.tap(button('Message'));
+      await settle(t);
+      expect(opened, [rooms[1].id]);
+      await t.tap(find.text('Anna Lena').first);
+      await settle(t);
+      await t.tap(button('Contact info'));
+      await settle(t);
+      expect(t.widget<InfoPage>(find.byType(InfoPage)).rooms.single.id, rooms[1].id);
+      await close(t);
+    });
+
+    testWidgets('Mitgliederliste: das Bild öffnet die Vorschau, die Zeile den Chat, das eigene nichts', (t) async {
+      fillGroup();
+      makeDirect(rooms[1], anna);
+      final opened = <String>[];
+      final sub = Device.instance.opened.listen(opened.add);
+      addTearDown(sub.cancel);
+      await t.pumpWidget(
+          MaterialApp(home: MembersPage(room: rooms[0], account: account, theme: ThemeSettings(prefs))));
+      await settle(t);
+      await tapPicture(t, 'You');
+      expect(preview, findsNothing);
+      await tapPicture(t, 'Anna Lena');
+      expect(preview, findsOneWidget);
+      expect(opened, isEmpty);
+      await t.tap(button('Message'));
+      await settle(t);
+      expect(opened, [rooms[1].id]);
+      await t.tap(find.text('Anna Lena'));
+      await settle(t);
+      expect(preview, findsNothing);
+      expect(opened, hasLength(2));
+      await close(t);
+    });
+
+    testWidgets('Auf schmalen Handys bleibt das Bild quadratisch', (t) async {
+      await list(t);
+      t.view.physicalSize = const Size(360, 740);
+      await settle(t);
+      await tapPicture(t, 'Familie');
+      final size = t.getSize(find.descendant(of: preview, matching: find.byType(AspectRatio)));
+      expect(size, const Size(312, 312));
+      await close(t);
+    });
+
+    testWidgets('Passt auch ins Querformat mit großer Schrift', (t) async {
+      makeDirect(rooms[0], '@whatsapp_4915550001:example.org');
+      await list(t);
+      t.view.physicalSize = const Size(700, 340);
+      t.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(t.platformDispatcher.clearTextScaleFactorTestValue);
+      await settle(t);
+      await tapPicture(t, 'Familie');
+      expect(preview, findsOneWidget);
+      expect(t.takeException(), isNull);
+      await t.ensureVisible(button('Contact info'));
+      await settle(t);
+      await t.tap(button('Contact info'));
+      await settle(t);
+      expect(find.byType(InfoPage), findsOneWidget);
+      await close(t);
+    });
+  });
+
   testWidgets('Die Übersetzung steht unter dem Original', (t) async {
     final r = rooms[0];
     final timeline = await r.getTimeline();
@@ -406,7 +606,7 @@ void main() {
 
 class _Room extends Room {
   _Room(String id, Client client)
-      : super(id: RoomId(id), client: client, summary: RoomSummary.fromJson({'m.joined_member_count': 4}));
+      : super(id: RoomId(id), client: client, summary: RoomSummary.fromJson({'m.joined_member_count': 4, 'm.invited_member_count': 0}));
   final sent = <Map<String, dynamic>>[];
   final calls = <String>[];
   @override

@@ -1,7 +1,9 @@
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
 import '../core/account.dart';
+import '../core/contacts.dart';
 import '../core/device.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
@@ -77,6 +79,12 @@ Future<void> writePrivately(AccountService account, Room group, String user) asy
   if (!canWritePrivately(group, user)) return;
   final known = group.client.getDirectChatFromUserId(UserId(user));
   Device.instance.openChat(known ?? await account.api.createDm(group.network!.id, user));
+}
+
+/// Ruft in der Original-App an. Kennt das Netzwerk dort keine Anrufe, öffnet sich nur der Chat.
+Future<void> callContact(String? network, Contact? c, {required bool video}) async {
+  final ok = await Device.instance.call(network ?? '', phone: c?.phone, username: c?.username, video: video);
+  if (!ok) throw ApiException(tr('No phone number is known for this contact.'));
 }
 
 /// Labels eines Chats wählen oder neu anlegen.

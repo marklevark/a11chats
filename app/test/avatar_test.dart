@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:a11chats/chats/avatar.dart';
+import 'package:a11chats/chats/avatar_preview.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:material_ui/material_ui.dart';
@@ -53,6 +54,25 @@ void main() {
     expect(shown(t), small);
   });
 
+  testWidgets('Vorschau zeigt sofort das kleine Bild, dann das Original, und ein Tipp öffnet es groß', (t) async {
+    final client = _Media(small, full), uri = Uri.parse('mxc://example.org/three');
+    Uint8List inPreview() => (t
+            .widget<Image>(find.descendant(of: find.byType(AvatarPreview), matching: find.byType(Image)))
+            .image as MemoryImage)
+        .bytes;
+
+    await loadAvatar(client, uri);
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(body: AvatarPreview(client: client, name: 'Anna', avatar: uri, contact: Future.value()))));
+    expect(inPreview(), small, reason: 'schon im ersten Bild');
+    await t.pumpAndSettle();
+    expect(inPreview(), full);
+    await t.tapAt(t.getCenter(find.byType(Image)));
+    await t.pumpAndSettle();
+    expect(shown(t), full);
+    expect(client.loaded, 1, reason: 'das Original wird nicht noch einmal geladen');
+  });
+
   testWidgets('Ohne Profilbild öffnet sich nichts', (t) async {
     await show(t, _Media(small, full), null);
     await t.tap(find.byType(ZoomableAvatar), warnIfMissed: false);
@@ -65,14 +85,17 @@ class _Media extends Client {
   _Media(this.small, this.full) : super('test', database: _NoDatabase());
   final Uint8List small;
   final Uint8List? full;
+  int loaded = 0;
   @override
   Future<FileResponse> getContentThumbnail(String serverName, String mediaId, int width, int height,
           {Method? method, bool? allowRemote, int? timeoutMs, bool? allowRedirect, bool? animated}) async =>
       FileResponse(contentType: 'image/png', data: small);
   @override
   Future<FileResponse> getContent(String serverName, String mediaId,
-          {bool? allowRemote, int? timeoutMs, bool? allowRedirect}) async =>
-      full == null ? throw Exception('weg') : FileResponse(contentType: 'image/png', data: full!);
+          {bool? allowRemote, int? timeoutMs, bool? allowRedirect}) async {
+    loaded++;
+    return full == null ? throw Exception('weg') : FileResponse(contentType: 'image/png', data: full!);
+  }
 }
 
 class _NoDatabase implements DatabaseApi {

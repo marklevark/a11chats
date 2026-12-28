@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
 import '../core/account.dart';
 import '../core/device.dart';
 import '../core/format.dart';
@@ -15,6 +16,7 @@ import '../core/shortcuts.dart';
 import '../theme.dart';
 import '../update_page.dart';
 import 'avatar.dart';
+import 'avatar_preview.dart';
 import 'chat_actions.dart';
 import 'chat_page.dart';
 import 'dialogs.dart';
@@ -285,13 +287,29 @@ class _ChatsPageState extends State<ChatsPage> {
   Future<void> _do(Future<void> Function() action) async {
     try {
       await action();
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(tr('That didn\'t work. Please try again.'))));
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(e is ApiException ? e.message : tr('That didn\'t work. Please try again.'))));
       }
     }
     if (mounted) setState(() {});
+  }
+
+  /// Ein Tipp aufs Profilbild zeigt es größer, mit dem Wichtigsten zum Chat.
+  Future<void> _preview(List<Room> person) {
+    final r = person.first;
+    return showPreview(context,
+        account: widget.account,
+        theme: widget.theme,
+        name: r.title,
+        avatar: r.avatar,
+        network: r.network,
+        rooms: person,
+        contact: r.isDirectChat ? widget.account.contacts.forRoom(r) : Future.value(),
+        onMessage: () async => _open(person, write: true),
+        onFound: (e) => _open(person, focus: e),
+        run: _do);
   }
 
   Future<void> _menu(Room r) => showModalBottomSheet<void>(
@@ -540,7 +558,12 @@ class _ChatsPageState extends State<ChatsPage> {
                 backgroundColor: s.primary,
                 foregroundColor: s.onPrimary,
                 child: Icon(Icons.check, semanticLabel: tr('selected')))
-            : A11Avatar(client: _client, name: r.title, uri: r.avatar, network: r.network, size: widget.theme.dense ? 42 : 52),
+            : TappableAvatar(
+                // Während einer Auswahl zählt der Tipp für die ganze Zeile.
+                onTap: choosing ? null : () => _preview(person),
+                label: tr('Preview of {0}', [r.title]),
+                child: A11Avatar(
+                    client: _client, name: r.title, uri: r.avatar, network: r.network, size: widget.theme.dense ? 42 : 52)),
         title: Text(r.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
