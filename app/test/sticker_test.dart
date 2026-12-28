@@ -8,6 +8,7 @@ import 'package:a11chats/chats/sticker_import.dart';
 import 'package:a11chats/chats/stickers.dart';
 import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/sticker.dart';
+import 'package:a11chats/core/store.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -226,6 +227,74 @@ void main() {
     account.imports.dispose();
     await t.pump(const Duration(minutes: 1));
   });
+
+  Map<String, dynamic> stored(int i) => {'kind': 'sticker', 'body': 'Sticker', 'url': 'mxc://example.org/s$i'};
+  List<Object?> urls(Iterable<Map<String, dynamic>> all) => [for (final s in all) '${s['url']}'.split('/').last];
+
+  testWidgets('Favoriten bleiben in einer vollen Sammlung und gehen nicht mit raus', (t) => t.runAsync(() async {
+        await start(types: ['m.sticker', 'm.image']);
+        final store = account.store;
+        await store.addStickers([for (var i = 0; i < Store.stickerLimit; i++) stored(i)]);
+        await store.setFavorite(stored(Store.stickerLimit - 1), true);
+        await store.addStickers([stored(1000)]);
+        expect(store.stickers, hasLength(Store.stickerLimit));
+        expect(urls(store.stickers).first, 's1000');
+        expect(urls(store.stickers.where(Store.isFavorite)), ['s299']);
+        expect(urls(store.stickers), isNot(contains('s298')), reason: 'der älteste ohne Stern macht Platz');
+
+        await sendStored(room, store.stickers.firstWhere(Store.isFavorite));
+        expect(server.sent.single.$2.keys, isNot(contains('favorite')));
+
+        await store.setFavorite(store.stickers.last, false);
+        expect(store.stickers.where(Store.isFavorite), isEmpty);
+        await store.setFavorite(stored(5), true);
+        await store.removeSticker(stored(5));
+        expect(urls(store.stickers), isNot(contains('s5')), reason: 'auch mit veraltetem Stand entfernt');
+      }));
+
+  testWidgets('Favoriten stehen in der Auswahl oben', (t) async {
+    final shots = Platform.environment['A11_SHOTS'];
+    await t.runAsync(start);
+    await t.runAsync(() => account.store.addStickers([for (var i = 0; i < 3; i++) stored(i)]));
+    Future<void> wait() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    List<Object?> shown() => urls(t.widgetList<StoredImage>(find.byType(StoredImage)).map((w) => w.content));
+    await t.pumpWidget(MaterialApp(home: Scaffold(body: StickerSheet(account: account))));
+    await wait();
+    expect(shown(), ['s0', 's1', 's2']);
+    expect(find.text('Favorites'), findsNothing);
+
+    await t.longPress(find.byType(StoredImage).last);
+    await wait();
+    await t.tap(find.text('Add to favorites'));
+    await wait();
+    expect(shown(), ['s2', 's0', 's1']);
+    expect(t.getTopLeft(find.byType(StoredImage).first).dy, lessThan(t.getTopLeft(find.text('Your\nimage')).dy));
+    if (shots != null) await expectLater(find.byType(MaterialApp), matchesGoldenFile('$shots/sticker_favorites.png'));
+
+    await t.longPress(find.byType(StoredImage).first);
+    await wait();
+    await t.tap(find.text('Remove from favorites'));
+    await wait();
+    expect(shown(), ['s0', 's1', 's2']);
+    expect(find.text('Favorites'), findsNothing);
+
+    await t.longPress(find.byType(StoredImage).first);
+    await wait();
+    await t.tap(find.text('Remove from collection'));
+    await wait();
+    await t.tap(find.text('Remove'));
+    await wait();
+    expect(shown(), ['s1', 's2']);
+    await t.pumpWidget(const SizedBox());
+    account.imports.dispose();
+    await t.pump(const Duration(minutes: 1));
+  });
 }
 
 /// Die echte Verschlüsselung ist für Android gebaut und läuft hier nicht. Für den Ablauf genügt eine umkehrbare.
@@ -267,6 +336,7 @@ class _Server {
       await gate?.future;
       return refuseUpload ? no : json({'content_uri': 'mxc://example.org/${sent.length}'});
     }
+    if (path.contains('/download/')) return http.Response.bytes(png(40, 40, clear: true), 200);
     if (path.contains('/send/')) {
       if (refuseSend) return no;
       sent.add((path.split('/send/').last.split('/').first, jsonDecode(r.body) as Map<String, dynamic>));
