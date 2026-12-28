@@ -98,6 +98,7 @@ void main() {
                         first: true,
                         showName: false,
                         transcript: e.eventId == 'b' ? 'Hallo, das ist der Text der Nachricht.' : null,
+                        onWording: e.eventId == 'b' ? () {} : null,
                         onReply: () {},
                         onActions: () {},
                         onOpen: () {},

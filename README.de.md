@@ -39,7 +39,7 @@ WhatsApp, Signal, Google Messages (SMS/RCS), Instagram und LinkedIn<br>in einem 
 **Privat von Grund auf**
 - Läuft auf eigener Hardware, mit verschlüsseltem Speicher und verschlüsselter Sicherung jede Nacht
 - Benachrichtigungen ohne Google. Push über Google ist freiwillig und schickt nur ein leeres Wecksignal
-- Sprachnachrichten als Text, Übersetzungen, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
+- Sprachnachrichten als Text samt Kurzfassung ohne Füllwörter, Übersetzungen, Zusammenfassungen und Antwortvorschläge über Groq, nur mit eigenem Schlüssel und nur auf Wunsch
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.webp">

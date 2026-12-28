@@ -49,24 +49,46 @@ void main() {
   tearDown(() => store.dispose());
 
   /// Speichert und tut dann so, als käme der Eintrag vom Server zurück.
-  Future<void> save(String event, String text) async {
-    await store.saveTranscript(room, event, text);
+  Future<void> save(String event, String text, [String? short]) async {
+    await store.saveTranscript(room, event, (text: text, short: short));
     const type = Store.transcriptType;
     room.roomAccountData[type] = BasicEvent(type: type, content: jsonDecode(server[type]!) as Map<String, dynamic>);
   }
 
   test('Umlaute in umgewandelten Sprachnachrichten bleiben erhalten, auch wenn weitere dazukommen', () async {
     await save(r'$a', _text);
-    expect(await store.transcripts(room), {r'$a': _text});
+    expect(await store.transcripts(room), {r'$a': (text: _text, short: null)});
     await save(r'$b', 'Tschüss');
     await save(r'$c', 'Hallo');
-    expect(await store.transcripts(room), {r'$a': _text, r'$b': 'Tschüss', r'$c': 'Hallo'});
+    expect(await store.transcripts(room), {
+      r'$a': (text: _text, short: null),
+      r'$b': (text: 'Tschüss', short: null),
+      r'$c': (text: 'Hallo', short: null),
+    });
   });
 
   test('Schon beschädigt gespeicherte Texte werden wieder lesbar', () async {
     await save(r'$a', _broken(_text, 1));
     await save(r'$b', _broken(_text, 3));
-    expect(await store.transcripts(room), {r'$a': _text, r'$b': _text});
+    expect(await store.transcripts(room), {r'$a': (text: _text, short: null), r'$b': (text: _text, short: null)});
+  });
+
+  test('Die Kurzfassung steht neben dem Wortlaut, auch nachträglich', () async {
+    await save(r'$a', 'Ähm, also, ich komme um acht', 'Ich komme um acht');
+    await save(r'$b', 'Ja, äh, bis dann');
+    await save(r'$b', 'Ja, äh, bis dann', 'Ja, bis dann');
+    expect(await store.transcripts(room), {
+      r'$a': (text: 'Ähm, also, ich komme um acht', short: 'Ich komme um acht'),
+      r'$b': (text: 'Ja, äh, bis dann', short: 'Ja, bis dann'),
+    });
+  });
+
+  test('Wird es zu viel, fällt der älteste Text samt Kurzfassung heraus', () async {
+    await save(r'$a', 'a' * 15000, 'a' * 5000);
+    await save(r'$b', 'b' * 15000, 'b' * 4000);
+    await save(r'$c', 'c' * 5000);
+    expect((await store.transcripts(room)).keys, [r'$b', r'$c']);
+    expect((await store.transcripts(room))[r'$b']!.short, hasLength(4000));
   });
 
   test('Textbausteine behalten Umlaute über mehrere Änderungen', () async {

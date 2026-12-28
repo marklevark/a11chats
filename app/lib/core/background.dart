@@ -17,6 +17,7 @@ import 'sender.dart';
 import 'share.dart';
 import 'i18n.dart';
 import 'mentions.dart';
+import 'store.dart';
 
 /// Läuft, solange jemand angemeldet ist: Benachrichtigungen, Regeln und
 /// automatische Umwandlung von Sprachnachrichten.
@@ -338,17 +339,26 @@ class Background {
   }
 }
 
-final _running = <String, Future<String>>{};
+final _running = <String, Future<Transcript>>{};
 
-/// Wandelt eine Sprachnachricht einmal um und merkt sich den Text.
-Future<String> transcribe(AccountService account, Event e) => _running.putIfAbsent(e.eventId, () async {
+/// Wandelt eine Sprachnachricht einmal um, kürzt sie und merkt sich beides.
+Future<Transcript> transcribe(AccountService account, Event e) => _running.putIfAbsent(e.eventId, () async {
       try {
         final known = (await account.store.transcripts(e.room))[e.eventId];
         if (known != null) return known;
         final f = await loadAttachment(e);
-        final text = await Ai(account.store.groqKey).transcribe(f.bytes, f.mimeType);
-        await account.store.saveTranscript(e.room, e.eventId, text);
-        return text;
+        final ai = Ai(account.store.groqKey);
+        final text = await ai.transcribe(f.bytes, f.mimeType);
+        String? short;
+        try {
+          short = await ai.shorten(text).timeout(const Duration(seconds: 20));
+        } catch (x) {
+          // Der Wortlaut ist da, kürzen lässt er sich auch später.
+          Logs().w('Shortening failed', x);
+        }
+        final done = (text: text, short: short);
+        await account.store.saveTranscript(e.room, e.eventId, done);
+        return done;
       } finally {
         _running.remove(e.eventId)?.ignore();
       }
