@@ -156,15 +156,35 @@ class Store extends ChangeNotifier {
 
   /// Gespeicherte Sticker und GIFs als fertiger Nachrichteninhalt.
   List<Map<String, dynamic>> get stickers => _list('stickers', (x) => (x as Map).cast());
-  Future<void> addStickers(List<Map<String, dynamic>> s) =>
-      _set('stickers', () => [...s, ...stickers].take(stickerLimit).toList());
+  Future<void> addStickers(List<Map<String, dynamic>> s) => _set('stickers', () {
+        final all = [...s, ...stickers];
+        // Ist die Sammlung voll, fallen die ältesten heraus, Favoriten erst ganz zum Schluss.
+        for (var i = all.length - 1; i >= s.length && all.length > stickerLimit; i--) {
+          if (!isFavorite(all[i])) all.removeAt(i);
+        }
+        return all.take(stickerLimit).toList();
+      });
 
   /// Die Sammlung geht bei jeder geänderten Einstellung mit an den Server.
   static const stickerLimit = 300;
   Future<void> removeSticker(Map<String, dynamic> s) {
-    final id = jsonEncode(s);
-    return _set('stickers', () => [for (final x in stickers) if (jsonEncode(x) != id) x]);
+    final id = _stickerId(s);
+    return _set('stickers', () => [for (final x in stickers) if (_stickerId(x) != id) x]);
   }
+
+  static bool isFavorite(Map<String, dynamic> s) => s['favorite'] == true;
+
+  /// Favoriten stehen in der Sammlung oben.
+  Future<void> setFavorite(Map<String, dynamic> s, bool on) {
+    final id = _stickerId(s);
+    return _set('stickers', () => [
+          for (final x in stickers)
+            if (_stickerId(x) != id) x else {...x, 'favorite': on},
+        ]);
+  }
+
+  /// Ein anderes Gerät kann den Sticker inzwischen zum Favoriten gemacht haben.
+  static String _stickerId(Map<String, dynamic> s) => jsonEncode({...s}..remove('favorite'));
 
   /// Zusammengefasste Chats derselben Person.
   List<List<String>> get people => _list('people', (x) => (x as List).cast<String>());

@@ -10,6 +10,7 @@ import '../core/account.dart';
 import '../core/device.dart';
 import '../core/i18n.dart';
 import '../core/sticker.dart';
+import '../core/store.dart';
 import 'media.dart';
 import 'sticker_import.dart';
 
@@ -19,7 +20,8 @@ import 'sticker_import.dart';
 Future<void> sendStored(Room room, Map<String, dynamic> item, {Event? inReplyTo}) {
   final content = {...item}
     ..remove('kind')
-    ..remove('from');
+    ..remove('from')
+    ..remove('favorite');
   return item['kind'] == 'gif'
       ? room.sendEvent(content, inReplyTo: inReplyTo)
       : sendStickerContent(room, content, inReplyTo: inReplyTo);
@@ -113,6 +115,26 @@ class _StickerSheetState extends State<StickerSheet> {
     }
   }
 
+  Future<void> _menu(Map<String, dynamic> item) async {
+    final favorite = Store.isFavorite(item);
+    final action = await showModalBottomSheet<Future<void> Function()>(
+        context: context,
+        showDragHandle: true,
+        builder: (c) => SafeArea(
+                child: Column(mainAxisSize: MainAxisSize.min, children: [
+              ListTile(
+                  leading: Icon(favorite ? Icons.star : Icons.star_outline),
+                  title: Text(favorite ? tr('Remove from favorites') : tr('Add to favorites')),
+                  onTap: () => Navigator.pop(
+                      c, () => _change(() => widget.account.store.setFavorite(item, !favorite)))),
+              ListTile(
+                  leading: const Icon(Icons.delete_outline),
+                  title: Text(tr('Remove from collection')),
+                  onTap: () => Navigator.pop(c, () => _remove(item))),
+            ])));
+    if (mounted) await action?.call();
+  }
+
   Future<void> _remove(Map<String, dynamic> item) async {
     final yes = await showDialog<bool>(
         context: context,
@@ -123,10 +145,37 @@ class _StickerSheetState extends State<StickerSheet> {
                 TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Remove'))),
               ],
             ));
-    if (yes != true) return;
-    await widget.account.store.removeSticker(item);
+    if (yes == true && mounted) await _change(() => widget.account.store.removeSticker(item));
+  }
+
+  Future<void> _change(Future<void> Function() action) async {
+    setState(() => _error = null);
+    try {
+      await action();
+    } catch (e, s) {
+      Logs().e('Sticker collection could not be changed', e, s);
+      if (mounted) setState(() => _error = tr('The change couldn\'t be saved.'));
+    }
     if (mounted) setState(() {});
   }
+
+  Widget _stored(Map<String, dynamic> item) => InkWell(
+      onTap: () => Navigator.pop(context, item),
+      onLongPress: () => _menu(item),
+      // Rückt ein Sticker an eine andere Stelle, bliebe sonst kurz das alte Bild stehen.
+      child: StoredImage(
+          key: ValueKey((item['file'] as Map?)?['url'] ?? item['url']),
+          client: widget.account.client,
+          content: item));
+
+  Widget _title(String text) => SliverToBoxAdapter(
+      child: Padding(
+          padding: const EdgeInsets.only(bottom: 8),
+          child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleSmall))));
+
+  Widget _grid(List<Widget> children) => SliverPadding(
+      padding: const EdgeInsets.only(bottom: 16),
+      sliver: SliverGrid.extent(maxCrossAxisExtent: 96, mainAxisSpacing: 8, crossAxisSpacing: 8, children: children));
 
   Widget _tile(String text, VoidCallback onTap) => OutlinedButton(
       style: OutlinedButton.styleFrom(
@@ -137,6 +186,7 @@ class _StickerSheetState extends State<StickerSheet> {
   @override
   Widget build(BuildContext context) {
     final items = widget.account.store.stickers;
+    final favorites = items.where(Store.isFavorite).toList();
     final canSearch = widget.account.store.giphyKey.isNotEmpty;
     final searching = _found.isNotEmpty;
     return SafeArea(
@@ -156,39 +206,45 @@ class _StickerSheetState extends State<StickerSheet> {
             if (_error != null) Text(_error!, style: TextStyle(color: Theme.of(context).colorScheme.error)),
             if (_busy) const LinearProgressIndicator(),
             Expanded(
-                child: GridView.extent(maxCrossAxisExtent: 96, mainAxisSpacing: 8, crossAxisSpacing: 8, children: [
+                child: CustomScrollView(slivers: [
               if (searching)
-                for (final g in _found)
-                  InkWell(
-                      onTap: _busy
-                          ? null
-                          : () => _take(() async => (
-                                file: await asGif(await http.readBytes(Uri.parse(g.full))),
-                                gif: true,
-                                keep: false
-                              )),
-                      child: Image.network(g.preview, fit: BoxFit.cover))
+                _grid([
+                  for (final g in _found)
+                    InkWell(
+                        onTap: _busy
+                            ? null
+                            : () => _take(() async => (
+                                  file: await asGif(await http.readBytes(Uri.parse(g.full))),
+                                  gif: true,
+                                  keep: false
+                                )),
+                        child: Image.network(g.preview, fit: BoxFit.cover)),
+                ])
               else ...[
-                _tile(
-                    tr('Your\nimage'),
-                    () => _take(() async {
-                          final f = (await FilePicker.pickFiles(type: FileType.image)).firstOrNull;
-                          if (f == null) return null;
-                          final bytes = await f.readAsBytes();
-                          final gif = pictureType(bytes) == 'image/gif';
-                          return (file: gif ? await asGif(bytes) : await asSticker(bytes), gif: gif, keep: true);
-                        })),
-                if (Device.android)
-                  _tile(tr('From\nWhatsApp'), () async {
-                    await Navigator.of(context).push<void>(
-                        MaterialPageRoute(builder: (_) => StickerImportPage(account: widget.account)));
-                    if (mounted) setState(() {});
-                  }),
-                for (final i in items)
-                  InkWell(
-                      onTap: () => Navigator.pop(context, i),
-                      onLongPress: () => _remove(i),
-                      child: StoredImage(client: widget.account.client, content: i)),
+                if (favorites.isNotEmpty) ...[
+                  _title(tr('Favorites')),
+                  _grid([for (final i in favorites) _stored(i)]),
+                  _title(tr('Collection')),
+                ],
+                _grid([
+                  _tile(
+                      tr('Your\nimage'),
+                      () => _take(() async {
+                            final f = (await FilePicker.pickFiles(type: FileType.image)).firstOrNull;
+                            if (f == null) return null;
+                            final bytes = await f.readAsBytes();
+                            final gif = pictureType(bytes) == 'image/gif';
+                            return (file: gif ? await asGif(bytes) : await asSticker(bytes), gif: gif, keep: true);
+                          })),
+                  if (Device.android)
+                    _tile(tr('From\nWhatsApp'), () async {
+                      await Navigator.of(context).push<void>(
+                          MaterialPageRoute(builder: (_) => StickerImportPage(account: widget.account)));
+                      if (mounted) setState(() {});
+                    }),
+                  for (final i in items)
+                    if (!Store.isFavorite(i)) _stored(i),
+                ]),
               ],
             ])),
             if (items.isEmpty && !searching)
