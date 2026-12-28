@@ -46,3 +46,7 @@ app.*.map.json
 
 # Widget Preview related
 .widget_preview/
+
+# Schriften der Web-App, holt scripts/web-fonts.sh
+/web/fonts/*
+!/web/fonts/LICENSE.txt

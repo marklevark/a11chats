@@ -34,9 +34,10 @@ out=$(mktemp -d)
 trap 'rm -rf "$out"' EXIT
 # Gebaut wird der committete Stand in einem neutralen Ordner. Zusammen mit remap-path-prefix
 # bleiben so Benutzername und Pfade dieses Rechners aus der App heraus.
-git archive HEAD app | tar -x -C "$out"
+git archive HEAD app scripts/web-fonts.sh scripts/web-fonts.sha256 | tar -x -C "$out"
 ln -s "$PWD/app/android/key.properties" "$out/app/android/key.properties"
 export CARGO_ENCODED_RUSTFLAGS="--remap-path-prefix=$HOME=/build"
+"$out/scripts/web-fonts.sh"
 (cd "$out/app" && flutter test && flutter build apk --release --split-per-abi && flutter build web --release --no-web-resources-cdn)
 
 patterns=
