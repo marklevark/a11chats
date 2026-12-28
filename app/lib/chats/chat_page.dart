@@ -22,6 +22,7 @@ import '../core/shortcuts.dart';
 import '../planned_page.dart';
 import '../theme.dart';
 import 'avatar.dart';
+import 'avatar_preview.dart';
 import 'bubble.dart';
 import 'chat_actions.dart';
 import 'composer.dart';
@@ -794,7 +795,27 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
-  /// Vom Namen in einer Gruppe zum Direktchat mit der Person.
+  bool _previewing = false;
+
+  /// Vom Namen in einer Gruppe zur Vorschau der Person.
+  Future<void> _sender(Event e) async {
+    if (_previewing) return;
+    _previewing = true;
+    try {
+      var user = e.senderFromMemoryOrFallback;
+      // Mitglieder werden erst nach und nach geladen, dann fehlt hier noch das Bild.
+      if (user.avatarUrl == null) {
+        user = await e.fetchSenderUser().timeout(const Duration(seconds: 1), onTimeout: () => null).catchError((Object _) => null) ?? user;
+      }
+      if (!mounted) return;
+      await showMemberPreview(context,
+          account: widget.account, theme: widget.theme, group: e.room, user: user, onMessage: () => _private(e), run: _try);
+    } finally {
+      _previewing = false;
+    }
+  }
+
+  /// Von dort weiter zum Direktchat mit der Person.
   Future<void> _private(Event e) => _try(() async {
         if (_thinking) return;
         setState(() => _thinking = true);
@@ -805,12 +826,7 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
-  Future<void> _call({required bool video}) => _try(() async {
-        final c = _contact;
-        final ok = await Device.instance
-            .call(_room.network?.id ?? '', phone: c?.phone, username: c?.username, video: video);
-        if (!ok) throw ApiException(tr('No phone number is known for this contact.'));
-      });
+  Future<void> _call({required bool video}) => _try(() => callContact(_room.network?.id, _contact, video: video));
 
   /// Zeigt den Verlauf rund um eine Nachricht.
   Future<void> _goTo(Event e) async {
@@ -1138,7 +1154,7 @@ class _ChatPageState extends State<ChatPage> {
                   translation: _translations[e.eventId],
                   collapsed: small.contains(e.room.id),
                   bookmarked: bookmarked,
-                  onName: private ? () => _private(e) : null,
+                  onName: private ? () => _sender(e) : null,
                   onReply: canReply ? () => _startReply(e) : null,
                   onActions: () => _actions(e, row),
                   onOpen: () => _open(e),

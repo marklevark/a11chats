@@ -13,6 +13,9 @@ final _cache = <String, Future<Uint8List?>>{};
 /// nicht erst nach dem Buchstaben.
 final _ready = <String, Uint8List>{};
 
+/// Das kleine Bild, falls es schon geladen ist.
+Uint8List? readyAvatar(Uri mxc) => _ready['$mxc'];
+
 /// Lädt ein kleines Profilbild. Es bleibt auch nach einem Neustart auf dem Gerät.
 Future<Uint8List?> loadAvatar(Client client, Uri mxc) => _cache.putIfAbsent('$mxc', () async {
       final bytes = await _stored(client, mxc) ?? await _fetch(client, mxc);
@@ -49,6 +52,15 @@ Future<Uint8List?> _fetch(Client client, Uri mxc) async {
     // Ohne Platz auf dem Gerät wird es beim nächsten Start wieder geladen.
   }
   return bytes;
+}
+
+/// Das Profilbild in voller Größe, null wenn es sich nicht laden lässt.
+Future<Uint8List?> loadFullAvatar(Client client, Uri mxc) async {
+  try {
+    return (await client.getContent(mxc.host, mxc.pathSegments.first)).data;
+  } catch (_) {
+    return null;
+  }
 }
 
 /// Rundes Profilbild mit kleinem Netzwerk-Zeichen.
@@ -120,30 +132,47 @@ class ZoomableAvatar extends StatelessWidget {
     final avatar = A11Avatar(client: client, name: name, uri: uri, network: network, size: size);
     final u = uri;
     if (u == null) return avatar;
-    return Semantics(
-      button: true,
-      label: tr('View profile picture'),
-      child: Stack(children: [
-        avatar,
-        Positioned.fill(
-            child: Material(
-                type: MaterialType.transparency,
-                child: InkWell(
-                    customBorder: const CircleBorder(),
-                    onTap: () => Navigator.of(context).push(PageRouteBuilder<void>(
-                        pageBuilder: (_, _, _) => AvatarViewer(client: client, name: name, uri: u),
-                        transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child)))))),
-      ]),
-    );
+    return TappableAvatar(
+        label: tr('View profile picture'), onTap: () => showFullAvatar(context, client, name, u), child: avatar);
   }
 }
 
+/// Runde Tippfläche über einem Profilbild. Ohne [onTap] bleibt nur das Bild.
+class TappableAvatar extends StatelessWidget {
+  const TappableAvatar({super.key, required this.label, required this.onTap, required this.child});
+  final String label;
+  final VoidCallback? onTap;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => onTap == null
+      ? child
+      : Semantics(
+          button: true,
+          label: label,
+          child: Stack(clipBehavior: Clip.none, children: [
+            child,
+            Positioned.fill(
+                child: Material(
+                    type: MaterialType.transparency,
+                    child: InkWell(customBorder: const CircleBorder(), onTap: onTap))),
+          ]));
+}
+
+Future<void> showFullAvatar(BuildContext context, Client client, String name, Uri uri, {Future<Uint8List?>? full}) =>
+    Navigator.of(context).push(PageRouteBuilder<void>(
+        pageBuilder: (_, _, _) => AvatarViewer(client: client, name: name, uri: uri, full: full),
+        transitionsBuilder: (_, a, _, child) => FadeTransition(opacity: a, child: child)));
+
 /// Das Profilbild im Vollbild, mit zwei Fingern vergrößerbar.
 class AvatarViewer extends StatefulWidget {
-  const AvatarViewer({super.key, required this.client, required this.name, required this.uri});
+  const AvatarViewer({super.key, required this.client, required this.name, required this.uri, this.full});
   final Client client;
   final String name;
   final Uri uri;
+
+  /// Das Original, falls es schon geladen wird.
+  final Future<Uint8List?>? full;
   @override
   State<AvatarViewer> createState() => _AvatarViewerState();
 }
@@ -151,15 +180,7 @@ class AvatarViewer extends StatefulWidget {
 class _AvatarViewerState extends State<AvatarViewer> {
   // Bis das Original da ist, steht dort das kleine Bild. Lädt es nicht, bleibt das kleine.
   late final _small = loadAvatar(widget.client, widget.uri);
-  late final _full = _original();
-
-  Future<Uint8List?> _original() async {
-    try {
-      return (await widget.client.getContent(widget.uri.host, widget.uri.pathSegments.first)).data;
-    } catch (_) {
-      return null;
-    }
-  }
+  late final _full = widget.full ?? loadFullAvatar(widget.client, widget.uri);
 
   static const _missing = Center(child: Icon(Icons.broken_image_outlined, color: Colors.white54, size: 48));
 

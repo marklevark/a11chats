@@ -172,7 +172,7 @@ class MessageBubble extends StatelessWidget {
     final name = showName && first && !_own
         ? Semantics(
             button: onName != null,
-            onTapHint: onName == null ? null : tr('message privately'),
+            onTapHint: onName == null ? null : tr('show preview'),
             child: InkWell(
                 onTap: onName,
                 child: Padding(
