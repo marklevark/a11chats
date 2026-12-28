@@ -10,6 +10,7 @@ import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/sticker.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -284,7 +285,7 @@ void main() {
     expect(shown(), ['s0', 's1', 's2']);
     expect(find.text('Favorites'), findsNothing);
 
-    await t.longPress(find.byType(StoredImage).first);
+    await t.tap(find.byType(StoredImage).first, buttons: kSecondaryButton);
     await wait();
     await t.tap(find.text('Remove from collection'));
     await wait();

@@ -49,7 +49,7 @@ Future<List<String>> sendShared(Outbox outbox, List<SharedFile> files, String te
     }
   });
   if ((await Future.wait(sent)).contains(false)) {
-    problems.add(tr('Not everything was sent. Long-press the failed message to send it again.'));
+    problems.add(notAllSent);
   }
   return problems;
 }

@@ -4,12 +4,13 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
-import 'package:matrix/matrix.dart';
+import 'package:matrix/matrix.dart' hide Device;
 import 'package:material_ui/material_ui.dart';
 import 'package:record/record.dart';
 
 import '../api.dart';
 import '../core/account.dart';
+import '../core/device.dart';
 import '../core/files.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
@@ -83,6 +84,9 @@ class _ComposerState extends State<Composer> {
 
   /// Vorschau zum ersten Link im Text.
   final _link = LinkWatcher();
+
+  /// Beendet das Warten auf eingefügte Bilder.
+  late final VoidCallback _stopPaste;
 
   /// Vorschläge zum Getippten: Mitglieder hinter einem @, Textbausteine hinter einem / am Anfang.
   ({int start, List<({String label, User? user, String insert})> items})? get _suggestions {
@@ -163,6 +167,7 @@ class _ComposerState extends State<Composer> {
     super.initState();
     _watchLink();
     widget.input.addListener(_onInput);
+    _stopPaste = Device.instance.onPastedPicture(() => mounted && widget.focus.hasFocus, (b) => _picture(b, pasted: true));
   }
 
   @override
@@ -177,6 +182,7 @@ class _ComposerState extends State<Composer> {
 
   @override
   void dispose() {
+    _stopPaste();
     widget.input.removeListener(_onInput);
     _link.dispose();
     if (_typing) _room.setTyping(false).ignore();
@@ -272,7 +278,9 @@ class _ComposerState extends State<Composer> {
           if (widget.input.text.trim().isEmpty)
             Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                child: Text(tr('To schedule a text, write it first and then long press the send button.'))),
+                child: Text(kIsWeb
+                    ? tr('To schedule a text, write it first and then right-click or long press the send button.')
+                    : tr('To schedule a text, write it first and then long press the send button.'))),
         ]));
       });
 
@@ -377,7 +385,7 @@ class _ComposerState extends State<Composer> {
       }
     });
     if ((await Future.wait(sent)).contains(false)) {
-      say(tr('Not everything was sent. Long-press the failed message to send it again.'));
+      say(notAllSent);
     }
   }
 
@@ -411,19 +419,29 @@ class _ComposerState extends State<Composer> {
 
   /// Sticker und GIFs aus der Tastatur gehen sofort raus. Ein Foto aus der Zwischenablage
   /// ist dort schnell versehentlich angetippt, deshalb zeigt die App es erst.
-  Future<void> _fromKeyboard(KeyboardInsertedContent c) => _try(() async {
+  Future<void> _fromKeyboard(KeyboardInsertedContent c) => _picture(c.data);
+
+  /// Im Browser [pasted] kommt fast alles als PNG an, auch Fotos und Bildschirmfotos mit
+  /// durchsichtigem Rand. Ob ein Sticker gemeint war, ist nicht zu erkennen.
+  Future<void> _picture(Uint8List? bytes, {bool pasted = false}) => _try(() async {
         final room = _room, reply = widget.reply, outbox = widget.account.outbox;
-        final bytes = c.data;
         if (bytes == null || bytes.isEmpty) throw const FormatException('Empty picture');
-        if (!room.canSendType(MessageTypes.Sticker) && !room.canSendType(MessageTypes.Image)) {
+        final type = pictureType(bytes);
+        if (pasted) {
+          if (!room.canSendType(MessageTypes.Image)) return _say(tr('You can\'t send images here.'));
+          if (type == null) throw const FormatException('Unknown picture');
+        } else if (!room.canSendType(MessageTypes.Sticker) && !room.canSendType(MessageTypes.Image)) {
           return _say(tr('You can\'t send stickers here.'));
         }
-        final kind = await pictureKind(bytes);
-        if (kind == Picture.photo && !await _confirmPhoto(bytes)) return;
+        final kind = !pasted
+            ? await pictureKind(bytes)
+            : type == 'image/gif' ? Picture.gif : Picture.photo;
+        if ((pasted || kind == Picture.photo) && !await _confirmPhoto(bytes)) return;
         final Outgoing m = switch (kind) {
           Picture.sticker => outbox.sticker(room, await asSticker(bytes), inReplyTo: reply),
           Picture.gif => outbox.file(room, await asGif(bytes), inReplyTo: reply),
-          Picture.photo => outbox.file(room, MatrixFile.fromMimeType(bytes: bytes, name: 'image.png'), inReplyTo: reply),
+          Picture.photo => outbox.file(room, MatrixFile.fromMimeType(
+              bytes: bytes, name: 'image.${type?.split('/').last ?? 'png'}'), inReplyTo: reply),
         };
         if (mounted && reply != null) widget.onDone();
         if (!await m.sent) _say(tr('Sending failed. Please try again.'));
@@ -536,6 +554,7 @@ class _ComposerState extends State<Composer> {
     final quote = widget.edit ?? widget.reply;
     final hasText = widget.input.text.trim().isNotEmpty;
     final recording = _recorder != null;
+    final plan = hasText && !recording && widget.edit == null ? _plan : null;
     final voice = _room.canSendType('org.matrix.msc3245.voice') || _room.canSendType('m.audio');
     return SafeArea(
       top: false,
@@ -634,15 +653,21 @@ class _ComposerState extends State<Composer> {
             SizedBox.square(
                 dimension: 52,
                 child: hasText || recording || !voice
-                    ? IconButton.filled(
-                        tooltip: hasText ? tr('Send, long press to schedule') : tr('Send'),
-                        onLongPress: hasText && widget.edit == null ? _plan : null,
-                        onPressed: recording
-                            ? () => _endVoice(send: true)
-                            : hasText
-                                ? _send
-                                : null,
-                        icon: Icon(widget.edit != null ? Icons.check : Icons.send_rounded))
+                    ? GestureDetector(
+                        onSecondaryTap: plan,
+                        child: IconButton.filled(
+                            tooltip: plan == null
+                                ? tr('Send')
+                                : kIsWeb
+                                    ? tr('Send, right-click or long press to schedule')
+                                    : tr('Send, long press to schedule'),
+                            onLongPress: plan,
+                            onPressed: recording
+                                ? () => _endVoice(send: true)
+                                : hasText
+                                    ? _send
+                                    : null,
+                            icon: Icon(widget.edit != null ? Icons.check : Icons.send_rounded)))
                     : IconButton.filled(
                         tooltip: tr('Record a voice message'), onPressed: _startVoice, icon: const Icon(Icons.mic))),
           ]),

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:http/http.dart' as http;
 import 'package:matrix/matrix.dart' hide Device;
 import 'package:material_ui/material_ui.dart';
@@ -162,6 +163,7 @@ class _StickerSheetState extends State<StickerSheet> {
   Widget _stored(Map<String, dynamic> item) => InkWell(
       onTap: () => Navigator.pop(context, item),
       onLongPress: () => _menu(item),
+      onSecondaryTap: () => _menu(item),
       // Rückt ein Sticker an eine andere Stelle, bliebe sonst kurz das alte Bild stehen.
       child: StoredImage(
           key: ValueKey((item['file'] as Map?)?['url'] ?? item['url']),
@@ -250,7 +252,10 @@ class _StickerSheetState extends State<StickerSheet> {
             if (items.isEmpty && !searching)
               Padding(
                   padding: EdgeInsets.only(bottom: 24),
-                  child: Text(tr('Long press a sticker or GIF in a chat to save it here.'),
+                  child: Text(
+                      kIsWeb
+                          ? tr('Right-click or long press a sticker or GIF in a chat to save it here.')
+                          : tr('Long press a sticker or GIF in a chat to save it here.'),
                       textAlign: TextAlign.center)),
           ]),
         ),

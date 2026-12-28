@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:matrix/matrix.dart' show Room;
 import 'package:material_ui/material_ui.dart';
 
@@ -72,7 +73,10 @@ class _PlannedPageState extends State<PlannedPage> {
       return Center(
           child: Padding(
               padding: const EdgeInsets.all(32),
-              child: Text(tr('Nothing scheduled. Write a message and long press the send button.'),
+              child: Text(
+                  kIsWeb
+                      ? tr('Nothing scheduled. Write a message and right-click or long press the send button.')
+                      : tr('Nothing scheduled. Write a message and long press the send button.'),
                   textAlign: TextAlign.center)));
     }
     final client = widget.account.client;
