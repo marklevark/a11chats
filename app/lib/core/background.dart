@@ -1,16 +1,19 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../chats/avatar.dart';
 import '../chats/media.dart';
 import 'account.dart';
 import 'ai.dart';
 import 'device.dart';
 import 'format.dart';
 import 'networks.dart';
+import 'sender.dart';
 import 'share.dart';
 import 'i18n.dart';
 import 'mentions.dart';
@@ -171,12 +174,39 @@ class Background {
     await _show(r, e, e.originServerTs);
   }
 
-  Future<void> _show(Room r, Event e, DateTime at) async {
+  /// Die letzte Meldung je Chat. Namen und Bilder laden verschieden lange, die Reihenfolge bleibt.
+  final _posting = <String, Future<void>>{};
+  bool _closed = false;
+
+  Future<void> _show(Room r, Event e, DateTime at) {
+    final sender = _sender(r, e), before = _posting[r.id], unread = r.notificationCount > 0;
+    return _posting[r.id] = _post(r, e, at, sender, before, unread);
+  }
+
+  Future<({String name, Uint8List? picture})> _sender(Room r, Event e) async {
+    final s = await senderOf(e, account.store.personOf);
+    if (r.isGroup && r.name.isEmpty) {
+      await r.loadHeroUsers().timeout(senderWait).then<void>((_) {}, onError: (Object _) {});
+    }
+    final picture = switch (s.avatar) {
+      final a? => await loadAvatar(account.client, a).timeout(senderWait, onTimeout: () => null),
+      null => null,
+    };
+    return (name: s.name, picture: picture);
+  }
+
+  Future<void> _post(Room r, Event e, DateTime at, Future<({String name, Uint8List? picture})> sender,
+      Future<void>? before, bool unread) async {
+    final s = await sender;
+    await before?.catchError((Object _) {});
+    // Inzwischen abgemeldet oder woanders gelesen.
+    if (_closed || unread && r.notificationCount == 0) return;
     _shown.add(r.id);
     await Device.instance.notify(
         room: r.id,
-        title: r.title,
-        sender: e.senderFromMemoryOrFallback.calcDisplayname(),
+        title: r.partner == null || e.senderId == r.client.userID ? r.title : s.name,
+        sender: s.name,
+        picture: s.picture,
         text: e.type == EventTypes.Encrypted || account.store.obscured.contains(r.id) ? tr('New message') : preview(e),
         at: at,
         group: r.isGroup);
@@ -297,6 +327,7 @@ class Background {
   }
 
   void dispose() {
+    _closed = true;
     _clock.cancel();
     account.store.removeListener(_setAlarm);
     _prefs.remove(_sinceKey).ignore();

@@ -338,6 +338,7 @@ const de = <String, String>{
   'File no longer available': 'Datei nicht mehr verfügbar',
   'Language': 'Sprache',
   'Unknown chat': 'Unbekannter Chat',
+  'Unknown contact': 'Unbekannter Kontakt',
   'Sign out?': 'Abmelden?',
   'Your chats stay on your server. You need your username and password to sign in again.': 'Deine Chats bleiben auf deinem Server. Zum erneuten Anmelden brauchst du Benutzername und Passwort.',
   'Mode, colors, background, text size': 'Modus, Farben, Hintergrund, Schriftgröße',

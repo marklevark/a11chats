@@ -9,6 +9,13 @@ import android.app.RemoteInput
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.BitmapShader
+import android.graphics.Canvas
+import android.graphics.Matrix
+import android.graphics.Paint
+import android.graphics.Shader
 import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
@@ -24,7 +31,7 @@ object Notifications {
     private const val MESSAGES = "nachrichten"
     private const val CONNECTION = "verbindung"
 
-    private class Line(val sender: String, val text: String, val time: Long)
+    private class Line(val sender: String, val text: String, val time: Long, val picture: Icon?)
     private val open = mutableMapOf<String, MutableList<Line>>()
 
     private fun manager(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).also {
@@ -53,7 +60,8 @@ object Notifications {
     fun show(c: Context, call: MethodCall) {
         val room = call.argument<String>("room")!!
         val lines = open.getOrPut(room) { shownLines(c, room) }
-        lines += Line(call.argument<String>("sender")!!, call.argument<String>("text")!!, call.argument<Number>("time")!!.toLong())
+        lines += Line(call.argument<String>("sender")!!, call.argument<String>("text")!!, call.argument<Number>("time")!!.toLong(),
+            call.argument<ByteArray>("picture")?.let(::round))
         while (lines.size > 8) lines.removeAt(0)
         post(c, room, call.argument<String>("title")!!, call.argument<Boolean>("group") == true, lines)
     }
@@ -68,7 +76,7 @@ object Notifications {
         @Suppress("DEPRECATION")
         val messages = old?.extras?.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return mutableListOf()
         return Notification.MessagingStyle.Message.getMessagesFromBundleArray(messages)
-            .map { Line(it.senderPerson?.name?.toString().orEmpty(), it.text?.toString().orEmpty(), it.timestamp) }.toMutableList()
+            .map { Line(it.senderPerson?.name?.toString().orEmpty(), it.text?.toString().orEmpty(), it.timestamp, it.senderPerson?.icon) }.toMutableList()
     }
 
     /** Es ist etwas da, aber der Server war nicht erreichbar. Besser so als gar kein Hinweis. */
@@ -90,7 +98,11 @@ object Notifications {
         val icon = Icon.createWithResource(c, R.drawable.ic_notification)
         val style = Notification.MessagingStyle(Person.Builder().setName(c.getString(R.string.you)).build()).setGroupConversation(group)
         if (group) style.setConversationTitle(title)
-        for (l in lines) style.addMessage(l.text, l.time, Person.Builder().setName(l.sender).build())
+        for (l in lines) {
+            // Kam das Bild erst bei einer späteren Nachricht an, gilt es im Direktchat auch für die früheren.
+            val picture = l.picture ?: if (group) null else lines.lastOrNull { it.sender == l.sender && it.picture != null }?.picture
+            style.addMessage(l.text, l.time, Person.Builder().setName(l.sender).setIcon(picture).build())
+        }
         val reply = Notification.Action.Builder(icon, c.getString(R.string.reply), action(c, room, "reply", true))
             .addRemoteInput(RemoteInput.Builder("text").setLabel(c.getString(R.string.message)).build())
             .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build()
@@ -102,6 +114,23 @@ object Notifications {
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(openIntent(c, room)).setAutoCancel(true).setShowWhen(true).setWhen(lines.last().time)
             .addAction(reply).addAction(read).build())
+    }
+
+    /** Nicht jede Android-Version schneidet das Profilbild selbst rund zu. */
+    private fun round(bytes: ByteArray): Icon? {
+        val image = BitmapFactory.decodeByteArray(bytes, 0, bytes.size) ?: return null
+        val size = 128
+        val scale = size / minOf(image.width, image.height).toFloat()
+        val out = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+        paint.shader = BitmapShader(image, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP).apply {
+            setLocalMatrix(Matrix().apply {
+                setScale(scale, scale)
+                postTranslate((size - image.width * scale) / 2, (size - image.height * scale) / 2)
+            })
+        }
+        Canvas(out).drawCircle(size / 2f, size / 2f, size / 2f, paint)
+        return Icon.createWithBitmap(out)
     }
 
     fun cancel(c: Context, room: String) {
