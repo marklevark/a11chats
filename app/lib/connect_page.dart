@@ -24,6 +24,13 @@ class _ConnectPageState extends State<ConnectPage> {
   bool _busy = true;
   bool _finished = false;
   Set<String> _known = const {};
+
+  /// Mögliche Anmeldewege und der gerade benutzte.
+  List<String> _flows = const [];
+  int _flow = 0;
+
+  /// Ab dem zweiten Schritt sagt die Bridge, woher ein Code kommt oder was falsch war.
+  bool _further = false;
   Map<String, TextEditingController> _inputs = {};
 
   @override
@@ -47,9 +54,9 @@ class _ConnectPageState extends State<ConnectPage> {
   Future<void> _start() => _run(() async {
         _known = await _connected();
         final available = await widget.api.flows(widget.network.id);
-        final flow = widget.network.preferred.where(available.contains).firstOrNull;
-        if (flow == null) throw ApiException(tr('This network can\'t be connected here right now.'));
-        return widget.api.start(widget.network.id, flow);
+        _flows = [for (final f in widget.network.preferred) if (available.contains(f)) f];
+        if (_flows.isEmpty) throw ApiException(tr('This network can\'t be connected here right now.'));
+        return widget.api.start(widget.network.id, _flows[_flow % _flows.length]);
       });
 
   Future<Set<String>> _connected() async =>
@@ -92,11 +99,12 @@ class _ConnectPageState extends State<ConnectPage> {
         c.dispose();
       }
       setState(() {
+        _further = _step != null;
         _step = next;
         _busy = false;
         _inputs = {
           if (next.type == 'user_input')
-            for (final f in next.fields) f.id: TextEditingController(text: f.options.firstOrNull)
+            for (final f in next.fields) f.id: TextEditingController(text: f.options.firstOrNull ?? f.initial)
         };
       });
       // Codes werden angezeigt, während die Bridge auf die Bestätigung wartet.
@@ -113,7 +121,7 @@ class _ConnectPageState extends State<ConnectPage> {
       if (!mounted) return;
       setState(() {
         _busy = false;
-        _error = e.message;
+        _error = trBridge(e.message);
         _finished = true;
       });
     }
@@ -122,22 +130,30 @@ class _ConnectPageState extends State<ConnectPage> {
   void _submit() =>
       _run(() => widget.api.submit(widget.network.id, _step!, {for (final e in _inputs.entries) e.key: e.value.text.trim()}));
 
-  void _retry() {
+  void _retry({bool other = false}) {
     setState(() {
+      if (other) _flow++;
       _step = null;
       _finished = false;
     });
     _start();
   }
 
-  static String _label(LoginField f) => switch (f.type) {
+  /// Felder, die sich selbst erklären.
+  static String? _usual(LoginField f) => switch (f.type) {
         'phone_number' => tr('Phone number'),
         'email' => tr('Email address'),
         'username' => tr('Username or email'),
-        'password' => tr('Password'),
+        // Auch eine PIN kommt als Passwort.
+        'password' when f.name.toLowerCase() == 'password' => tr('Password'),
         '2fa_code' => tr('Verification code'),
-        _ => f.name,
+        _ => null,
       };
+  static String _label(LoginField f) => _usual(f) ?? trBridge(f.name);
+
+  static String? _help(LoginField f) => f.type == 'phone_number'
+      ? tr('With country code, for example +49')
+      : f.description.isEmpty ? null : trBridge(f.description);
 
   Widget _display(LoginStep s, ThemeData t) => switch (s.displayType) {
         'qr' => Center(
@@ -165,23 +181,33 @@ class _ConnectPageState extends State<ConnectPage> {
         Semantics(liveRegion: true, child: Text(_error!, style: t.textTheme.bodyLarge)),
         const SizedBox(height: 24),
         FilledButton(onPressed: _retry, child: Text(tr('Try again'))),
+        if (_flows.length > 1) ...[
+          const SizedBox(height: 8),
+          TextButton(onPressed: () => _retry(other: true), child: Text(tr('Try another way'))),
+        ],
       ];
     }
     if (s == null) return const [Center(child: CircularProgressIndicator())];
     return switch (s.type) {
       'user_input' => [
-          // Bekannte Felder erklären sich selbst, sonst den Hinweis der Bridge zeigen.
-          if (s.instructions.isNotEmpty && s.fields.any((f) => _label(f) == f.name)) ...[
-            Text(s.instructions),
+          if (s.instructions.isNotEmpty && (_further || s.fields.any((f) => _usual(f) == null))) ...[
+            Semantics(liveRegion: true, child: Text(trBridge(s.instructions))),
+            const SizedBox(height: 20)
+          ],
+          for (final image in s.images) ...[
+            Image.memory(image, semanticLabel: tr('Image for this step'), gaplessPlayback: true),
             const SizedBox(height: 20)
           ],
           for (final f in s.fields) ...[
             if (f.options.isNotEmpty)
+              // Die Bridge erwartet ihren eigenen Text zurück, nicht die Übersetzung.
               DropdownMenu<String>(
-                  controller: _inputs[f.id],
-                  label: Text(f.name),
+                  initialSelection: _inputs[f.id]!.text,
+                  onSelected: (o) => _inputs[f.id]!.text = o ?? '',
+                  requestFocusOnTap: false,
+                  label: Text(_label(f)),
                   expandedInsets: EdgeInsets.zero,
-                  dropdownMenuEntries: [for (final o in f.options) DropdownMenuEntry(value: o, label: o)])
+                  dropdownMenuEntries: [for (final o in f.options) DropdownMenuEntry(value: o, label: trBridge(o))])
             else
               TextField(
                   controller: _inputs[f.id],
@@ -195,7 +221,8 @@ class _ConnectPageState extends State<ConnectPage> {
                   onSubmitted: (_) => _busy ? null : _submit(),
                   decoration: InputDecoration(
                       labelText: _label(f),
-                      helperText: f.type == 'phone_number' ? tr('With country code, for example +49') : null)),
+                      helperText: _help(f),
+                      helperMaxLines: 3)),
             const SizedBox(height: 16),
           ],
           FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? tr('Please wait …') : tr('Next'))),
@@ -205,8 +232,8 @@ class _ConnectPageState extends State<ConnectPage> {
               s.displayType == 'code'
                   ? tr('Open the notification from {0} and enter this code there.', [widget.network.name])
                   : s.displayType == 'qr'
-                      ? widget.network.hint
-                      : s.instructions,
+                      ? widget.network.scanHint
+                      : trBridge(s.instructions),
               style: t.textTheme.bodyLarge),
           const SizedBox(height: 24),
           _display(s, t),

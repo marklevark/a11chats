@@ -6,7 +6,7 @@
 
 **All your chats in one place, on your own server.**
 
-WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one inbox, for Android and the web.
+WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, LinkedIn and Discord<br>in one inbox, for Android and the web.
 
 [Get started](#get-started) · [Server guide](docs/server.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [Deutsch](README.de.md)
 
@@ -50,7 +50,7 @@ WhatsApp, Signal, Google Messages (SMS/RCS), Instagram and LinkedIn<br>in one in
 
 ```mermaid
 flowchart LR
-  N["WhatsApp<br>Signal<br>Google Messages<br>Instagram<br>LinkedIn"] <--> B
+  N["WhatsApp<br>Signal<br>Telegram<br>Google Messages<br>Messenger<br>Instagram<br>LinkedIn<br>Discord"] <--> B
   subgraph S["Your server"]
     B["mautrix bridges"] <--> M["Matrix server<br>(Synapse)"]
   end
@@ -78,7 +78,7 @@ The script asks for an address, a username and a password, sets up encryption an
 
 **2. Install the app.** Get the APK from the same release. Most phones need the file ending in `arm64-v8a.apk`. The web app is available at your server's address.
 
-**3. Connect your networks.** Sign in with the server address, username and password, then open “Networks” in the app.
+**3. Connect your networks.** Sign in with the server address, username and password, then open “Networks” in the app. If you want Telegram or Discord, [turn them on on the server](docs/server.md#telegram-and-discord) first. Discord is still experimental.
 
 The [server guide](docs/server.md) covers requirements, message history, push, backups and updates.
 

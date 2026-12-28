@@ -41,6 +41,18 @@
 		rewrite * /_matrix/provision{uri}
 		reverse_proxy linkedin:29341
 	}
+	handle_path /_a11/connect/facebook/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy facebook:29319
+	}
+	handle_path /_a11/connect/telegram/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy telegram:29317
+	}
+	handle_path /_a11/connect/discord/* {
+		rewrite * /_matrix/provision{uri}
+		reverse_proxy discord:29334
+	}
 
 	handle /.well-known/matrix/client {
 		header Content-Type application/json

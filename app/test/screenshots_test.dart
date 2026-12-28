@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:a11chats/core/account.dart';
+import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:a11chats/home.dart';
 import 'package:a11chats/theme.dart';
@@ -139,11 +140,11 @@ Future<http.Response> _server(http.Request r) async {
   final path = r.url.path;
   if (path.endsWith('/import')) return http.Response('{"networks": {}}', 200);
   if (path.endsWith('/whoami')) {
-    final name = {'whatsapp': 'Alex', 'signal': 'Alex', 'gmessages': 'Alex', 'instagram': 'alex.draws', 'linkedin': 'Alex'}
-        .entries
-        .where((e) => path.contains(e.key))
-        .firstOrNull
-        ?.value;
+    final name = {
+      for (final n in networkStyles.keys) n: 'Alex',
+      'instagram': 'alex.draws',
+      'discord': 'alexdraws',
+    }.entries.where((e) => path.contains('/${e.key}/')).firstOrNull?.value;
     return http.Response(
         jsonEncode({
           'logins': [if (name != null) {'id': 'L', 'name': name, 'state': {'state_event': 'CONNECTED'}}],

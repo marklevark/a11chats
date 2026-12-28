@@ -8,7 +8,7 @@
 . "$(dirname "$0")/lib.sh"
 : "${BACKUP_DIR:?}"
 image=restic/restic:0.20.0
-parts=(secrets synapse whatsapp signal gmessages instagram linkedin)
+parts=(secrets synapse whatsapp signal gmessages instagram linkedin facebook telegram discord)
 pw="$DATA_DIR/secrets/backup_password"
 uid=${A11_UID:-1000}; gid=${A11_GID:-1000}
 
@@ -56,7 +56,10 @@ run() {
   tail -n 5 "$DATA_DIR/dump/all.sql.new" | grep -q "dump complete" || die "The database was not backed up completely" "Die Datenbank wurde nicht vollständig gesichert"
   mv "$DATA_DIR/dump/all.sql.new" "$DATA_DIR/dump/all.sql"
   cp .env "$DATA_DIR/dump/env"
-  restic backup --quiet --tag a11chats /data/dump "${parts[@]/#//data/}"
+  local part there=()
+  # Nicht jedes Netzwerk ist eingerichtet, und restic bricht bei fehlenden Ordnern ab
+  for part in "${parts[@]}"; do [ ! -d "$DATA_DIR/$part" ] || there+=("/data/$part"); done
+  restic backup --quiet --tag a11chats /data/dump "${there[@]}"
   restic forget --quiet --tag a11chats --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune
   restic check --quiet
   trap - EXIT
@@ -96,7 +99,7 @@ restore() {
   restic snapshots --tag a11chats --latest 1 || { rm "$pw"; die "This code does not open the backup" "Das Backup lässt sich mit diesem Code nicht öffnen"; }
   read -rp "$(msg "Replace the data on this server with the backup? (yes/no) " "Den Stand dieses Servers durch die Sicherung ersetzen? (ja/nein) ")" yes
   [[ "$yes" =~ ^(yes|ja)$ ]] || die "Cancelled, nothing was changed" "Abgebrochen, nichts geändert"
-  local new old part
+  local new old part profiles
   new="$DATA_DIR/restore-$(date +%s)"; old="$DATA_DIR/vorher-$(date +%s)"
   mkdir -p "$new" "$old"
   restic restore latest --quiet --tag a11chats --target "/data/$(basename "$new")"
@@ -112,7 +115,11 @@ restore() {
     if [ -e "$DATA_DIR/$part" ]; then mv "$DATA_DIR/$part" "$old/"; fi
     mv "$new/data/$part" "$DATA_DIR/"
   done
-  docker compose up -d --wait --force-recreate
+  # Telegram und Discord einschalten, wenn sie es zur Zeit der Sicherung waren
+  profiles=$(sed -n 's/^COMPOSE_PROFILES=//p' "$new/data/dump/env" 2>/dev/null | tail -n1 || true)
+  if [ -n "$profiles" ] && ! grep -q '^COMPOSE_PROFILES=' .env; then printf '\nCOMPOSE_PROFILES=%s\n' "$profiles" >> .env; fi
+  # Die Sicherung kann älter sein als manche Netzwerke, setup.sh trägt diese wieder ein
+  if mountpoint -q "$DATA_DIR"; then scripts/setup.sh; else scripts/setup.sh --unencrypted; fi
   msg "Restored. The previous data is still in $old and can be deleted once you have checked everything." \
     "Wiederhergestellt. Der vorherige Stand liegt noch in $old und kann nach einer Prüfung gelöscht werden."
 }

@@ -8,6 +8,7 @@ import 'core/health.dart';
 import 'core/i18n.dart';
 import 'core/imports.dart';
 import 'core/networks.dart';
+import 'servers_page.dart';
 
 class NetworksPage extends StatefulWidget {
   const NetworksPage(
@@ -31,6 +32,9 @@ class NetworksPage extends StatefulWidget {
 class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver {
   final _accounts = <String, List<Account>>{};
   final _errors = <String, String>{};
+
+  /// Netzwerke, die der Server noch nicht kennt oder nicht eingeschaltet hat, mit dem, was zu tun ist.
+  final _off = <String, String>{};
 
   /// Übrige Chats getrennter Netzwerke. Wer zu früh neu verbindet, bekommt für diese Chats
   /// keinen alten Verlauf. Geht es zwei Minuten nicht voran, ist das Verbinden trotzdem möglich.
@@ -105,13 +109,26 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
           setState(() {
             _accounts[n.id] = a;
             _errors.remove(n.id);
+            _off.remove(n.id);
           });
           _count();
           await widget.health?.report(n.id, a);
         } on ApiException catch (e) {
           if (!mounted) return;
           if (e.status == 401) return widget.onLogout();
-          setState(() => _errors[n.id] = e.message);
+          final off = switch (e.status) {
+            404 => tr('Your server doesn\'t know this network yet. Update it first.'),
+            // Eine laufende Bridge mit Chats ist eher ausgefallen als ausgeschaltet.
+            502 when n.optional && widget.chatsLeft(n.id) == 0 =>
+              tr('Turned off. To turn it on, run this on the server: {0}', ['scripts/network.sh on ${n.id}']),
+            _ => null,
+          };
+          setState(() {
+            _accounts.remove(n.id);
+            _errors.remove(n.id);
+            _off.remove(n.id);
+            off == null ? _errors[n.id] = e.message : _off[n.id] = off;
+          });
         }
       }));
 
@@ -152,7 +169,8 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     final account = accounts?.firstOrNull;
     final error = _errors[n.id];
     final left = _stalled.contains(n.id) ? 0 : _left[n.id] ?? 0;
-    final status = error ??
+    final off = _off[n.id];
+    final status = error ?? off ??
         (accounts == null
             ? tr('Checking …')
             : account == null
@@ -192,6 +210,15 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
             const SizedBox(height: 4),
             Text(loading.long, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
           ],
+          if (n.id == 'discord' && account != null && account.ok && !account.waiting)
+            Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton.icon(
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                    onPressed: () => Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => ServersPage(api: widget.api))),
+                    icon: const Icon(Icons.dns_outlined),
+                    label: Text(tr('Choose servers')))),
         ])),
         const SizedBox(width: 12),
         if (accounts != null && (account == null || !account.ok))

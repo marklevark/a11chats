@@ -90,7 +90,12 @@ class _NewChatPageState extends State<NewChatPage> {
   }
 
   bool get _canSearch => (_caps['resolve_identifier'] as Map?)?['search'] == true;
-  bool get _canGroup => (_caps['group_creation'] as Map?)?.containsKey('group') ?? false;
+  bool get _byName => (_caps['resolve_identifier'] as Map?)?['lookup_username'] == true;
+  Map<Object?, Object?>? get _groups => (_caps['group_creation'] as Map?)?['group'] as Map?;
+  bool get _canGroup => _groups != null;
+
+  /// So viele andere Personen braucht eine Gruppe mindestens.
+  int get _least => switch (_groups?['participants']) { {'min_length': final int n} when n > 0 => n, _ => 1 };
 
   void _typed(String q) {
     setState(() {});
@@ -130,6 +135,10 @@ class _NewChatPageState extends State<NewChatPage> {
   }
 
   Future<void> _createGroup() async {
+    final people = [for (final c in _group!) c.id];
+    final rule = _groups?['name'];
+    if (rule is Map && rule['allowed'] == false) return _open(() => _api.createGroup(_network!, null, people));
+    final needed = rule is! Map || rule['required'] == true;
     final name = TextEditingController();
     final ok = await showDialog<bool>(
         context: context,
@@ -142,8 +151,8 @@ class _NewChatPageState extends State<NewChatPage> {
               ],
             ));
     final text = name.text.trim();
-    if (ok != true || text.isEmpty) return;
-    await _open(() => _api.createGroup(_network!, text, [for (final c in _group!) c.id]));
+    if (ok != true || text.isEmpty && needed) return;
+    await _open(() => _api.createGroup(_network!, text.isEmpty ? null : text, people));
   }
 
   @override
@@ -157,10 +166,11 @@ class _NewChatPageState extends State<NewChatPage> {
       for (final c in [...?_contacts, ..._found])
         if (q.isEmpty || find.matches(c.name) || (c.phone?.contains(q) ?? false)) c.id: c,
     }.values.toList();
-    final identifier = phone ?? (q.length > 2 && !_canSearch && !q.contains(' ') ? q : null);
+    // Wo die Suche nur eigene Kontakte findet, geht es auch mit dem genauen Benutzernamen.
+    final identifier = phone ?? (q.length > 2 && !q.contains(' ') && (!_canSearch || _byName && list.isEmpty) ? q : null);
     return Scaffold(
       appBar: AppBar(title: Text(group == null ? tr('New chat') : tr('New group ({0})', [group.length]))),
-      floatingActionButton: group != null && group.isNotEmpty
+      floatingActionButton: group != null && group.length >= _least
           ? FloatingActionButton.extended(
               onPressed: _createGroup, label: Text(tr('Next')), icon: const Icon(Icons.arrow_forward))
           : null,

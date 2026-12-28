@@ -3,6 +3,7 @@
 [Deutsch](server.de.md) · [Back to the overview](../README.md)
 
 - [Setup](#setup)
+- [Telegram and Discord](#telegram-and-discord)
 - [Message history](#message-history)
 - [Encryption](#encryption)
 - [Push via Google](#push-via-google-optional)
@@ -28,11 +29,33 @@ The script asks for an address, a username and a password (at least 12 character
 
 The proxy listens on `HTTP_BIND`. Point your tunnel or reverse proxy there, or use `compose.tunnel.yml` if it runs in Docker itself. All settings are in `.env`, see [.env.example](../.env.example).
 
-After that, connect WhatsApp and the other networks in the app.
+After that, connect WhatsApp and the other networks in the app. Telegram and Discord have to be turned on first.
+
+## Telegram and Discord
+
+Both only run once you turn them on on the server. After that, you can connect them in the app under “Networks”.
+
+**Telegram** requires your own free API key. Sign in at [my.telegram.org/apps](https://my.telegram.org/apps) with your phone number, create an app with any name, and have `api_id` and `api_hash` ready. The script asks for them:
+
+```sh
+scripts/network.sh on telegram
+```
+
+**Discord** is experimental. Its bridge is a preview that can change any day. Discord's rules also forbid using a normal account through other programs. Bans are rare but possible. The safest way is to use only direct messages and a few servers.
+
+```sh
+scripts/network.sh on discord
+```
+
+Direct messages arrive by themselves once connected. You choose the servers in the app under “Networks → Discord → Choose servers”. Discord polls only show their results, you can't vote in them.
+
+To turn a network off, disconnect it in the app, then run `scripts/network.sh off telegram` or `off discord`. `scripts/network.sh status` shows what is running.
 
 ## Message history
 
 The networks only deliver older messages while you connect them. For WhatsApp, A11Chats asks for the full history, but WhatsApp decides how far back it goes. Keep your phone unlocked and on Wi-Fi during this time. Photos and voice messages that WhatsApp and your phone have already deleted will be missing. The app shows the progress above the chat list and under “Networks”.
+
+Telegram, Messenger and Instagram deliver the last 200 messages of each chat, Discord the last 100. For encrypted Messenger chats, the app asks for your secure storage PIN while connecting.
 
 When you disconnect a network, its chats are removed from A11Chats.
 
@@ -43,7 +66,8 @@ All data is stored in an encrypted volume (LUKS2). Messages and media are also e
 - Anyone with administrator rights on the running server can get to the data.
 - The server unlocks the volume by itself when it starts. If the whole machine is stolen, only its Linux password protects the data.
 - Without a security chip (TPM 2.0), the key is stored on the system disk. The script warns you in that case.
-- Matrix doesn't encrypt contact names, group names, times and reactions end to end. A tunnel provider that terminates TLS could technically see them, and also your credentials while you connect Instagram, LinkedIn or Google.
+- Matrix doesn't encrypt contact names, group names, times and reactions end to end. A tunnel provider that terminates TLS could technically see them, and also your credentials while you connect Instagram, LinkedIn, Google, Messenger, Telegram or Discord.
+- Telegram, Instagram, LinkedIn and Discord can read normal chats themselves. A11Chats doesn't change that. Secret chats in Telegram stay on your phone and don't appear here.
 - The server's swap space is outside the encrypted volume and should be encrypted as well.
 
 ## Push via Google (optional)

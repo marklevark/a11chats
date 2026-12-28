@@ -23,6 +23,7 @@ import 'history.dart';
 import 'schedule.dart';
 import 'imports.dart';
 import 'outbox.dart';
+import 'poll.dart';
 import 'push.dart';
 import 'server_update.dart';
 import 'share.dart';
@@ -207,6 +208,7 @@ class AccountService extends ChangeNotifier {
   }
 
   Future<void> _begin([List<Event> missed = const []]) async {
+    PollCounter.of[client] = PollCounter(api);
     await store.reload();
     final background = _background ??= Background(this, _prefs, missed: missed);
     unawaited((_connection ??= Connection(client, _prefs, api, background)).start());
@@ -264,6 +266,7 @@ class AccountService extends ChangeNotifier {
     _connection = null;
     _background?.dispose();
     _background = null;
+    PollCounter.of[client] = null;
     _api = null;
     _serverUpdate?.dispose();
     _serverUpdate = null;

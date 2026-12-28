@@ -8,6 +8,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/i18n.dart';
+import '../core/networks.dart';
 import 'links.dart';
 import 'media.dart';
 
@@ -415,7 +416,7 @@ class _MediaViewerState extends State<MediaViewer> {
                 maxCrossAxisExtent: 52,
                 padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
                 children: [
-                  for (final emoji in _emojis)
+                  for (final emoji in e.room.reactions(_emojis))
                     IconButton(
                         tooltip: tr('React with {0}', [emoji]),
                         onPressed: () => Navigator.pop(c, emoji),
@@ -607,7 +608,7 @@ class _MediaViewerState extends State<MediaViewer> {
                                             icon: const Icon(Icons.send_rounded))
                                       else if (react) ...[
                                         // Eigene Reaktionen sind hinterlegt, nochmal tippen nimmt sie zurück.
-                                        for (final emoji in {'❤️', '👍', ...mine}.take(4))
+                                        for (final emoji in {...e.room.reactions(const ['❤️', '👍']), ...mine}.where((k) => !k.startsWith('mxc://')).take(4))
                                           IconButton(
                                               tooltip: tr('React with {0}', [emoji]),
                                               isSelected: mine.contains(emoji),

@@ -5,6 +5,7 @@ import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/poll.dart';
 import '../theme.dart';
+import 'avatar.dart';
 import 'gallery.dart';
 import 'link_preview.dart';
 import 'links.dart';
@@ -277,12 +278,33 @@ class MessageBubble extends StatelessWidget {
                               decoration: BoxDecoration(
                                   color: value.mine ? s.secondaryContainer : s.surface,
                                   borderRadius: BorderRadius.circular(10)),
-                              child: Text(value.count > 1 ? '$key ${value.count}' : key))),
+                              child: key.startsWith('mxc://')
+                                  ? Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+                                      _customEmoji(Uri.parse(key)),
+                                      if (value.count > 1) Text('${value.count}'),
+                                    ])
+                                  : Text(value.count > 1 ? '$key ${value.count}' : key))),
                   ])),
           ]),
         ),
       ),
     );
+  }
+
+  /// Telegram und Discord kennen eigene Emojis, die als Bild kommen.
+  Widget _customEmoji(Uri uri) {
+    final blank = Icon(Icons.emoji_emotions_outlined, size: 18, semanticLabel: tr('Custom emoji'));
+    return FutureBuilder(
+        initialData: readyAvatar(uri),
+        future: loadAvatar(event.room.client, uri),
+        builder: (_, d) => d.data == null
+            ? blank
+            : Image.memory(d.data!,
+                width: 18,
+                height: 18,
+                gaplessPlayback: true,
+                semanticLabel: tr('Custom emoji'),
+                errorBuilder: (_, _, _) => blank));
   }
 
   static Widget _intrinsic(bool on, Widget child) => on ? IntrinsicWidth(child: child) : child;

@@ -7,7 +7,13 @@ if ! mountpoint -q "$DATA_DIR" && [ "${1:-}" != "--unencrypted" ]; then
   die "The encrypted volume is not open. Please run install.sh" "Der verschlüsselte Speicher ist nicht offen. Bitte install.sh starten"
 fi
 
-BRIDGES=(whatsapp signal gmessages instagram linkedin)
+BRIDGES=(whatsapp signal gmessages instagram linkedin facebook)
+# Mit scripts/network.sh eingeschaltet
+for b in telegram discord; do [[ ",${COMPOSE_PROFILES:-}," != *",$b,"* ]] || BRIDGES+=("$b"); done
+telegram_api=$DATA_DIR/secrets/telegram_api
+if [[ " ${BRIDGES[*]} " == *" telegram "* ]] && [ ! -s "$telegram_api" ]; then
+  die "The Telegram API key is missing. Please run scripts/network.sh on telegram" "Der API-Schlüssel für Telegram fehlt. Bitte scripts/network.sh on telegram starten"
+fi
 whatsapp_history=50000   # so viele alte Nachrichten je Chat
 uid=${A11_UID:-1000}; gid=${A11_GID:-1000}
 umask 077
@@ -48,7 +54,8 @@ for b in "${BRIDGES[@]}"; do
   [ -f "$dir/config.yaml" ] || "${bridge[@]}" -c /data/config.yaml -e
   # So viele alte Nachrichten je Chat. WhatsApp liefert sie auf einmal, bei den anderen
   # fragt die Bridge einzeln nach, zu viele Abrufe könnten dort das Konto auffällig machen.
-  case $b in whatsapp) history=$whatsapp_history ;; gmessages) history=500 ;; *) history=200 ;; esac
+  # Bei Discord kommt ein ganzer Server auf einmal dazu, dort bleibt es bei einem Abruf je Kanal.
+  case $b in whatsapp) history=$whatsapp_history ;; gmessages) history=500 ;; discord) history=100 ;; *) history=200 ;; esac
   A_NAME=$b A_SERVER=$SERVER_NAME A_OWNER="@$OWNER:$SERVER_NAME" A_DP="as_token:$dp_as" \
   A_DB="postgres://a11:$db_pw@postgres/$b?sslmode=disable" \
   "${run[@]}" -e A_NAME -e A_SERVER -e A_OWNER -e A_DP -e A_DB --entrypoint yq "$image" -i '
@@ -80,6 +87,7 @@ for b in "${BRIDGES[@]}"; do
   case $b in
     whatsapp) names='{{or .FullName .BusinessName .PushName .Phone .RedactedPhone "Unbekannt"}}' ;;
     linkedin) names='{{ with .Organization }}{{ . }}{{ else }}{{ .FirstName }} {{ .LastName }}{{ end }}' ;;
+    facebook) names='{{or .DisplayName .Username "Unbekannt"}}' ;;
   esac
   [ -z "$names" ] || A_NAMES=$names "${run[@]}" -e A_NAMES --entrypoint yq "$image" -i \
     '.network.displayname_template = strenv(A_NAMES)' /data/config.yaml
@@ -90,6 +98,28 @@ for b in "${BRIDGES[@]}"; do
     .network.history_sync.full_sync_config.size_mb_limit = 20000 |
     .network.history_sync.full_sync_config.storage_quota_mb = 20000
   ' /data/config.yaml
+  case $b in
+    # Fragt beim Verbinden nach der PIN, mit der Messenger den verschlüsselten Verlauf schützt
+    facebook) "${run[@]}" --entrypoint yq "$image" -i '.network.e2ee_backfill = true' /data/config.yaml ;;
+    telegram)
+      { read -r api_id; read -r api_hash; } < "$telegram_api"
+      A_ID=$api_id A_HASH=$api_hash "${run[@]}" -e A_ID -e A_HASH --entrypoint yq "$image" -i '
+        .network.api_id = env(A_ID) |
+        .network.api_hash = strenv(A_HASH) |
+        .network.device_info.device_model = "A11Chats" |
+        .network.sync.update_limit = 200 |
+        .network.sync.create_limit = 200 |
+        .network.animated_sticker.target = "webp" |
+        .network.animated_sticker.convert_from_webm = true |
+        .network.extev_polls = true
+      ' /data/config.yaml ;;
+    # Der Servername gehört dazu, sonst hießen viele Chats nur „#general“
+    discord) "${run[@]}" --entrypoint yq "$image" -i '
+        .network.channel_name_template = "{{if and .IsGuildChannel (not .IsCategory)}}#{{.Name}} ({{.GuildName}}){{else}}{{.Name}}{{end}}" |
+        .network.guilds.guild_avatars_in_rooms = true |
+        .network.extev_polls = true
+      ' /data/config.yaml ;;
+  esac
   [ -f "$dir/registration.yaml" ] || "${bridge[@]}" -g -c /data/config.yaml -r /data/registration.yaml
   cp "$dir/registration.yaml" "$DATA_DIR/synapse/$b.yaml"
 done

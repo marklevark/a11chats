@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import 'i18n.dart';
+import 'networks.dart';
 import 'web_notify_stub.dart' if (dart.library.js_interop) 'web_notify.dart' as web;
 
 /// Eine Datei, die eine andere App teilt. Gelesen wird sie erst beim Senden.
@@ -240,9 +241,12 @@ class Device {
   }
 
   /// Startet den Anruf in der Original-App, sonst öffnet sich dort der Chat.
-  Future<bool> call(String network, {String? phone, String? username, bool video = false}) async {
-    if (phone != null && (network == 'whatsapp' || network == 'signal')) {
-      if (await _call<bool>('call', {'network': network, 'phone': phone, 'video': video}) ?? false) return true;
+  /// [id] ist die Kennung im Netzwerk selbst.
+  Future<bool> call(String network, {String? phone, String? username, String? id, bool video = false}) async {
+    // Telegram findet seinen Eintrag im Telefonbuch über die Kennung, die anderen über die Nummer.
+    final key = network == 'telegram' ? id : phone;
+    if (key != null && (networkStyles[network]?.video ?? false)) {
+      if (await _call<bool>('call', {'network': network, 'phone': key, 'video': video}) ?? false) return true;
     }
     final digits = phone?.replaceAll(RegExp(r'[^0-9]'), '');
     final url = switch (network) {
@@ -251,6 +255,13 @@ class Device {
       'gmessages' when digits != null => 'tel:+$digits',
       'instagram' => username == null ? 'https://www.instagram.com/direct/inbox/' : 'https://ig.me/m/$username',
       'linkedin' => username == null ? 'https://www.linkedin.com/messaging/' : 'https://www.linkedin.com/in/$username',
+      'telegram' when username != null => 'https://t.me/$username',
+      'telegram' when digits != null => 'https://t.me/+$digits',
+      'telegram' when id != null => android ? 'tg://openmessage?user_id=$id' : 'https://web.telegram.org/a/#$id',
+      'facebook' => id == null
+          ? 'https://www.facebook.com/messages/'
+          : android ? 'https://m.me/$id' : 'https://www.facebook.com/messages/t/$id',
+      'discord' => id == null ? 'https://discord.com/channels/@me' : 'https://discord.com/users/$id',
       _ => null,
     };
     return url != null && await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);

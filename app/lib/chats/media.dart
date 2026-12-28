@@ -4,6 +4,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/outbox.dart';
@@ -275,14 +276,37 @@ class _PollContentState extends State<PollContent> {
   /// Stimmen können weit nach der Umfrage kommen und sind dann noch nicht geladen.
   void _load() {
     final e = widget.event;
+    _count();
     if (e.status.isSent) widget.timeline.fetchAggregatedEvents(EventId(e.eventId), RelationshipTypes.reference).ignore();
+  }
+
+  /// Stand laut Netzwerk, falls es die Stimmen nicht einzeln meldet.
+  PollCounts? _counts;
+
+  /// Die eigene Stimme, bis das Netzwerk sie mitzählt.
+  Set<String>? _voted;
+
+  Future<void> _count({bool refresh = false}) async {
+    final e = widget.event;
+    final counts = await PollCounter.of[e.room.client]?.count(e, refresh: refresh);
+    if (counts == null || !mounted || e.eventId != widget.event.eventId) return;
+    setState(() {
+      _counts = counts;
+      if (refresh) _voted = null;
+    });
   }
 
   Future<void> _vote(Set<String> answers) async {
     final messenger = ScaffoldMessenger.of(context);
+    if (_counts != null) setState(() => _voted = answers);
     try {
       await widget.event.vote(answers);
+      if (_counts == null) return;
+      // Die Bridge reicht die Stimme erst noch weiter.
+      await Future<void>.delayed(const Duration(seconds: 2));
+      if (mounted) await _count(refresh: true);
     } catch (e, s) {
+      if (mounted) setState(() => _voted = null);
       Logs().w('Vote could not be sent', e, s);
       messenger.showSnackBar(SnackBar(content: Text(tr('Your vote wasn\'t sent.'))));
     }
@@ -294,11 +318,15 @@ class _PollContentState extends State<PollContent> {
     final poll = widget.poll, color = widget.color;
     final result = PollResult(widget.event, widget.timeline);
     final soft = t.bodySmall?.copyWith(color: color.withValues(alpha: 0.75));
-    final open = !result.ended && widget.event.canVote;
+    final counts = _counts;
+    final ended = result.ended || (counts?.closed ?? false);
+    final chosen = _voted ?? counts?.mine ?? result.mine;
+    final voters = counts?.voters ?? result.voters;
+    final open = !ended && widget.event.canVote;
 
     Widget answer(({String id, String text}) a) {
-      final mine = result.mine.contains(a.id), votes = result.votes(a.id);
-      final next = open ? poll.toggle(result.mine, a.id) : null;
+      final mine = chosen.contains(a.id), votes = counts?.votes[a.id] ?? (counts == null ? result.votes(a.id) : 0);
+      final next = open ? poll.toggle(chosen, a.id) : null;
       return InkWell(
           onTap: next == null ? null : () => _vote(next),
           child: Padding(
@@ -316,7 +344,7 @@ class _PollContentState extends State<PollContent> {
                   // Die Zahl daneben sagt dem Screenreader schon alles.
                   ExcludeSemantics(
                       child: LinearProgressIndicator(
-                          value: result.voters == 0 ? 0 : votes / result.voters,
+                          value: voters == 0 ? 0 : votes / voters,
                           minHeight: 5,
                           borderRadius: BorderRadius.circular(3),
                           color: color.withValues(alpha: 0.7),
@@ -329,7 +357,7 @@ class _PollContentState extends State<PollContent> {
       width: 280,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
         Text(poll.question, style: t.titleMedium?.copyWith(color: color)),
-        if (result.ended)
+        if (ended)
           Text(tr('Poll ended'), style: soft)
         else if (open)
           Text(poll.most == 1 ? tr('Select one answer') : tr('Select one or more answers'), style: soft),

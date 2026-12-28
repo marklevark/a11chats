@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -44,8 +45,9 @@ class LoginField {
         type = j['type'] as String? ?? '',
         name = j['name'] as String? ?? j['id'] as String,
         description = j['description'] as String? ?? '',
+        initial = j['default_value'] as String? ?? '',
         options = [...?(j['options'] as List?)?.cast<String>()];
-  final String id, type, name, description;
+  final String id, type, name, description, initial;
   final List<String> options;
   bool get secret => type == 'password' || type == 'token';
 }
@@ -66,6 +68,13 @@ class LoginStep {
   String get displayData => _params['data'] as String? ?? '';
   /// Vorgaben für die Anmeldung auf der Webseite des Netzwerks.
   Map<String, dynamic> get params => _params;
+
+  /// Bilder zum Schritt, etwa mit Zeichen, die man abtippen soll.
+  List<Uint8List> get images => [
+        for (final a in (_params['attachments'] as List? ?? const []))
+          if (a case {'content': final String data, 'info': {'mimetype': final String mime}} when mime.startsWith('image/'))
+            base64Decode(data),
+      ];
   List<LoginField> get fields =>
       [for (final f in (_params['fields'] as List? ?? const [])) LoginField((f as Map).cast())];
 }
@@ -89,6 +98,30 @@ class Account {
   bool get phoneSilent => waiting && error.contains('phone-not-responding');
 }
 
+/// Ein Discord-Server, dessen Kanäle sich einzeln dazuholen lassen.
+class Guild {
+  Guild(Map<String, dynamic> j)
+      : id = j['id'] as String,
+        name = j['name'] as String? ?? '',
+        on = j['bridged'] == true;
+  final String id, name;
+  final bool on;
+}
+
+/// Stand einer Umfrage, wie ihn das Netzwerk selbst zählt.
+class PollCounts {
+  PollCounts(Map<String, dynamic> j)
+      : closed = j['closed'] == true,
+        voters = j['total_voters'] as int? ?? 0,
+        votes = {for (final a in _answers(j)) a['id'] as String: a['voters'] as int? ?? 0},
+        mine = {for (final a in _answers(j)) if (a['chosen'] == true) a['id'] as String};
+  final bool closed;
+  final int voters;
+  final Map<String, int> votes;
+  final Set<String> mine;
+  static Iterable<Map<Object?, Object?>> _answers(Map<String, dynamic> j) => (j['answers'] as List? ?? const []).whereType<Map>();
+}
+
 class Api {
   Api(this.session, [http.Client? client]) : _http = client ?? http.Client();
   final Session session;
@@ -105,18 +138,18 @@ class Api {
   }
 
   Future<LoginStep> start(String network, String flow) async =>
-      LoginStep(await _bridge('POST', network, ['login', 'start', flow], const {}));
+      LoginStep(await _bridge('POST', network, ['login', 'start', flow], body: const {}));
 
   /// Schickt Eingaben ab oder wartet, bis der angezeigte Code bestätigt ist.
   Future<LoginStep> submit(String network, LoginStep step, [Map<String, String> values = const {}]) async =>
-      LoginStep(await _bridge('POST', network, ['login', 'step', step.loginId, step.stepId, step.type], values,
-          const Duration(minutes: 5)));
+      LoginStep(await _bridge('POST', network, ['login', 'step', step.loginId, step.stepId, step.type],
+          body: values, timeout: const Duration(minutes: 5)));
 
   Future<void> cancel(String network, LoginStep step) =>
-      _bridge('POST', network, ['login', 'cancel', step.loginId], const {});
+      _bridge('POST', network, ['login', 'cancel', step.loginId], body: const {});
 
   Future<void> disconnect(String network, Account account) =>
-      _bridge('POST', network, ['logout', account.id], const {});
+      _bridge('POST', network, ['logout', account.id], body: const {});
 
   Future<List<Contact>> contacts(String network) async {
     final j = await _bridge('GET', network, ['contacts']);
@@ -126,23 +159,38 @@ class Api {
   Future<Map<String, dynamic>> capabilities(String network) => _bridge('GET', network, ['capabilities']);
 
   Future<List<Contact>> searchUsers(String network, String query) async {
-    final j = await _bridge('POST', network, ['search_users'], {'query': query});
+    final j = await _bridge('POST', network, ['search_users'], body: {'query': query});
     return [for (final c in (j['results'] as List? ?? const [])) Contact.fromJson(network, (c as Map).cast())];
   }
 
   /// Öffnet einen Direktchat und liefert dessen Raum.
   Future<String> createDm(String network, String identifier) async {
-    final j = await _bridge('POST', network, ['create_dm', identifier], const {}, const Duration(minutes: 1));
+    final j = await _bridge('POST', network, ['create_dm', identifier], body: const {}, timeout: const Duration(minutes: 1));
     final room = j['dm_room_mxid'] as String? ?? '';
     if (room.isEmpty) throw ApiException(tr('Nobody was found.'));
     return room;
   }
 
-  Future<String> createGroup(String network, String name, List<String> people) async {
+  /// Ohne [name], wo das Netzwerk beim Anlegen keinen annimmt.
+  Future<String> createGroup(String network, String? name, List<String> people) async {
     final j = await _bridge('POST', network, ['create_group', 'group'],
-        {'type': 'group', 'name': {'name': name}, 'participants': people}, const Duration(minutes: 1));
+        body: {'type': 'group', if (name != null) 'name': {'name': name}, 'participants': people},
+        timeout: const Duration(minutes: 1));
     return j['mxid'] as String? ?? '';
   }
+
+  Future<PollCounts> pollCounts(String network, String event) async =>
+      PollCounts(await _bridge('GET', network, ['poll_results', event]));
+
+  // Die Auswahl der Server gibt es nur bei Discord, und nur unter der alten Version der Schnittstelle.
+  Future<List<Guild>> guilds() async {
+    final j = await _bridge('GET', 'discord', ['guilds'], version: 'v1');
+    return [for (final g in (j['guilds'] as List? ?? const [])) Guild((g as Map).cast())]
+      ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
+  }
+
+  Future<void> setGuild(Guild g, bool on) => _bridge(on ? 'POST' : 'DELETE', 'discord', ['guilds', g.id],
+      body: on ? const {} : null, timeout: const Duration(minutes: 1), version: 'v1');
 
   /// Firebase-Angaben des Servers, oder null, wenn er kein Push über Google anbietet.
   Future<Map<String, String>?> pushOffer() async {
@@ -191,12 +239,12 @@ class Api {
       token: session.token);
 
   Future<Map<String, dynamic>> _bridge(String method, String network, List<String> path,
-          [Map<String, dynamic>? body, Duration timeout = const Duration(seconds: 30)]) =>
+          {Map<String, dynamic>? body, Duration timeout = const Duration(seconds: 30), String version = 'v3'}) =>
       _send(
           _http,
           method,
           session.server.replace(
-              pathSegments: ['_a11', 'connect', network, 'v3', ...path], queryParameters: {'user_id': session.userId}),
+              pathSegments: ['_a11', 'connect', network, version, ...path], queryParameters: {'user_id': session.userId}),
           token: session.token,
           body: body,
           timeout: timeout);

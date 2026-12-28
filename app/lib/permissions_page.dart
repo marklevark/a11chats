@@ -106,7 +106,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
               ('battery', Icons.battery_saver_outlined, tr('Run in the background'),
                   tr('A11Chats connects directly to your server, without a push service from Google. Without this, Android cuts the connection and messages arrive late.')),
               ('contacts', Icons.contacts_outlined, tr('Contacts'),
-                  tr('To copy your chat contacts to the address book when you tap for it, and to start calls in WhatsApp or Signal. Your address book is not uploaded.')),
+                  tr('To copy your chat contacts to the address book when you tap for it, and to start calls in WhatsApp, Signal or Telegram. Your address book is not uploaded.')),
               ('microphone', Icons.mic_none_outlined, tr('Microphone'), tr('To record voice messages. It is only on while you record.')),
             ])
               // Mit Push über Google braucht es keine Ausnahme vom Akkusparen.
