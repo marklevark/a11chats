@@ -14,6 +14,7 @@ import 'package:a11chats/core/background.dart';
 import 'package:a11chats/core/device.dart';
 import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/core/schedule.dart';
+import 'package:a11chats/core/store.dart';
 import 'package:a11chats/planned_page.dart';
 import 'package:a11chats/theme.dart';
 import 'package:flutter/services.dart';
@@ -537,6 +538,84 @@ void main() {
     await close(t);
   });
 
+  group('Sprachnachricht', () {
+    const said = 'Ähm, also, ich wollte nur sagen, ich komme, äh, morgen um acht.', short = 'Ich komme morgen um acht.';
+    late Event voice;
+    setUp(() {
+      voice = Event(
+          content: {
+            'msgtype': 'm.audio',
+            'body': 'Sprachnachricht.ogg',
+            'url': 'mxc://example.org/a',
+            'info': {'duration': 9000, 'size': 3, 'mimetype': 'audio/ogg'},
+          },
+          type: EventTypes.Message,
+          eventId: EventId(r'$voice'),
+          senderId: UserId(anna),
+          status: EventStatus.synced,
+          originServerTs: DateTime(2026, 12, 20, 12, 5),
+          room: rooms[0]);
+      c.db.events[rooms[0].id]!.insert(0, voice);
+    });
+
+    http.Client groq({required bool shortens}) => MockClient((r) async {
+          final speech = r.url.path.endsWith('transcriptions');
+          final body = speech
+              ? {'text': said}
+              : {'choices': [{'message': {'content': short}}]};
+          return http.Response(jsonEncode(body), speech || shortens ? 200 : 429,
+              headers: {'content-type': 'application/json'});
+        });
+
+    /// Tut so, als käme der gespeicherte Eintrag vom Server zurück.
+    void arrive() => rooms[0].roomAccountData[Store.transcriptType] = BasicEvent(
+        type: Store.transcriptType, content: jsonDecode(_Client.saved[Store.transcriptType]!) as Map<String, dynamic>);
+
+    testWidgets('Umgewandelt ist zuerst die Kurzfassung zu sehen, ein Tipp zeigt den Wortlaut', (t) async {
+      final done = await t.runAsync(
+          () => http.runWithClient(() => transcribe(account, voice), () => groq(shortens: true)));
+      expect(done, (text: said, short: short));
+      arrive();
+      await chat(t);
+      expect(find.text(short), findsOneWidget);
+      expect(find.text(said), findsNothing);
+      await t.tap(find.text('Show full transcript'));
+      await settle(t);
+      expect(find.text(said), findsOneWidget);
+      expect(find.text(short), findsNothing);
+      await t.tap(find.text('Show short version'));
+      await settle(t);
+      expect(find.text(short), findsOneWidget);
+      await t.longPress(find.text(short));
+      await settle(t);
+      expect(find.text('Shorten'), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('Klappt das Kürzen nicht, bleibt der Wortlaut und es geht später', (t) async {
+      final done = await t.runAsync(
+          () => http.runWithClient(() => transcribe(account, voice), () => groq(shortens: false)));
+      expect(done, (text: said, short: null));
+      arrive();
+      await t.runAsync(() => account.store.setGroqKey('schlüssel'));
+      await chat(t);
+      expect(find.text(said), findsOneWidget);
+      expect(find.text('Show full transcript'), findsNothing);
+      await t.longPress(find.text(said));
+      await settle(t);
+      await http.runWithClient(() async {
+        await t.tap(find.text('Shorten'));
+        for (var i = 0; i < 5; i++) {
+          await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+          await settle(t);
+        }
+      }, () => groq(shortens: true));
+      expect(find.text(short), findsOneWidget);
+      expect(find.text('Show full transcript'), findsOneWidget);
+      await close(t);
+    });
+  });
+
   testWidgets('„Nur bei Erwähnung“ meldet nur, was an mich geht', (t) async {
     const channel = MethodChannel('a11chats/device');
     final told = <Object?>[];
@@ -642,6 +721,9 @@ class _Client extends Client {
   final List<_Delayed> delayed;
   static int _next = 0;
 
+  /// Was zuletzt in den Kontodaten gelandet ist.
+  static final saved = <String, String>{};
+
   static Future<http.Response> _answer(http.Request r, List<_Delayed> delayed) async {
     http.Response json(Object body, [int status = 200]) =>
         http.Response(jsonEncode(body), status, headers: {'content-type': 'application/json'});
@@ -655,7 +737,10 @@ class _Client extends Client {
       ));
       return json({'delay_id': delayed.last.id});
     }
-    if (path.contains('/account_data/') && r.method == 'PUT') return json({});
+    if (path.contains('/account_data/') && r.method == 'PUT') {
+      saved[path.split('/').last] = r.body;
+      return json({});
+    }
     if (path.contains('delayed_events')) {
       if (r.method == 'POST') {
         final id = path.split('/').last;
@@ -680,6 +765,10 @@ class _Client extends Client {
 }
 
 class _Database extends Fake implements DatabaseApi {
+  @override
+  int get maxFileSize => 1 << 20;
+  @override
+  Future<Uint8List?> getFile(Uri mxcUri) async => Uint8List(3);
   final events = <String, List<Event>>{};
   @override
   Future<List<Event>> getEventList(Room room, {int start = 0, bool onlySending = false, int? limit}) async =>

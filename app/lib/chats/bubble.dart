@@ -62,6 +62,8 @@ class MessageBubble extends StatelessWidget {
       this.network,
       this.showNetwork = false,
       this.transcript,
+      this.wording = false,
+      this.onWording,
       this.translation,
       this.collapsed = false,
       this.bookmarked = false,
@@ -87,6 +89,10 @@ class MessageBubble extends StatelessWidget {
   final NetworkStyle? network;
   final bool showNetwork;
   final String? transcript;
+
+  /// Zeigt [transcript] den Wortlaut? [onWording] wechselt zur Kurzfassung und zurück, falls es eine gibt.
+  final bool wording;
+  final VoidCallback? onWording;
 
   /// Übersetzung, die jemand angefordert hat. Sie steht unter dem Original.
   final String? translation;
@@ -238,6 +244,16 @@ class MessageBubble extends StatelessWidget {
                         ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 280),
                             child: Text(transcript!, style: t.textTheme.bodyMedium?.copyWith(color: fg))),
+                      if (transcript != null && onWording != null)
+                        Semantics(
+                            button: true,
+                            child: InkWell(
+                                onTap: onWording,
+                                borderRadius: BorderRadius.circular(6),
+                                child: Padding(
+                                    padding: const EdgeInsets.symmetric(vertical: 8),
+                                    child: Text(wording ? tr('Show short version') : tr('Show full transcript'),
+                                        style: t.textTheme.labelMedium?.copyWith(color: s.primary))))),
                       if (_translated(t, fg) case final x?)
                         ConstrainedBox(constraints: const BoxConstraints(maxWidth: 280), child: x),
                       if (post != null)

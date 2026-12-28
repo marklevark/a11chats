@@ -199,8 +199,11 @@ class Device {
       required String sender,
       required String text,
       required DateTime at,
-      required bool group}) async {
-    if (kIsWeb) return web.show(room, title, group ? '$sender: $text' : text, () => _opened.add(room));
+      required bool group,
+      Uint8List? picture}) async {
+    if (kIsWeb) {
+      return web.show(room, title, group ? '$sender: $text' : text, () => _opened.add(room), picture: picture);
+    }
     await _call<void>('notify', {
       'room': room,
       'title': title,
@@ -208,6 +211,7 @@ class Device {
       'text': text,
       'time': at.millisecondsSinceEpoch,
       'group': group,
+      'picture': picture,
     });
   }
 

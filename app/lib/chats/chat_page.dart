@@ -35,6 +35,7 @@ import 'media.dart';
 import 'search_view.dart';
 import 'stickers.dart';
 import '../core/i18n.dart';
+import '../core/store.dart';
 
 /// Nachrichten, die im Verlauf eine eigene Zeile bekommen.
 bool isVisible(Event e) {
@@ -158,7 +159,10 @@ class _ChatPageState extends State<ChatPage> {
   String? _only;
   bool _thinking = false;
   Contact? _contact;
-  Map<String, String> _transcripts = const {};
+  Map<String, Transcript> _transcripts = const {};
+
+  /// Sprachnachrichten, die gerade im Wortlaut statt gekürzt zu sehen sind.
+  final _wording = <String>{};
 
   /// Übersetzungen, solange der Chat offen ist.
   Map<String, String> _translations = const {};
@@ -358,11 +362,17 @@ class _ChatPageState extends State<ChatPage> {
         ]);
   }
 
+  /// Der Text einer Sprachnachricht, so wie er gerade zu sehen ist.
+  String? _heard(Event e) => switch (_transcripts[e.eventId]) {
+        (:final text, :final short) => _wording.contains(e.eventId) ? text : short ?? text,
+        null => null,
+      };
+
   /// Was sich an einer Nachricht lesen, kopieren und übersetzen lässt.
   String? _words(Event e) {
     final d = _display(e);
     if (d.redacted || d.type == EventTypes.Encrypted) return null;
-    if (_transcripts[e.eventId] case final heard?) return heard;
+    if (_heard(e) case final heard?) return heard;
     if (Poll.of(d) case final poll?) return poll.text;
     return forwardsText(d) ? d.plaintextBody : captionOf(d);
   }
@@ -381,7 +391,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _loadTranscripts() async {
-    final all = <String, String>{};
+    final all = <String, Transcript>{};
     for (final r in widget.rooms) {
       all.addAll(await widget.account.store.transcripts(r));
     }
@@ -560,7 +570,7 @@ class _ChatPageState extends State<ChatPage> {
     final poll = Poll.of(display);
     final text = poll == null && display.messageType == MessageTypes.Text;
     final store = widget.account.store;
-    final words = poll == null && !stack && _transcripts[e.eventId] != tr('Converting …') ? _words(e) : null;
+    final words = poll == null && !stack && _transcripts[e.eventId]?.text != tr('Converting …') ? _words(e) : null;
     await showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
@@ -594,6 +604,8 @@ class _ChatPageState extends State<ChatPage> {
                   () => Clipboard.setData(ClipboardData(text: poll?.text ?? display.plaintextBody))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
               item(Icons.notes, tr('Convert to text'), () => _transcribe(e)),
+            if (_transcripts[e.eventId] case (:final text, short: null) when Ai.worthShortening(text))
+              item(Icons.short_text, tr('Shorten'), () => _shorten(e, text)),
             if (words != null)
               _translations.containsKey(e.eventId)
                   ? item(Icons.translate, tr('Hide translation'),
@@ -764,7 +776,7 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _transcribe(Event e) async {
     _needKey();
-    setState(() => _transcripts = {..._transcripts, e.eventId: tr('Converting …')});
+    setState(() => _transcripts = {..._transcripts, e.eventId: (text: tr('Converting …'), short: null)});
     try {
       final text = await transcribe(widget.account, e);
       if (mounted) setState(() => _transcripts = {..._transcripts, e.eventId: text});
@@ -774,6 +786,15 @@ class _ChatPageState extends State<ChatPage> {
     }
   }
 
+  /// Für Texte von früher und wenn das Kürzen beim Umwandeln nicht geklappt hat.
+  Future<void> _shorten(Event e, String text) => _ask((ai) async {
+        final short = await ai.shorten(text);
+        if (short == null) return _say(tr('This message can\'t be shortened any further.'));
+        final done = (text: text, short: short);
+        await widget.account.store.saveTranscript(e.room, e.eventId, done);
+        if (mounted) setState(() => _transcripts = {..._transcripts, e.eventId: done});
+      });
+
   /// Die letzten Nachrichten als Text für die KI, ohne Medien.
   String _material(int count) {
     final own = widget.account.client.userID;
@@ -781,7 +802,7 @@ class _ChatPageState extends State<ChatPage> {
       for (final e in _events.take(count).toList().reversed)
         if (!e.redacted && e.type == EventTypes.Message)
           '${e.senderId == own ? 'Me' : e.senderFromMemoryOrFallback.calcDisplayname()}: '
-              '${_transcripts[e.eventId] ?? preview(e.getDisplayEvent(_timelines[e.room.id]!))}',
+              '${_transcripts[e.eventId]?.text ?? preview(e.getDisplayEvent(_timelines[e.room.id]!))}',
     ].join('\n');
   }
 
@@ -1123,7 +1144,7 @@ class _ChatPageState extends State<ChatPage> {
             ],
           ],
           timeline, day, first, many, showNetwork, bookmarked, private, canReply, //
-          e.room.isGroup, e.senderFromMemoryOrFallback.calcDisplayname(), _transcripts[e.eventId],
+          e.room.isGroup, e.senderFromMemoryOrFallback.calcDisplayname(), _transcripts[e.eventId], _wording.contains(e.eventId),
           _translations[e.eventId], marked, choosing, //
           small.contains(e.room.id), widget.theme.radius, widget.theme.bubble, widget.theme.accent, language,
         ];
@@ -1150,7 +1171,11 @@ class _ChatPageState extends State<ChatPage> {
                   showName: e.room.isGroup,
                   network: many ? e.room.network : null,
                   showNetwork: showNetwork,
-                  transcript: _transcripts[e.eventId],
+                  transcript: _heard(e),
+                  wording: _wording.contains(e.eventId),
+                  onWording: _transcripts[e.eventId]?.short == null
+                      ? null
+                      : () => setState(() => _wording.remove(e.eventId) || _wording.add(e.eventId)),
                   translation: _translations[e.eventId],
                   collapsed: small.contains(e.room.id),
                   bookmarked: bookmarked,
