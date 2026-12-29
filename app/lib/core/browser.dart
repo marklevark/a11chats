@@ -82,3 +82,14 @@ Future<void> share(String name, String mime, Uint8List bytes) async {
     if (!'$e'.contains('AbortError')) rethrow;
   }
 }
+
+/// Fragt den Browser nach der Position. Ohne Erlaubnis oder Empfang kommt null.
+Future<({double lat, double lon, double? accuracy})?> position() {
+  final done = Completer<({double lat, double lon, double? accuracy})?>();
+  window.navigator.geolocation.getCurrentPosition(
+      ((GeolocationPosition p) => done.complete(
+          (lat: p.coords.latitude, lon: p.coords.longitude, accuracy: p.coords.accuracy))).toJS,
+      ((GeolocationPositionError _) => done.complete(null)).toJS,
+      PositionOptions(enableHighAccuracy: true, timeout: 15000, maximumAge: 60000));
+  return done.future;
+}

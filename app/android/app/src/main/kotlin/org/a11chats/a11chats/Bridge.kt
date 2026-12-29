@@ -27,6 +27,7 @@ import kotlin.concurrent.thread
 object Bridge {
     const val WEB_LOGIN = 71
     const val STICKER_FOLDER = 75
+    private const val ASK_LOCATION = 76
     private const val ASK_NOTIFICATIONS = 72
     private const val ASK_CONTACTS = 73
     private const val ASK_MICROPHONE = 74
@@ -130,6 +131,15 @@ object Bridge {
                 else ask(result, ASK_NOTIFICATIONS, Manifest.permission.POST_NOTIFICATIONS)
             "askContacts" -> ask(result, ASK_CONTACTS, Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
             "askMicrophone" -> ask(result, ASK_MICROPHONE, Manifest.permission.RECORD_AUDIO)
+            "askLocation" -> askLocation(result)
+            "location" ->
+                if (!Position.available(app)) result.error("off", null, null)
+                else Position.find(app) { l ->
+                    result.success(l?.let {
+                        mapOf("lat" to it.latitude, "lon" to it.longitude,
+                            "accuracy" to if (it.hasAccuracy()) it.accuracy.toDouble() else null)
+                    })
+                }
             "ready" -> {
                 early?.also { early = null }?.forEach { it() }
                 result.success(null)
@@ -137,7 +147,8 @@ object Bridge {
             "permissions" -> result.success(mapOf(
                 "notifications" to Notifications.allowed(app),
                 "contacts" to granted(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)),
-                "microphone" to granted(arrayOf(Manifest.permission.RECORD_AUDIO)))
+                "microphone" to granted(arrayOf(Manifest.permission.RECORD_AUDIO)),
+                "location" to granted(arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)))
                 // Mit Push über Google ist diese Ausnahme nicht nötig.
                 + if (SyncService.wanted(app)) mapOf("battery" to batteryExempt()) else emptyMap())
             "openSettings" -> {
@@ -211,6 +222,7 @@ object Bridge {
                 Contacts.call(app, activity, call.argument<String>("network")!!, call.argument<String>("phone")!!,
                     call.argument<Boolean>("video") == true)
             }
+            "launchApp" -> result.success(Contacts.launch(app, activity, call.argument<String>("network")!!))
             "webLogin" -> {
                 val a = activity ?: return result.success(null)
                 if (pending != null) return result.success(null)
@@ -243,11 +255,22 @@ object Bridge {
         a.requestPermissions(permissions, code)
     }
 
+    /** Beim genauen Standort darf man in Android auch nur den ungefähren erlauben. Der reicht. */
+    private fun askLocation(result: MethodChannel.Result) {
+        val enough = arrayOf(Manifest.permission.ACCESS_COARSE_LOCATION)
+        val a = activity
+        if (granted(enough)) return result.success(true)
+        if (a == null || pending != null) return result.success(false)
+        pending = result
+        asked = enough
+        a.requestPermissions(enough + Manifest.permission.ACCESS_FINE_LOCATION, ASK_LOCATION)
+    }
+
     private var asked: Array<out String> = emptyArray()
     private fun granted(p: Array<out String>) = p.all { app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     fun permissionResult(code: Int) {
-        if (code !in ASK_NOTIFICATIONS..ASK_MICROPHONE) return
+        if (code !in ASK_NOTIFICATIONS..ASK_MICROPHONE && code != ASK_LOCATION) return
         pending?.success(granted(asked))
         pending = null
     }

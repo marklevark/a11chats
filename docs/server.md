@@ -68,6 +68,7 @@ All data is stored in an encrypted volume (LUKS2). Messages and media are also e
 - Without a security chip (TPM 2.0), the key is stored on the system disk. The script warns you in that case.
 - Matrix doesn't encrypt contact names, group names, times and reactions end to end. A tunnel provider that terminates TLS could technically see them, and also your credentials while you connect Instagram, LinkedIn, Google, Messenger, Telegram or Discord.
 - Telegram, Instagram, LinkedIn and Discord can read normal chats themselves. A11Chats doesn't change that. Secret chats in Telegram stay on your phone and don't appear here.
+- For the map of a location, the Android app loads images from OpenStreetMap as soon as the message is visible. OpenStreetMap learns your phone's IP address and roughly which area is shown. The web app doesn't load them, because it would have to send your server's address along.
 - The server's swap space is outside the encrypted volume and should be encrypted as well.
 
 ## Push via Google (optional)

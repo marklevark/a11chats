@@ -20,6 +20,9 @@ class SharedFile {
   String get type => MatrixFile.msgTypeFromMime(mime ?? '');
 }
 
+/// Position des Geräts, die Genauigkeit in Metern.
+typedef Position = ({double lat, double lon, double? accuracy});
+
 /// Ein Sticker, den WhatsApp auf dem Gerät abgelegt hat.
 typedef DeviceSticker = ({String uri, String name});
 
@@ -117,7 +120,22 @@ class Device {
 
   Future<bool> askMicrophone() async => await _call<bool>('askMicrophone') ?? false;
 
-  /// Erteilte Berechtigungen: notifications, battery, contacts, microphone.
+  Future<bool> askLocation() async => await _call<bool>('askLocation') ?? false;
+
+  /// Wo das Gerät gerade ist und auf wie viele Meter genau. Null, wenn es sich nicht feststellen lässt.
+  /// Der Browser fragt dabei selbst um Erlaubnis.
+  Future<Position?> position() async {
+    if (kIsWeb) return web.position();
+    try {
+      final m = await _call<Map<Object?, Object?>>('location');
+      return m == null ? null : (lat: m['lat'] as double, lon: m['lon'] as double, accuracy: m['accuracy'] as double?);
+    } on PlatformException catch (e) {
+      if (e.code == 'off') throw ApiException(tr('Location is turned off on this device. Please turn it on and try again.'));
+      rethrow;
+    }
+  }
+
+  /// Erteilte Berechtigungen: notifications, battery, contacts, microphone, location.
   Future<Map<String, bool>> permissions() async =>
       (await _call<Map<Object?, Object?>>('permissions'))?.cast<String, bool>() ?? const {};
 
@@ -261,6 +279,15 @@ class Device {
     if (key != null && (networkStyles[network]?.video ?? false)) {
       if (await _call<bool>('call', {'network': network, 'phone': key, 'video': video}) ?? false) return true;
     }
+    return _openChatIn(network, phone: phone, username: username, id: id);
+  }
+
+  /// Zeigt den Chat in der Original-App, zur Not nur die App. Gruppen haben keinen Link.
+  Future<bool> showIn(String network, {String? phone, String? username, String? id}) async =>
+      await _openChatIn(network, phone: phone, username: username, id: id) ||
+      (await _call<bool>('launchApp', {'network': network}) ?? false);
+
+  Future<bool> _openChatIn(String network, {String? phone, String? username, String? id}) async {
     final digits = phone?.replaceAll(RegExp(r'[^0-9]'), '');
     final url = switch (network) {
       'whatsapp' when digits != null => 'https://wa.me/$digits',

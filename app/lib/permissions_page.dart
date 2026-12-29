@@ -67,6 +67,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
       final ok = await switch (id) {
         'notifications' => d.askNotifications(),
         'contacts' => d.askContacts(),
+        'location' => d.askLocation(),
         _ => d.askMicrophone(),
       };
       // Nach zwei Absagen fragt Android nicht mehr, dann bleiben nur die Systemeinstellungen.
@@ -108,6 +109,8 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
               ('contacts', Icons.contacts_outlined, tr('Contacts'),
                   tr('To copy your chat contacts to the address book when you tap for it, and to start calls in WhatsApp, Signal or Telegram. Your address book is not uploaded.')),
               ('microphone', Icons.mic_none_outlined, tr('Microphone'), tr('To record voice messages. It is only on while you record.')),
+              ('location', Icons.location_on_outlined, tr('Location'),
+                  tr('To send where you are when you tap “Location” in a chat. Never in the background.')),
             ])
               // Mit Push über Google braucht es keine Ausnahme vom Akkusparen.
               if (id != 'battery' || have == null || have.containsKey(id))

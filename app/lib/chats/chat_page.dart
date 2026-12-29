@@ -876,6 +876,17 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _call({required bool video}) => _try(() => callContact(_room.network?.id, _contact, video: video));
 
+  /// Einen Live-Standort zeigt nur die Original-App.
+  Future<void> _showLive(Event e) => _try(() async {
+        final net = e.room.network;
+        if (net == null) return;
+        // Ohne Kontakt, etwa in einer Gruppe, öffnet sich nur die App.
+        final c = e.room.isDirectChat ? await widget.account.contacts.forRoom(e.room).catchError((Object _) => null) : null;
+        if (!await Device.instance.showIn(net.id, phone: c?.phone, username: c?.username, id: c?.remoteId)) {
+          _say(tr('{0} couldn\'t be opened.', [net.name]));
+        }
+      });
+
   /// Zeigt den Verlauf rund um eine Nachricht.
   Future<void> _goTo(Event e) async {
     _drop();
@@ -1207,6 +1218,7 @@ class _ChatPageState extends State<ChatPage> {
                   collapsed: small.contains(e.room.id),
                   bookmarked: bookmarked,
                   onName: private ? () => _sender(e) : null,
+                  onLive: Device.android ? () => _showLive(e) : null,
                   onReply: canReply ? () => _startReply(e) : null,
                   onActions: () => _actions(e, row),
                   onOpen: () => _open(e),

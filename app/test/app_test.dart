@@ -199,7 +199,13 @@ void main() {
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('a11chats/device'), (c) async {
       calls.add(c.method);
       return switch (c.method) {
-        'permissions' => {'notifications': true, 'battery': true, 'contacts': false, 'microphone': microphone},
+        'permissions' => {
+            'notifications': true,
+            'battery': true,
+            'contacts': false,
+            'microphone': microphone,
+            'location': true,
+          },
         'askMicrophone' => microphone = true,
         'askContacts' => false,
         _ => null,
