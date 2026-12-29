@@ -16,8 +16,8 @@ import 'dialogs.dart';
 
 // Was sich mit einem Chat machen lässt, aus der Chatliste und aus den Infos.
 
-Future<void> toggleRead(Room r) async {
-  if (!r.isUnread) return r.markUnread(true);
+Future<void> toggleRead(Room r, {required bool unread}) async {
+  if (!unread) return r.markUnread(true);
   if (r.markedUnread) await r.markUnread(false);
   final last = r.lastEvent;
   if (last != null) await r.setReadMarker(EventId(last.eventId), mRead: last.eventId);

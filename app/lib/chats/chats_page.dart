@@ -12,6 +12,7 @@ import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/imports.dart';
 import '../core/networks.dart';
+import '../core/quiet_unread.dart';
 import '../core/reactions.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';
@@ -34,7 +35,7 @@ import '../core/i18n.dart';
 /// Auswahl und Reihenfolge der Chatliste, getrennt von der Anzeige. Netzwerke, einzelne
 /// Konten darin und Labels ergänzen sich untereinander, alles andere schränkt weiter ein.
 List<Room> filterRooms(Iterable<Room> rooms,
-    {Set<String> filters = const {}, String query = '', Set<String> snoozed = const {}}) {
+    {Set<String> filters = const {}, String query = '', Set<String> snoozed = const {}, bool Function(Room)? unread}) {
   final find = Fuzzy(query);
   final score = <String, int>{};
   Set<String> named(String kind) => {for (final f in filters) if (f.startsWith(kind)) f.substring(kind.length)};
@@ -47,7 +48,7 @@ List<Room> filterRooms(Iterable<Room> rooms,
     } else if (find.isEmpty && (r.archived || snoozed.contains(r.id))) {
       return false;
     }
-    if (filters.contains('unread') && !r.isUnread || filters.contains('groups') && !r.isGroup) return false;
+    if (filters.contains('unread') && !(unread?.call(r) ?? r.isUnread) || filters.contains('groups') && !r.isGroup) return false;
     if (nets.isNotEmpty) {
       final net = r.network?.id;
       if (!nets.contains(net) && !nets.contains('$net/${r.login}')) return false;
@@ -126,7 +127,8 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
   late final _health = widget.account.health;
   late final _backup = widget.account.backup;
   late final _reactions = LastReactions(_client);
-  late final _watched = Listenable.merge([widget.account.store, widget.account.drafts, _health, _backup, _reactions]);
+  late final _unread = QuietUnread(_client);
+  late final _watched = Listenable.merge([widget.account.store, widget.account.drafts, _health, _backup, _reactions, _unread]);
 
   @override
   void didChangeDependencies() {
@@ -211,6 +213,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
     WidgetsBinding.instance.removeObserver(this);
     _watched.removeListener(_changed);
     _reactions.dispose();
+    _unread.dispose();
     _opened.cancel();
     _shared.cancel();
     _sync.cancel();
@@ -246,7 +249,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
       case Shortcut.archive when room != null:
         _do(() => room.setLowPriority(!room.archived));
       case Shortcut.read when room != null:
-        _do(() => toggleRead(room));
+        _do(() => _toggleRead(room));
       case Shortcut.mute when room != null:
         _do(() => toggleMute(room));
       case Shortcut.create:
@@ -262,6 +265,8 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
     }
     return true;
   }
+
+  Future<void> _toggleRead(Room r) => toggleRead(r, unread: _unread.has(r));
 
   void _mark(Room r) => setState(() => _marked.remove(r.id) ? null : _marked.add(r.id));
 
@@ -285,7 +290,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
   /// Steht während einer Auswahl an der Stelle der Suche.
   Widget _markBar() {
     final chosen = _chosen();
-    final unread = chosen.any((r) => r.isUnread), open = chosen.any((r) => !r.archived), loud = chosen.any((r) => !r.muted);
+    final unread = chosen.any(_unread.has), open = chosen.any((r) => !r.archived), loud = chosen.any((r) => !r.muted);
     Widget button(IconData i, String label, VoidCallback f) => IconButton(tooltip: label, icon: Icon(i), onPressed: f);
     return SizedBox(
         height: 66,
@@ -301,8 +306,8 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
               unread ? tr('Mark as read') : tr('Mark as unread'),
               // Ungelesen wird bei zusammengefassten Chats nur der vorderste.
               () => _forMarked(
-                  unread ? chosen.where((r) => r.isUnread) : [for (final id in _marked) ?_client.getRoomById(RoomId(id))],
-                  toggleRead)),
+                  unread ? chosen.where(_unread.has) : [for (final id in _marked) ?_client.getRoomById(RoomId(id))],
+                  (r) => toggleRead(r, unread: unread))),
           button(loud ? Icons.notifications_off_outlined : Icons.notifications_outlined, loud ? tr('Mute') : tr('Unmute'),
               () => _forMarked(chosen.where((r) => r.muted != loud), toggleMute)),
           button(open ? Icons.archive_outlined : Icons.unarchive_outlined, open ? tr('Archive') : tr('Unarchive'),
@@ -350,7 +355,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
         showDragHandle: true,
         isScrollControlled: true,
         builder: (c) {
-          final snoozed = widget.account.store.isSnoozed(r.id);
+          final snoozed = widget.account.store.isSnoozed(r.id), unread = _unread.has(r);
           Widget item(IconData i, String t, Future<void> Function() f) => ListTile(
               leading: Icon(i),
               title: Text(t),
@@ -362,8 +367,8 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
               child: SingleChildScrollView(child: Column(mainAxisSize: MainAxisSize.min, children: [
             item(Icons.push_pin_outlined, r.isFavourite ? tr('Unpin') : tr('Pin'),
                 () => r.setFavourite(!r.isFavourite)),
-            item(r.isUnread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined,
-                r.isUnread ? tr('Mark as read') : tr('Mark as unread'), () => toggleRead(r)),
+            item(unread ? Icons.mark_chat_read_outlined : Icons.mark_chat_unread_outlined,
+                unread ? tr('Mark as read') : tr('Mark as unread'), () => toggleRead(r, unread: unread)),
             r.isGroup
                 ? item(describeNotify(notifyOf(widget.account, r)).$1, tr('Notifications'),
                     () => chooseNotify(context, widget.account, r))
@@ -440,7 +445,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
     final query = _search.text.trim();
     final searching = _searching;
     final shown = groupPeople(
-        _on.isEmpty && query.isEmpty ? active : filterRooms(all, filters: _on, query: query, snoozed: snoozed),
+        _on.isEmpty && query.isEmpty ? active : filterRooms(all, filters: _on, query: query, snoozed: snoozed, unread: _unread.has),
         all,
         widget.account.store.personOf);
     _order = shown;
@@ -540,7 +545,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                     chats: [if (query.length > 1 && _range == null && _kind == Kind.any) for (final (i, p) in shown.indexed) _tile(p, wide, i == 0, i == shown.length - 1)],
                     rooms: _on.isEmpty
                         ? [for (final r in all) if (r.membership == Membership.join && !r.isSpace && !r.isBridgeControl) r]
-                        : filterRooms(all, filters: _on, snoozed: snoozed),
+                        : filterRooms(all, filters: _on, snoozed: snoozed, unread: _unread.has),
                     onOpen: (e) => _open(_person(e.room), focus: e))
                 : shown.isEmpty
                 ? _empty(active.isEmpty)
@@ -574,8 +579,9 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
     final t = Theme.of(context);
     final s = t.colorScheme;
     final last = r.lastEvent;
-    final unread = person.any((x) => x.isUnread);
-    final count = person.fold(0, (n, x) => n + x.notificationCount);
+    final unread = person.any(_unread.has);
+    final counts = [for (final x in person) _unread.of(x)];
+    final count = counts.fold(0, (n, c) => n + c.count);
     final typing = person.any((x) => x.othersTyping);
     final own = last != null && last.senderId == _client.userID;
     final open = wide && person.any((x) => x.id == _selected);
@@ -602,7 +608,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
       direction: choosing ? DismissDirection.none : DismissDirection.horizontal,
       background: _swipe(Alignment.centerLeft, Icons.mark_chat_read_outlined, s.secondaryContainer, corners),
       secondaryBackground: _swipe(Alignment.centerRight, Icons.archive_outlined, s.tertiaryContainer, corners),
-      onSwipe: (d) => _do(() => d == DismissDirection.startToEnd ? toggleRead(r) : r.setLowPriority(!r.archived)),
+      onSwipe: (d) => _do(() => d == DismissDirection.startToEnd ? _toggleRead(r) : r.setLowPriority(!r.archived)),
       child: GestureDetector(
         onSecondaryTap: () => choosing ? _mark(r) : _menu(r),
         child: frame(ListTile(
@@ -649,15 +655,15 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                   ?.copyWith(color: unread ? s.primary : s.onSurfaceVariant)),
           const SizedBox(height: 4),
           Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
+            if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),
             if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted'))
             else if (notifyOf(widget.account, r) == Notify.mentions)
               Icon(Icons.alternate_email, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('only mentions')),
-            if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),
             if (unread)
               Badge(
                   backgroundColor: s.primary,
                   textColor: s.onPrimary,
-                  label: count > 0 ? Text('$count') : null),
+                  label: count > 0 ? Text('$count${counts.any((c) => c.more) ? '+' : ''}') : null),
           ]),
         ]),
         onTap: () => choosing ? _mark(r) : _open(person),

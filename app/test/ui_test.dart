@@ -526,6 +526,95 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Stumme Chats zeigen ungelesene Nachrichten, das Symbol steht links von der Zahl', (t) async {
+    final [r, other, _] = rooms;
+    c.accountData['m.push_rules'] = BasicEvent(type: 'm.push_rules', content: {
+      'global': {
+        'override': [
+          for (final x in [r, other])
+            {'rule_id': '${x.id}', 'default': false, 'enabled': true, 'actions': <Object>[], 'conditions': <Object>[]},
+        ],
+      },
+    });
+    expect((r.muted, rooms[2].muted), (true, false));
+    Future<void> arrives(List<Event> events) async {
+      for (final e in events) {
+        c.db.events[r.id]!.insert(0, e);
+        // ignore: invalid_use_of_internal_member
+        if (e.type == EventTypes.Message) r.lastEvent = e;
+      }
+      c.onSync.add(SyncUpdate(nextBatch: 'x', rooms: RoomsUpdate(join: {
+        r.id: JoinedRoomUpdate(timeline: TimelineUpdate(events: events)),
+      })));
+      await settle(t);
+    }
+
+    Future<void> readUpTo(String id, DateTime at) async {
+      // ignore: invalid_use_of_internal_member
+      r.receiptState.global.latestOwnReceipt = LatestReceiptStateData(EventId(id), at.millisecondsSinceEpoch);
+      c.onSync.add(SyncUpdate(nextBatch: 'y', rooms: RoomsUpdate(join: {
+        r.id: JoinedRoomUpdate(ephemeral: [BasicEvent(type: 'm.receipt', content: {})]),
+      })));
+      await settle(t);
+    }
+
+    Event special(String id, String type, Map<String, Object?> content) => Event(
+        content: content,
+        type: type,
+        eventId: EventId(id),
+        senderId: UserId(anna),
+        status: EventStatus.synced,
+        originServerTs: DateTime(2026, 12, 20, 13),
+        room: r);
+    final badge = find.byType(Badge), silent = find.byIcon(Icons.notifications_off_outlined);
+
+    await list(t);
+    expect(badge, findsNothing, reason: 'zuletzt selbst geschrieben');
+    expect(silent, findsNWidgets(2));
+
+    await arrives([
+      text(r, r'$n1', 'Neu', 40),
+      text(r, r'$n2', 'Noch eine', 41),
+      special(r'$n3', EventTypes.Reaction, {'m.relates_to': {'rel_type': 'm.annotation', 'event_id': r'$n1', 'key': '👍'}}),
+      special(r'$n4', EventTypes.Message, {
+        'msgtype': 'm.text',
+        'body': '* Noch eine!',
+        'm.new_content': {'msgtype': 'm.text', 'body': 'Noch eine!'},
+        'm.relates_to': {'rel_type': 'm.replace', 'event_id': r'$n2'},
+      }),
+    ]);
+    expect(find.descendant(of: badge, matching: find.text('2')), findsOneWidget);
+    final row = find.ancestor(of: badge, matching: find.byType(ListTile));
+    final icon = t.getRect(find.descendant(of: row, matching: find.byIcon(Icons.notifications_off_outlined)));
+    expect(icon.right, lessThanOrEqualTo(t.getRect(badge).left));
+
+    await t.tap(find.widgetWithText(FilterChip, 'Unread'));
+    await settle(t);
+    expect(find.text('Familie'), findsOneWidget);
+    expect(find.text('Arbeit'), findsNothing);
+    await t.tap(find.widgetWithText(FilterChip, 'Unread'));
+    await settle(t);
+
+    await t.longPress(find.text('Familie'));
+    await settle(t);
+    await t.tap(find.text('Mark as read'));
+    await settle(t);
+    expect(r.read, [r'$n4']);
+
+    await readUpTo(r'$n1', DateTime(2026, 12, 20, 12, 50));
+    expect(find.descendant(of: badge, matching: find.text('1')), findsOneWidget, reason: 'die Stelle zählt, nicht die Uhrzeit');
+    await readUpTo(r'$n4', DateTime(2026, 12, 20, 14));
+    expect(badge, findsNothing);
+
+    // Nach einer Lücke liegt die gelesene Nachricht nicht mehr auf dem Gerät.
+    c.db.events[r.id]!.clear();
+    // ignore: invalid_use_of_internal_member
+    r.prev_batch = 'weiter';
+    await arrives([for (var i = 0; i < 3; i++) text(r, '\$l$i', 'Danach $i', 180 + i)]);
+    expect(find.descendant(of: badge, matching: find.text('3+')), findsOneWidget);
+    await close(t);
+  });
+
   testWidgets('Geplantes steht im Chat, mit Antwort, und lässt sich ändern', (t) async {
     final r = rooms[0];
     final at = DateTime.now().add(const Duration(hours: 30));
@@ -1302,6 +1391,9 @@ class _Database extends Fake implements DatabaseApi {
   @override
   Future<List<Event>> getEventList(Room room, {int start = 0, bool onlySending = false, int? limit}) async =>
       (events[room.id] ?? const []).skip(start).take(limit ?? 30).toList();
+  @override
+  Future<List<EventId>> getEventIdList(Room room, {int start = 0, bool includeSending = false, int? limit}) async =>
+      [for (final e in events[room.id] ?? const <Event>[]) if (e.status.isSynced) EventId('${e.eventId}')];
   @override
   Future<void> storeFile(Uri mxcUri, Uint8List bytes, int time) async => files[mxcUri] = bytes;
   @override
