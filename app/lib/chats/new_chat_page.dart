@@ -11,6 +11,7 @@ import '../core/fuzzy.dart';
 import '../core/networks.dart';
 import 'avatar.dart';
 import '../core/i18n.dart';
+import '../parts.dart';
 
 /// Neuer Chat oder neue Gruppe: Kontakt wählen, Nummer oder Namen eingeben.
 class NewChatPage extends StatefulWidget {
@@ -183,7 +184,7 @@ class _NewChatPageState extends State<NewChatPage> {
               onPressed: _createGroup, label: Text(tr('Next')), icon: const Icon(Icons.arrow_forward))
           : null,
       body: _connected == null
-          ? const Center(child: CircularProgressIndicator())
+          ? const Center(child: Busy())
           : _connected!.isEmpty
               ? Center(
                   child: Padding(
@@ -223,7 +224,7 @@ class _NewChatPageState extends State<NewChatPage> {
                         child: Text(_error!, style: TextStyle(color: t.colorScheme.error))),
                   Expanded(
                       child: _contacts == null
-                          ? const Center(child: CircularProgressIndicator())
+                          ? const Center(child: Busy())
                           : ListView(padding: const EdgeInsets.only(bottom: 88), children: [
                               if (_canGroup && group == null)
                                 ListTile(

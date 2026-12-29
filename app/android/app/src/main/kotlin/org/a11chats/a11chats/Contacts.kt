@@ -107,6 +107,17 @@ object Contacts {
      * Startet den Anruf in WhatsApp, Signal oder Telegram, sofern die Person dort im Telefonbuch steht.
      * Bei Telegram ist [phone] die Kennung des Kontos, so trägt Telegram seine Kontakte ein.
      */
+    /** Öffnet nur die Original-App, etwa für eine Gruppe, zu der es keinen Link gibt. */
+    fun launch(c: Context, activity: Activity?, network: String): Boolean {
+        val pkg = when (network) {
+            "whatsapp" -> "com.whatsapp"
+            "telegram" -> "org.telegram.messenger"
+            else -> return false
+        }
+        val i = c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
+        return activity != null && runCatching { activity.startActivity(i) }.isSuccess
+    }
+
     fun call(c: Context, activity: Activity?, network: String, phone: String, video: Boolean): Boolean {
         val a = activity ?: return false
         if (c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false

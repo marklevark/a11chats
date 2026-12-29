@@ -5,6 +5,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -116,5 +117,19 @@ object Incoming {
         return ByteArrayOutputStream().also {
             image.compress(if (image.hasAlpha()) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 85, it)
         }.toByteArray()
+    }
+
+    /** Erstes Bild eines gerade aufgenommenen Videos, höchstens 720 Bildpunkte lang. */
+    fun frame(path: String): ByteArray? {
+        val video = MediaMetadataRetriever()
+        try {
+            video.setDataSource(path)
+            val full = video.getFrameAtTime(0) ?: return null
+            val scale = minOf(1f, 720f / maxOf(full.width, full.height))
+            val image = Bitmap.createScaledBitmap(full, (full.width * scale).toInt(), (full.height * scale).toInt(), true)
+            return ByteArrayOutputStream().also { image.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        } finally {
+            video.release()
+        }
     }
 }

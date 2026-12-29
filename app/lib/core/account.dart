@@ -167,7 +167,13 @@ class AccountService extends ChangeNotifier {
       await store.setKey(keys.data);
       await _prefs.setString(_pendingKey, jsonEncode({'user': user, ...keys.toJson()}));
       await _signIn(user, password, keys);
-      await _setUpEncryption(user, keys);
+      await client.firstSyncReceived;
+      if (_synced) {
+        await _setUpEncryption(user, keys);
+      } else {
+        // Viele Chats: Die App zeigt schon, dass sie lädt, die Schlüssel folgen danach.
+        unawaited(_resumeSetup());
+      }
       await _begin();
     } catch (_) {
       if (!client.isLogged()) {
@@ -234,7 +240,21 @@ class AccountService extends ChangeNotifier {
     }
   }
 
+  /// Kennt die App schon alles, was sie zum Einrichten der Schlüssel braucht?
+  bool get _synced =>
+      client.prevBatch != null && client.userDeviceKeys[client.userID]?.deviceKeys[client.deviceID] != null;
+
+  /// Wartet auf den ersten vollständigen Abruf. Das SDK bricht ihn nach 10 Sekunden ab, meldet ihn
+  /// trotzdem als erledigt und holt ihn erst danach ohne Zeitgrenze nach. Liefert false, wenn sich
+  /// der Nutzer inzwischen abgemeldet hat.
+  Future<bool> _waitForSync() async {
+    final device = client.deviceID;
+    if (!_synced) await client.onSyncStatus.stream.firstWhere((_) => client.deviceID != device || _synced);
+    return client.deviceID == device;
+  }
+
   Future<void> _setUpEncryption(String user, DerivedKeys keys) async {
+    if (!await _waitForSync()) return;
     final uia = client.onUiaRequest.stream.listen((r) => r.completeStage(AuthenticationPassword(
         session: r.session, password: keys.login, identifier: AuthenticationUserIdentifier(user: user))));
     try {

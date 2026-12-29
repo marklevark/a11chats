@@ -40,4 +40,5 @@ Server-Updates werden mit `~/.config/a11chats/server-update` signiert (`ssh-keyg
 |---|---|
 | `lib/core` | Anmeldung, Verschlüsselung, Suche, geplante Nachrichten, KI, Regeln, Geräteanbindung |
 | `lib/chats` | Chatliste, Chatansicht, Eingabe, Medien, Sticker, neuer Chat |
+| `lib/designs.dart` | Themes. Ein weiteres ist eine Klasse und ein Eintrag in `designs`, `test/theme_test.dart` prüft seine Kontraste |
 | `android/.../kotlin` | Hintergrundverbindung, Wecksignal, Benachrichtigungen, Telefonbuch, Anrufe, Anmeldefenster |

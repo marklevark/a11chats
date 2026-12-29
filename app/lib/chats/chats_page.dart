@@ -15,6 +15,7 @@ import '../core/networks.dart';
 import '../core/reactions.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';
+import '../parts.dart';
 import '../theme.dart';
 import '../update_page.dart';
 import 'avatar.dart';
@@ -514,7 +515,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                         ? null
                         : IconButton(
                             tooltip: tr('Clear search'), icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
-                    fillColor: t.colorScheme.surfaceContainerHigh,
+                    fillColor: DesignParts.of(context).raised ?? t.colorScheme.surfaceContainerHigh,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
         const UpdateLine(),
         _ImportLine(widget.account.imports, onTap: widget.onOpenNetworks),
@@ -535,7 +536,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                     query: query,
                     kind: _kind,
                     range: _range,
-                    chats: [if (query.length > 1 && _range == null && _kind == Kind.any) for (final p in shown) _tile(p, wide)],
+                    chats: [if (query.length > 1 && _range == null && _kind == Kind.any) for (final (i, p) in shown.indexed) _tile(p, wide, i == 0, i == shown.length - 1)],
                     rooms: _on.isEmpty
                         ? [for (final r in all) if (r.membership == Membership.join && !r.isSpace && !r.isBridgeControl) r]
                         : filterRooms(all, filters: _on, snoozed: snoozed),
@@ -546,7 +547,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                     header: filters,
                     keys: [for (final p in shown) _tileKey(p.first)],
                     itemCount: shown.length,
-                    itemBuilder: (_, i) => _tile(shown[i], wide))),
+                    itemBuilder: (_, i) => _tile(shown[i], wide, i == 0, i == shown.length - 1))),
       ]))),
     );
   }
@@ -555,7 +556,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
       child: Padding(
           padding: const EdgeInsets.all(32),
           child: none && _client.prevBatch == null
-              ? const CircularProgressIndicator()
+              ? const Busy()
               : Column(mainAxisSize: MainAxisSize.min, children: [
                   Text(none ? tr('No chats yet. Connect a network first.') : tr('No matching chats.'),
                       textAlign: TextAlign.center),
@@ -567,7 +568,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
 
   Key _tileKey(Room r) => ValueKey('${r.id}${r.archived}');
 
-  Widget _tile(List<Room> person, bool wide) {
+  Widget _tile(List<Room> person, bool wide, bool top, bool bottom) {
     final r = person.first;
     final t = Theme.of(context);
     final s = t.colorScheme;
@@ -592,27 +593,30 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
         : reaction != null
             ? _reacted(r, reaction, preview(last))
             : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
-    return Swipe(
-      key: _tileKey(r),
+    final raised = DesignParts.of(context).raised;
+    final corners = raised == null ? null : open || marked ? BorderRadius.circular(30) : groupCorners(first: top, last: bottom);
+    return _framed(_tileKey(r), corners, open || marked ? s.secondaryContainer : raised, (key, frame) => Swipe(
+      key: key,
       threshold: 0.4,
       direction: choosing ? DismissDirection.none : DismissDirection.horizontal,
-      background: _swipe(Alignment.centerLeft, Icons.mark_chat_read_outlined, s.secondaryContainer),
-      secondaryBackground: _swipe(Alignment.centerRight, Icons.archive_outlined, s.tertiaryContainer),
+      background: _swipe(Alignment.centerLeft, Icons.mark_chat_read_outlined, s.secondaryContainer, corners),
+      secondaryBackground: _swipe(Alignment.centerRight, Icons.archive_outlined, s.tertiaryContainer, corners),
       onSwipe: (d) => _do(() => d == DismissDirection.startToEnd ? toggleRead(r) : r.setLowPriority(!r.archived)),
       child: GestureDetector(
         onSecondaryTap: () => choosing ? _mark(r) : _menu(r),
-        child: ListTile(
+        child: frame(ListTile(
         selected: open || marked,
-        selectedTileColor: marked ? s.secondaryContainer : s.surfaceContainerHigh,
+        shape: corners == null ? null : RoundedRectangleBorder(borderRadius: corners),
+        selectedTileColor: marked || corners != null ? s.secondaryContainer : s.surfaceContainerHigh,
         selectedColor: s.onSurface,
         visualDensity: VisualDensity.standard,
         minTileHeight: widget.theme.dense ? 56 : 72,
         contentPadding: EdgeInsets.symmetric(horizontal: 16, vertical: widget.theme.dense ? 0 : 4),
         leading: marked
-            ? CircleAvatar(
-                radius: widget.theme.dense ? 21 : 26,
-                backgroundColor: s.primary,
-                foregroundColor: s.onPrimary,
+            ? Emblem(
+                size: widget.theme.dense ? 42 : 52,
+                color: s.primary,
+                onColor: s.onPrimary,
                 child: Icon(Icons.check, semanticLabel: tr('selected')))
             : TappableAvatar(
                 // Während einer Auswahl zählt der Tipp für die ganze Zeile.
@@ -655,10 +659,20 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
         ]),
         onTap: () => choosing ? _mark(r) : _open(person),
         onLongPress: () => choosing ? _mark(r) : _menu(r),
-        ),
+        )),
       ),
-    );
+    ));
   }
+
+  /// Gibt der Zeile in Gruppen Abstand, Fläche und Ecken. Ohne [corners] bleibt sie, wie sie ist.
+  /// Der Schlüssel gehört immer nach außen, daran erkennt die Liste ihre Zeilen wieder.
+  Widget _framed(Key key, BorderRadius? corners, Color? color, Widget Function(Key?, Widget Function(Widget)) build) =>
+      corners == null
+          ? build(key, (tile) => tile)
+          : Padding(
+              key: key,
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
+              child: build(null, (tile) => Material(color: color, borderRadius: corners, child: tile)));
 
   String _reacted(Room r, Event reaction, String text) {
     final key = reactionKey(reaction)!;
@@ -668,8 +682,8 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
     return tr('{0} reacted {1} to: {2}', [reaction.senderFromMemoryOrFallback.calcDisplayname(), emoji, text]);
   }
 
-  Widget _swipe(Alignment a, IconData i, Color c) =>
-      Container(color: c, alignment: a, padding: const EdgeInsets.symmetric(horizontal: 24), child: Icon(i));
+  Widget _swipe(Alignment a, IconData i, Color c, BorderRadius? corners) =>
+      Container(decoration: BoxDecoration(color: c, borderRadius: corners), alignment: a, padding: const EdgeInsets.symmetric(horizontal: 24), child: Icon(i));
 }
 
 /// Liste, deren Kopfzeile beim Lesen nach unten mit hinausscrollt und beim

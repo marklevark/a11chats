@@ -44,11 +44,11 @@ done
 page social 1280 640 <<H
 <!doctype html>$style
 <style>
-  body { background: #fff; color: #12201b }
+  body { background: #fff; color: #111b2b }
   .text { position: absolute; left: 80px; top: 150px; width: 560px }
   .text img { width: 190px; display: block; margin-bottom: 30px }
   h1 { font-size: 76px; font-weight: 700; letter-spacing: -1.5px }
-  p { font-size: 33px; line-height: 1.35; color: #56635e; margin-top: 14px }
+  p { font-size: 33px; line-height: 1.35; color: #556070; margin-top: 14px }
   .phone { position: absolute; width: 318px }
 </style>
 <div class="text"><img src="logo.svg"><h1>A11Chats</h1><p>All your chats in one place,<br>on your own server.</p></div>

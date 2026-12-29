@@ -20,11 +20,14 @@ import 'package:a11chats/core/schedule.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:a11chats/planned_page.dart';
 import 'package:a11chats/theme.dart';
+// ignore: depend_on_referenced_packages
+import 'package:camera_platform_interface/camera_platform_interface.dart' show CameraPlatform;
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image/image.dart' as img;
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' hide Device, Visibility;
@@ -33,6 +36,8 @@ import 'package:record_platform_interface/record_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: implementation_imports
 import 'package:vodozemac/src/generated/frb_generated.dart' show RustLib, RustLibApi;
+
+import 'fake_camera.dart';
 
 const anna = '@whatsapp_1:example.org', me = '@me:example.org';
 
@@ -130,6 +135,40 @@ void main() {
     }
     await settle(t);
   }
+
+  testWidgets('Kamera: neben dem leeren Feld und unter Anhängen, der Text geht als Beschriftung mit', (t) async {
+    final folder = Directory.systemTemp.createTempSync('a11-camera');
+    addTearDown(() => folder.deleteSync(recursive: true));
+    CameraPlatform.instance = FakeCamera(folder, Uint8List.fromList(img.encodeJpg(img.Image(width: 30, height: 40))));
+    Future<void> real() async {
+      for (var i = 0; i < 8; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await chat(t);
+    expect(find.byTooltip('Camera'), findsOneWidget);
+    await t.enterText(field, 'Schau mal');
+    await t.pump();
+    expect(find.byTooltip('Camera'), findsNothing);
+    await t.tap(find.byTooltip('Attach a file'));
+    await settle(t);
+    await t.tap(find.text('Camera'));
+    await real();
+    await t.tap(find.bySemanticsLabel('Take a photo'));
+    await real();
+    expect(find.text('Schau mal'), findsOneWidget);
+    await t.tap(find.byTooltip('Send').last);
+    await real();
+    await real();
+    expect(find.byType(ChatPage), findsOneWidget);
+    expect(typed(t), isEmpty);
+    final (file, reply, extra) = rooms[0].files.single;
+    expect((file.mimeType, reply), ('image/jpeg', null));
+    expect(extra, {'body': 'Schau mal'});
+    await close(t);
+  });
 
   testWidgets('Ein Entwurf bleibt beim Verlassen, steht in der Liste und geht mit dem Senden', (t) async {
     await chat(t);
@@ -987,6 +1026,35 @@ void main() {
             room: r));
     expect((p.isFile, p.text, p.label), (true, 'Der Plan', 'plan.pdf: Der Plan'));
     expect(() => c.plan(r, {}, DateTime.now()), throwsArgumentError);
+  });
+
+  testWidgets('Der eigene Standort geht erst nach der Bestätigung raus und nur, wo das Netzwerk ihn kennt', (t) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('a11chats/device'),
+        (m) async => switch (m.method) {
+              'askLocation' => true,
+              'location' => {'lat': 52.5, 'lon': 13.4, 'accuracy': 8.0},
+              _ => null,
+            });
+    await chat(t);
+    await t.tap(find.byTooltip('Attach a file'));
+    await settle(t);
+    await t.tap(find.text('Location'));
+    await settle(t);
+    expect(find.text('Accurate to about 8 m'), findsOneWidget);
+    expect(rooms[0].sent, isEmpty);
+    await t.tap(find.text('Send'));
+    await settle(t);
+    expect(rooms[0].sent.single, {'msgtype': 'm.location', 'body': 'Location', 'geo_uri': 'geo:52.500000,13.400000'});
+
+    // ignore: invalid_use_of_internal_member
+    rooms[0].setState(StrippedStateEvent(
+        type: 'com.beeper.room_features', content: {'poll': 2}, senderId: UserId(anna), stateKey: ''));
+    await t.tap(find.byTooltip('Attach a file'));
+    await settle(t);
+    expect(find.text('Poll'), findsOneWidget);
+    expect(find.text('Location'), findsNothing);
+    await close(t);
   });
 
   test('Nur was sich weitergeben lässt, wird weitergeleitet', () {

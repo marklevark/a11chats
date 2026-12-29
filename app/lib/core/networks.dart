@@ -241,6 +241,16 @@ extension A11Room on Room {
     return files is! Map || files.containsKey(type);
   }
 
+  /// Nimmt das Netzwerk dieses Dateiformat an? Fehlt die Liste, wird es versucht.
+  bool accepts(String type, String mime) {
+    final files = features?['file'];
+    final f = files is Map ? files[type] : null;
+    final known = f is Map ? f['mime_types'] : null;
+    if (known is! Map) return canSendType(type);
+    final level = known[mime] ?? known['${mime.split('/').first}/*'] ?? known['*/*'];
+    return level is num && level > 0;
+  }
+
   /// Kann eine Datei dieser Art einen Text von [length] Zeichen tragen?
   bool canCaption(String type, int length) {
     final files = features?['file'];

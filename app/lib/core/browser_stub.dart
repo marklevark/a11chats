@@ -6,5 +6,6 @@ void close(String tag) {}
 void closeAll() {}
 void claimRightClick() {}
 void Function() onPastedPicture(bool Function() wanted, void Function(Uint8List) take) => () {};
+Future<({double lat, double lon, double? accuracy})?> position() async => null;
 bool canShare(String mime) => false;
 Future<void> share(String name, String mime, Uint8List bytes) async {}

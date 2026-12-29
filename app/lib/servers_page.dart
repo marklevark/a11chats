@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'core/i18n.dart';
+import 'parts.dart';
 
 /// Welche Discord-Server ihre Kanäle in die Chatliste bringen. Direktnachrichten kommen immer.
 class ServersPage extends StatefulWidget {
@@ -85,7 +86,7 @@ class _ServersPageState extends State<ServersPage> {
                 note(_error!),
                 Center(child: TextButton(onPressed: _load, child: Text(tr('Try again')))),
               ] else if (guilds == null)
-                const Padding(padding: EdgeInsets.all(32), child: Center(child: CircularProgressIndicator()))
+                const Padding(padding: EdgeInsets.all(32), child: Center(child: Busy()))
               else if (guilds.isEmpty)
                 note(tr('You aren\'t on any server.')),
               if (_error == null)

@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
 import 'i18n.dart';
+import 'place.dart';
 import 'poll.dart';
 
 String get _date => language == 'de' ? 'dd.MM.yyyy' : 'dd/MM/yyyy';
@@ -65,7 +66,7 @@ String preview(Event e) {
     MessageTypes.Video => tr('Video'),
     MessageTypes.Audio => tr('Voice message'),
     MessageTypes.File => e.text.isEmpty ? tr('File') : e.text,
-    MessageTypes.Location => tr('Location'),
+    MessageTypes.Location => Place.of(e)?.live ?? false ? tr('Live location') : tr('Location'),
     _ => lostMedia(e) ?? (e.text.isEmpty ? '' : e.plaintextBody),
   };
 }
@@ -76,3 +77,7 @@ String futureDay(DateTime t, [DateTime? now]) {
   final days = (dayOf(t).difference(dayOf(now ?? DateTime.now())).inHours / 24).round();
   return switch (days) { 0 => tr('today'), 1 => tr('tomorrow'), _ => DateFormat('EEE, $_date', language).format(t) };
 }
+
+/// Eine Stelle nach dem Komma, aber nur, wenn sie nicht null ist.
+String decimal(double v) =>
+    v.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '').replaceAll('.', language == 'de' ? ',' : '.');

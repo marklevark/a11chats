@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/networks.dart';
+import '../core/place.dart';
 import '../core/poll.dart';
 import '../core/reactions.dart';
 import '../theme.dart';
@@ -11,6 +12,7 @@ import 'gallery.dart';
 import 'link_preview.dart';
 import 'links.dart';
 import 'media.dart';
+import 'place_card.dart';
 import 'swipe.dart';
 import '../core/i18n.dart';
 
@@ -57,6 +59,7 @@ class MessageBubble extends StatelessWidget {
       required this.receipts,
       required this.theme,
       required this.first,
+      this.last = true,
       required this.showName,
       this.network,
       this.showNetwork = false,
@@ -67,6 +70,7 @@ class MessageBubble extends StatelessWidget {
       this.collapsed = false,
       this.bookmarked = false,
       this.onName,
+      this.onLive,
       required this.onReply,
       required this.onActions,
       required this.onOpen,
@@ -81,6 +85,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Erste Nachricht einer Folge derselben Person.
   final bool first;
+
+  /// Ob darunter eine andere Person schreibt oder ein neuer Tag beginnt.
+  final bool last;
   final bool showName;
 
   /// Netzwerk, wenn mehrere Chats zusammen angezeigt werden. Der Screenreader
@@ -102,6 +109,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Tipp auf den Namen über der Nachricht.
   final VoidCallback? onName;
+
+  /// Öffnet den Chat in der Original-App, für Live-Standorte.
+  final VoidCallback? onLive;
   final VoidCallback? onReply;
   final VoidCallback onActions;
 
@@ -134,7 +144,7 @@ class MessageBubble extends StatelessWidget {
     final t = Theme.of(context);
     final s = t.colorScheme;
     final dark = s.brightness == Brightness.dark;
-    final bg = _own ? theme.ownBubble(s) : (dark ? s.surfaceContainerHighest : s.surface);
+    final bg = _own ? theme.ownBubble(s) : theme.otherBubble(s);
     final fg = s.onSurface;
     final display = event.getDisplayEvent(timeline);
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit) && lostMedia(display) == null;
@@ -150,7 +160,9 @@ class MessageBubble extends StatelessWidget {
       }
     }
     final big = Radius.circular(theme.radius);
-    const small = Radius.circular(3);
+    // Die Ecke oben zeigt sonst den Anfang, in Gruppen rücken die Blasen dort zusammen.
+    final small = Radius.circular(theme.joined ? 5 : 3);
+    final top = first != theme.joined ? small : big, bottom = theme.joined && !last ? small : big;
     final meta = t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.7));
     final sticker = hasFile(display) && isStickerImage(display) && !event.redacted;
     final link = event.redacted ? null : LinkPreview.of(display);
@@ -209,11 +221,11 @@ class MessageBubble extends StatelessWidget {
                 decoration: BoxDecoration(
                     color: sticker ? Colors.transparent : bg,
                     borderRadius: BorderRadius.only(
-                        topLeft: !_own && first ? small : big,
-                        topRight: _own && first ? small : big,
-                        bottomLeft: big,
-                        bottomRight: big),
-                    boxShadow: sticker || dark
+                        topLeft: _own ? big : top,
+                        topRight: _own ? top : big,
+                        bottomLeft: _own ? big : bottom,
+                        bottomRight: _own ? bottom : big),
+                    boxShadow: sticker || dark || theme.joined
                         ? null
                         : [BoxShadow(color: Colors.black.withValues(alpha: 0.08), offset: const Offset(0, 1), blurRadius: 1)]),
                 // Ein Zitat und die Uhrzeit unter Medien gehen über die ganze Blase.
@@ -230,11 +242,11 @@ class MessageBubble extends StatelessWidget {
                       ?_translated(t, fg),
                       _postBar(post, fg, info),
                     ] else if (text && translation != null) ...[
-                      _text(_words(display), t, fg),
+                      _text(display.plaintextBody, t, fg),
                       _translated(t, fg, info)!,
                     ] else if (text)
                       Stack(children: [
-                        _text(_words(display), t, fg, info),
+                        _text(display.plaintextBody, t, fg, info),
                         Positioned(right: 0, bottom: 0, child: info),
                       ])
                     else ...[
@@ -325,7 +337,7 @@ class MessageBubble extends StatelessWidget {
           _Progress.read => (
               Icons.done_all,
               tr('read'),
-              s.brightness == Brightness.dark ? const Color(0xFF6CBDF0) : const Color(0xFF1C7FC0)
+              s.brightness == Brightness.dark ? const Color(0xFF5CC8FF) : logoBlue
             ),
         },
     };
@@ -361,6 +373,7 @@ class MessageBubble extends StatelessWidget {
       ]);
     }
     if (Poll.of(e) case final poll?) return PollContent(event: event, poll: poll, timeline: timeline, color: fg);
+    if (Place.of(e) case final place?) return PlaceCard(event: event, place: place, color: fg, onLive: onLive);
     return Text(e.text, style: style);
   }
 
@@ -370,9 +383,8 @@ class MessageBubble extends StatelessWidget {
       e.messageType != MessageTypes.BadEncrypted &&
       !hasFile(e) &&
       Poll.of(e) == null &&
+      Place.of(e) == null &&
       lostMedia(e) == null;
-
-  String _words(Event e) => e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;
 
   /// Fotos und Videos sind selbst die Blase, ohne Rand. Ein Zitat hängt oben
   /// daran, der mitgeschickte Text unten. Ohne Text steht die Uhrzeit darunter.

@@ -43,9 +43,9 @@ void main() {
   });
 
   Future<void> shoot(WidgetTester t, String name,
-      {Look look = Look.light, String accent = 'Green', String background = 'Linen', bool wide = false, String? open, int tab = 0}) async {
+      {Look look = Look.light, String design = 'classic', bool wide = false, String? open, int tab = 0}) async {
     SharedPreferences.setMockInitialValues(
-        {'permissionsSeen': true, 'look': look.name, 'accent': accent, 'background': background});
+        {'permissionsSeen': true, 'look': look.name, 'design': design});
     final prefs = await SharedPreferences.getInstance();
     final size = wide ? const Size(1240, 780) : const Size(400, 860);
     final bar = wide ? 0.0 : 34.0, scale = wide ? 1.6 : 2.0;
@@ -71,7 +71,7 @@ void main() {
       final theme = ThemeSettings(prefs, client);
       final dark = look == Look.dark || look == Look.black;
       ThemeData withEmoji(ThemeData d) => d.copyWith(textTheme: d.textTheme.apply(fontFamilyFallback: ['Emoji']));
-      final ink = dark ? Colors.white : const Color(0xFF12201B);
+      final ink = dark ? Colors.white : const Color(0xFF111B2B);
       Widget framed(Widget app) => wide
           ? app
           : Stack(children: [

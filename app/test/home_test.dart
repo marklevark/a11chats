@@ -69,6 +69,43 @@ void main() {
       await t.pump(const Duration(minutes: 1));
     });
   }
+
+  testWidgets('In der Darstellung lässt sich das Theme wechseln und bleibt gespeichert', (t) async {
+    SharedPreferences.setMockInitialValues({'permissionsSeen': true});
+    final prefs = await SharedPreferences.getInstance();
+    t.view
+      ..physicalSize = const Size(400, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    final client = _Client(_Database())
+      ..userID = UserId('@me:example.org')
+      ..homeserver = Uri.parse('https://example.org')
+      ..accessToken = 'token';
+    final account = AccountService(client, prefs);
+    final theme = ThemeSettings(prefs);
+    await t.pumpWidget(ListenableBuilder(
+        listenable: theme,
+        builder: (_, _) => MaterialApp(theme: theme.theme(Brightness.light), home: Home(account: account, theme: theme))));
+    await t.pump();
+    await t.tap(find.byIcon(Icons.tune_outlined).last);
+    await t.pump();
+    await t.tap(find.text('Appearance'));
+    await t.pumpAndSettle();
+    final handle = t.ensureSemantics();
+    expect(t.getSemantics(find.text('A11Chats')), isSemantics(isButton: true, isSelected: true));
+
+    await t.tap(find.text('Material 3 Expressive'));
+    await t.pumpAndSettle();
+    expect(theme.design, 'expressive');
+    expect(prefs.getString('design'), 'expressive');
+    expect(t.getSemantics(find.text('Material 3 Expressive')), isSemantics(isButton: true, isSelected: true));
+    expect(t.getSemantics(find.text('A11Chats')), isSemantics(isButton: true, isSelected: false));
+    handle.dispose();
+
+    await t.pumpWidget(const SizedBox());
+    account.imports.dispose();
+    await t.pump(const Duration(minutes: 1));
+  });
 }
 
 class _Client extends Client {
