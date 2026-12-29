@@ -50,6 +50,24 @@ void main() {
       expect(health().down, isEmpty);
     });
 
+    test('Wartet Discord auf eine Zustimmung, steht das da und nicht „neu verbinden“', () async {
+      final discord = networkStyles['discord']!;
+      Account waiting(String message) => Account({
+            'id': '1',
+            'state': {'state_event': 'BAD_CREDENTIALS', 'user_action': 'OPEN_NATIVE', 'message': message}
+          });
+      const terms = 'Discord updated their terms and policies. Please open the Discord app to review them.';
+      await health().report('discord', [waiting(terms)]);
+      // Auch nach einem Neustart.
+      final h = health();
+      expect(h.down, [discord]);
+      expect(h.describe(discord), terms);
+      await h.report('discord', [waiting('')]);
+      expect(h.describe(discord), 'Discord is waiting for you to confirm something. Please open the Discord app.');
+      await h.report('discord', [account('BAD_CREDENTIALS')]);
+      expect(h.describe(discord), contains('until you connect it again'));
+    });
+
     test('Ein bewusst getrenntes Netzwerk ist kein Problem', () async {
       final h = health();
       await h.report('whatsapp', [account('LOGGED_OUT')]);

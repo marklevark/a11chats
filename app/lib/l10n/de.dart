@@ -253,6 +253,8 @@ const de = <String, String>{
   'Removing old chats, {0} left. You can connect again after that.':
       'Alte Chats werden entfernt, noch {0}. Danach kannst du neu verbinden.',
   'Connection lost. Please connect again.': 'Verbindung unterbrochen. Bitte neu verbinden.',
+  '{0} is waiting for you to confirm something. Please open the {0} app.':
+      '{0} wartet auf eine Bestätigung von dir. Öffne dafür die App von {0}.',
   'Connect': 'Verbinden',
   'Retry': 'Erneut versuchen',
   'Edit message': 'Nachricht ändern',
@@ -666,4 +668,18 @@ const de = <String, String>{
   'Sign in to Facebook in the browser to continue with your phone number.': 'Melde dich im Browser bei Facebook an, um mit deiner Telefonnummer weiterzumachen.',
   'Discord passkeys and security keys don’t work with this login method yet. Enter one of your Discord backup codes, or start over and choose QR Code to log in with the Discord app on another device.': 'Passkeys und Sicherheitsschlüssel gehen auf diesem Weg nicht. Gib einen Backup-Code ein oder fang neu an und nimm den QR-Code.',
   'That backup code didn’t work. Discord passkeys and security keys don’t work with this login method yet. Try another backup code, or start over and choose QR Code to log in with the Discord app on another device.': 'Dieser Backup-Code hat nicht funktioniert. Passkeys und Sicherheitsschlüssel gehen auf diesem Weg nicht. Gib einen Backup-Code ein oder fang neu an und nimm den QR-Code.',
+
+  // Was Discord in der eigenen App verlangt
+  'Discord updated their terms and policies. Please open the Discord app to review them.': 'Discord hat seine Bedingungen geändert. Öffne die Discord-App und stimme ihnen zu.',
+  'Discord has an important message for you. Please open the Discord app to read it.': 'Discord hat eine wichtige Nachricht für dich. Öffne die Discord-App und lies sie.',
+  'Please use the Discord app to complete a safety check.': 'Discord verlangt eine Sicherheitsprüfung. Schließe sie in der Discord-App ab.',
+  'You need to verify your account in the Discord app.': 'Bestätige dein Konto in der Discord-App.',
+  'Please use the Discord app to add a verified email address to your account.': 'Hinterlege in der Discord-App eine E-Mail-Adresse und bestätige sie.',
+  'Please use the Discord app to add a verified phone number to your account.': 'Hinterlege in der Discord-App eine Telefonnummer und bestätige sie.',
+  'Please use the Discord app to verify your email address.': 'Bestätige in der Discord-App deine E-Mail-Adresse.',
+  'Please use the Discord app to verify your phone number.': 'Bestätige in der Discord-App deine Telefonnummer.',
+  'Please use the Discord app to add a verified email address or phone number to your account.': 'Hinterlege in der Discord-App eine E-Mail-Adresse oder Telefonnummer und bestätige sie.',
+  'Please use the Discord app to verify your email address, or add a verified phone number to your account.': 'Bestätige in der Discord-App deine E-Mail-Adresse oder hinterlege eine Telefonnummer.',
+  'Please use the Discord app to verify your phone number, or add a verified email address to your account.': 'Bestätige in der Discord-App deine Telefonnummer oder hinterlege eine E-Mail-Adresse.',
+  'Please use the Discord app to verify your phone number or email address.': 'Bestätige in der Discord-App deine Telefonnummer oder E-Mail-Adresse.',
 };

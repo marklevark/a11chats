@@ -246,6 +246,37 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Verlangt Discord etwas in seiner App, steht der Grund da statt „neu verbinden“', (tester) async {
+    tester.view.physicalSize = const Size(1200, 8000);
+    addTearDown(tester.view.reset);
+    language = 'de';
+    var state = <String, Object?>{
+      'state_event': 'BAD_CREDENTIALS',
+      'user_action': 'OPEN_NATIVE',
+      'error': 'dc-require-agreements',
+      'message': 'Discord updated their terms and policies. Please open the Discord app to review them.',
+    };
+    final client = MockClient((r) async =>
+        json({'logins': [if (r.url.pathSegments[2] == 'discord') {'id': '1', 'name': 'ben', 'state': state}]}));
+    Future<void> show() async {
+      await tester.pumpWidget(MaterialApp(
+          home: NetworksPage(
+              key: UniqueKey(), api: Api(session, client), onLogout: () {}, chatsLeft: (_) => 0, changes: const Stream.empty())));
+      await tester.pumpAndSettle();
+    }
+
+    final others = networkStyles.length - 1;
+    await show();
+    expect(find.text('Discord hat seine Bedingungen geändert. Öffne die Discord-App und stimme ihnen zu.'), findsOneWidget);
+    expect(find.text('Verbinden'), findsNWidgets(others), reason: 'neu verbinden hilft hier nicht');
+    expect(find.text('Trennen'), findsOneWidget);
+    state = {'state_event': 'BAD_CREDENTIALS', 'user_action': 'RELOGIN', 'message': 'Please log in to your Discord account again.'};
+    await show();
+    expect(find.text('Verbindung unterbrochen. Bitte neu verbinden.'), findsOneWidget);
+    expect(find.text('Verbinden'), findsNWidgets(others + 1));
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Discord: Server lassen sich einzeln dazuholen und wieder entfernen', (tester) async {
     tester.view.physicalSize = const Size(1200, 4000);
     addTearDown(tester.view.reset);
