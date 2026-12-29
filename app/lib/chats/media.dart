@@ -393,7 +393,7 @@ class _PollContentState extends State<PollContent> {
     return SizedBox(
       width: 280,
       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(poll.question, style: t.titleMedium?.copyWith(color: color)),
+        Text(poll.question, style: t.titleMediumStrong?.copyWith(color: color)),
         if (ended)
           Text(tr('Poll ended'), style: soft)
         else if (open)

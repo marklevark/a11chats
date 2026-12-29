@@ -156,14 +156,37 @@ class Expressive extends Design {
     final raised = dark ? base.surfaceContainer : base.surfaceBright;
     final scheme = base.copyWith(surface: raised, surfaceContainerLow: page);
     const thumb = WidgetStateProperty<Icon?>.fromMap({WidgetState.selected: Icon(Icons.check), WidgetState.any: Icon(Icons.close)});
+    // Leisten bekommen ihren Schriftstil fertig, sie fragen nicht selbst nach dem betonten.
+    // Die Maße kommen zuerst: Sie erben nichts und würden Schriftart und Farbe sonst verwerfen.
+    TextStyle style(TextStyle? size, Color color) =>
+        size!.merge(Typography.mountainView.titleLarge).copyWith(color: color);
+    const sizes = Typography.englishLike2025;
+    final label = style(sizes.labelMedium, scheme.onSurfaceVariant);
+    final active = style(sizes.labelMediumEmphasized, scheme.onSurface);
     return ThemeData(
       colorScheme: scheme,
       extensions: [DesignParts(raised: raised)],
       typography: Typography.material2025(platform: TargetPlatform.android, colorScheme: scheme),
       scaffoldBackgroundColor: page,
-      appBarTheme: AppBarTheme(centerTitle: false, backgroundColor: page, surfaceTintColor: Colors.transparent),
-      navigationBarTheme: NavigationBarThemeData(backgroundColor: page, elevation: 0, height: 64),
-      navigationRailTheme: NavigationRailThemeData(backgroundColor: page),
+      appBarTheme: AppBarTheme(
+          centerTitle: false,
+          backgroundColor: page,
+          surfaceTintColor: Colors.transparent,
+          titleTextStyle: style(sizes.headlineSmallEmphasized, scheme.onSurface)),
+      // Auf Android ist das der übliche Übergang, dort mit Vorschau beim Zurückwischen.
+      pageTransitionsTheme: PageTransitionsTheme(builders: {
+        ...const PageTransitionsTheme().builders,
+        TargetPlatform.android: PredictiveBackPageTransitionsBuilder(fallbackColor: page),
+        TargetPlatform.windows: FadeForwardsPageTransitionsBuilder(backgroundColor: page),
+        TargetPlatform.linux: FadeForwardsPageTransitionsBuilder(backgroundColor: page),
+      }),
+      navigationBarTheme: NavigationBarThemeData(
+          backgroundColor: page,
+          elevation: 0,
+          height: 64,
+          labelTextStyle: WidgetStateProperty.fromMap({WidgetState.selected: active, WidgetState.any: label})),
+      navigationRailTheme: NavigationRailThemeData(
+          backgroundColor: page, selectedLabelTextStyle: active, unselectedLabelTextStyle: label),
       floatingActionButtonTheme: FloatingActionButtonThemeData(
           variant: variant, backgroundColor: scheme.primary, foregroundColor: scheme.onPrimary),
       iconButtonTheme: const IconButtonThemeData(variant: variant),

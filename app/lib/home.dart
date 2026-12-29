@@ -6,6 +6,7 @@ import 'chats/chats_page.dart';
 import 'core/account.dart';
 import 'core/device.dart';
 import 'core/updates.dart';
+import 'motion.dart';
 import 'networks_page.dart';
 import 'permissions_page.dart';
 import 'settings_page.dart';
@@ -87,7 +88,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       (Icons.hub_outlined, Icons.hub, tr('Networks')),
       (Icons.tune_outlined, Icons.tune, tr('Settings')),
     ];
-    final pages = IndexedStack(index: _tab, children: [
+    final pages = Entrance(page: _tab, child: IndexedStack(index: _tab, children: [
       ChatsPage(account: widget.account, theme: widget.theme, onOpenNetworks: () => _show(1), active: _tab == 0),
       NetworksPage(
           api: _api,
@@ -98,7 +99,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           health: widget.account.health,
           active: _tab == 1),
       SettingsPage(account: widget.account, theme: widget.theme),
-    ]);
+    ]));
     final layout = LayoutBuilder(builder: (context, box) {
       if (box.maxWidth >= 760) {
         return Scaffold(

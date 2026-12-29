@@ -11,6 +11,7 @@ import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../core/poll.dart';
 import '../core/search.dart';
+import '../parts.dart';
 import 'avatar.dart';
 import 'media.dart';
 
@@ -130,7 +131,7 @@ class _SearchViewState extends State<SearchView> {
     final t = Theme.of(context);
     Widget head(String s) => Padding(
         padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-        child: Text(s, style: t.textTheme.labelLarge?.copyWith(color: t.colorScheme.primary)));
+        child: Text(s, style: t.textTheme.labelLargeStrong?.copyWith(color: t.colorScheme.primary)));
     return ListenableBuilder(
       listenable: _search,
       builder: (context, _) {

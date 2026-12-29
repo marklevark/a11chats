@@ -15,6 +15,7 @@ import '../core/networks.dart';
 import '../core/reactions.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';
+import '../motion.dart';
 import '../parts.dart';
 import '../theme.dart';
 import '../update_page.dart';
@@ -607,7 +608,8 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
         child: frame(ListTile(
         selected: open || marked,
         shape: corners == null ? null : RoundedRectangleBorder(borderRadius: corners),
-        selectedTileColor: marked || corners != null ? s.secondaryContainer : s.surfaceContainerHigh,
+        // In Gruppen färbt schon die Fläche darunter.
+        selectedTileColor: corners != null ? Colors.transparent : marked ? s.secondaryContainer : s.surfaceContainerHigh,
         selectedColor: s.onSurface,
         visualDensity: VisualDensity.standard,
         minTileHeight: widget.theme.dense ? 56 : 72,
@@ -643,7 +645,8 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
             maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: typing ? s.primary : s.onSurfaceVariant)),
         trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(last == null ? '' : listTime(last.originServerTs),
-              style: t.textTheme.bodySmall?.copyWith(color: unread ? s.primary : s.onSurfaceVariant)),
+              style: (unread ? t.textTheme.bodySmallStrong : t.textTheme.bodySmall)
+                  ?.copyWith(color: unread ? s.primary : s.onSurfaceVariant)),
           const SizedBox(height: 4),
           Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
             if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted'))
@@ -672,7 +675,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
           : Padding(
               key: key,
               padding: const EdgeInsets.fromLTRB(8, 0, 8, 2),
-              child: build(null, (tile) => Material(color: color, borderRadius: corners, child: tile)));
+              child: build(null, (tile) => Morph(color: color!, corners: corners, child: tile)));
 
   String _reacted(Room r, Event reaction, String text) {
     final key = reactionKey(reaction)!;

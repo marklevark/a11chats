@@ -13,6 +13,7 @@ import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../core/place.dart';
 import '../core/updates.dart' show repo;
+import '../parts.dart';
 
 /// Kartenbilder von OpenStreetMap. Nur für Orte, die gerade zu sehen sind.
 class MapTiles {
@@ -272,7 +273,7 @@ class _PlaceSheetState extends State<PlaceSheet> {
         child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 0, 20, 16),
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-              Text(tr('Send your current location'), style: t.titleLarge),
+              Text(tr('Send your current location'), style: t.titleLargeStrong),
               const SizedBox(height: 4),
               Text(tr('To {0}', [widget.to]), maxLines: 1, overflow: TextOverflow.ellipsis, style: t.bodyMedium),
               const SizedBox(height: 16),

@@ -3,6 +3,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/device.dart';
 import 'core/i18n.dart';
+import 'parts.dart';
 
 /// Erklärt jede Berechtigung, bevor Android danach fragt. Kommt nach der ersten
 /// Anmeldung von selbst und steht danach in den Einstellungen.
@@ -123,7 +124,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                       const SizedBox(width: 16),
                       Expanded(
                           child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 4, children: [
-                        Text(title, style: t.textTheme.titleMedium),
+                        Text(title, style: t.textTheme.titleMediumStrong),
                         Text(why, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                       ])),
                       const SizedBox(width: 12),

@@ -12,6 +12,7 @@ import '../core/device.dart';
 import '../core/i18n.dart';
 import '../core/sticker.dart';
 import '../core/store.dart';
+import '../parts.dart';
 import 'media.dart';
 import 'sticker_import.dart';
 
@@ -173,7 +174,7 @@ class _StickerSheetState extends State<StickerSheet> {
   Widget _title(String text) => SliverToBoxAdapter(
       child: Padding(
           padding: const EdgeInsets.only(bottom: 8),
-          child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleSmall))));
+          child: Semantics(header: true, child: Text(text, style: Theme.of(context).textTheme.titleSmallStrong))));
 
   Widget _grid(List<Widget> children) => SliverPadding(
       padding: const EdgeInsets.only(bottom: 16),
