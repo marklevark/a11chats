@@ -8,6 +8,7 @@ import 'api.dart';
 import 'core/device.dart';
 import 'core/i18n.dart';
 import 'core/networks.dart';
+import 'parts.dart';
 
 /// Führt durch die Schritte, die die Bridge für ein Netzwerk vorgibt.
 class ConnectPage extends StatefulWidget {
@@ -171,7 +172,7 @@ class _ConnectPageState extends State<ConnectPage> {
                   icon: const Icon(Icons.copy_outlined),
                   label: Text(tr('Copy code'))),
           ]),
-        _ => const Center(child: CircularProgressIndicator()),
+        _ => const Center(child: Busy()),
       };
 
   List<Widget> _content(ThemeData t) {
@@ -187,7 +188,7 @@ class _ConnectPageState extends State<ConnectPage> {
         ],
       ];
     }
-    if (s == null) return const [Center(child: CircularProgressIndicator())];
+    if (s == null) return const [Center(child: Busy())];
     return switch (s.type) {
       'user_input' => [
           if (s.instructions.isNotEmpty && (_further || s.fields.any((f) => _usual(f) == null))) ...[
@@ -240,7 +241,7 @@ class _ConnectPageState extends State<ConnectPage> {
           const SizedBox(height: 24),
           Text(tr('Waiting for confirmation …'), textAlign: TextAlign.center, style: t.textTheme.bodyMedium),
         ],
-      'cookies' when Device.android => const [Center(child: CircularProgressIndicator())],
+      'cookies' when Device.android => const [Center(child: Busy())],
       'cookies' => [
           Text(tr('{0} can only be connected in the Android app. After that, its chats appear here too.', [widget.network.name]),
               style: t.textTheme.bodyLarge)

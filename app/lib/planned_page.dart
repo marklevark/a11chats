@@ -10,6 +10,7 @@ import 'core/link_draft.dart';
 import 'core/mentions.dart';
 import 'core/networks.dart';
 import 'core/schedule.dart';
+import 'parts.dart';
 
 /// Alle Nachrichten, die später hinausgehen, oder nur die einer Person.
 class PlannedPage extends StatefulWidget {
@@ -60,7 +61,7 @@ class _PlannedPageState extends State<PlannedPage> {
           builder: (context, d) {
             if (d.hasError) return Center(child: Text(tr('The scheduled messages couldn\'t be loaded.')));
             if (d.connectionState != ConnectionState.done && _planned.all.isEmpty) {
-              return const Center(child: CircularProgressIndicator());
+              return const Center(child: Busy());
             }
             return ListenableBuilder(listenable: _planned, builder: (context, _) => _list(context));
           },

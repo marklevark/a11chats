@@ -5,13 +5,14 @@ import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'core/i18n.dart';
+import 'designs.dart';
+
+export 'designs.dart' show BubbleShape, Design, designs, logoBlue;
 
 enum Look { system, light, dark, black }
 
-/// Rundung der Sprechblasen.
-enum BubbleShape { round, soft, square }
-
 const accents = <String, Color>{
+  'Blue': logoBlue,
   'Green': Color(0xFF17825B),
   'Lagoon': Color(0xFF16788A),
   'Ink': Color(0xFF2F5BA8),
@@ -32,7 +33,8 @@ const bubbleColors = <String, (Color, Color)?>{
 };
 
 /// Chat-Hintergründe: hell und dunkel.
-const backgrounds = <String, (Color, Color)>{
+const backgrounds = <String, (Color, Color)?>{
+  'Same as accent': null,
   'Linen': (Color(0xFFF2EDE4), Color(0xFF0E1413)),
   'Mist': (Color(0xFFEDF0F2), Color(0xFF111518)),
   'Sage': (Color(0xFFE3ECE2), Color(0xFF101A14)),
@@ -45,8 +47,8 @@ const backgrounds = <String, (Color, Color)>{
 /// vor der Anmeldung gilt.
 class ThemeSettings extends ChangeNotifier {
   ThemeSettings(this._prefs, [this._client]) {
-    _apply({
-      for (final k in const ['look', 'accent', 'shape', 'bubble', 'background', 'language']) k: _prefs.getString(k),
+    _load({
+      for (final k in const ['design', 'look', 'accent', 'shape', 'bubble', 'background', 'language']) k: _prefs.getString(k),
       for (final k in const ['textScale']) k: _prefs.getDouble(k),
       for (final k in const ['pattern', 'dense']) k: _prefs.getBool(k),
     });
@@ -60,6 +62,7 @@ class ThemeSettings extends ChangeNotifier {
   final Client? _client;
   Timer? _push;
 
+  String design = designs.keys.first;
   Look look = Look.system;
   String accent = accents.keys.first;
   BubbleShape shape = BubbleShape.soft;
@@ -69,6 +72,7 @@ class ThemeSettings extends ChangeNotifier {
   bool pattern = true, dense = false;
 
   Map<String, Object?> get _values => {
+        'design': design,
         'look': look.name,
         'accent': accent,
         'shape': shape.name,
@@ -80,7 +84,19 @@ class ThemeSettings extends ChangeNotifier {
         'language': language,
       };
 
+  /// Übernimmt Gespeichertes. Vor den Themes wurden auch die alten Standardfarben
+  /// gespeichert, ohne dass jemand sie gewählt hatte. Dort gelten jetzt die neuen.
+  void _load(Map<String, Object?> v) {
+    bool old(String key, String name) => v['design'] == null && v[key] is String && englishName(v[key]! as String) == name;
+    _apply({
+      ...v,
+      if (old('accent', 'Green')) 'accent': accents.keys.first,
+      if (old('background', 'Linen')) 'background': backgrounds.keys.first,
+    });
+  }
+
   void _apply(Map<String, Object?> v) {
+    if (designs.containsKey(v['design'])) design = v['design']! as String;
     look = Look.values.asNameMap()[v['look']] ?? look;
     shape = BubbleShape.values.asNameMap()[v['shape']] ?? shape;
     String? known(String key, Map<String, Object?> names) {
@@ -100,7 +116,7 @@ class ThemeSettings extends ChangeNotifier {
   void _pull() {
     final c = _client?.accountData[_type]?.content;
     if (c == null || _push != null) return;
-    _apply(c);
+    _load(c);
     _save();
     notifyListeners();
   }
@@ -117,8 +133,9 @@ class ThemeSettings extends ChangeNotifier {
     }
   }
 
-  void update({Look? look, String? accent, BubbleShape? shape, String? bubble, String? background, double? textScale, bool? pattern, bool? dense, String? language}) {
+  void update({String? design, Look? look, String? accent, BubbleShape? shape, String? bubble, String? background, double? textScale, bool? pattern, bool? dense, String? language}) {
     _apply({
+      'design': design,
       'look': look?.name,
       'accent': accent,
       'shape': shape?.name,
@@ -146,57 +163,35 @@ class ThemeSettings extends ChangeNotifier {
         Look.dark || Look.black => ThemeMode.dark,
       };
 
-  double get radius => switch (shape) { BubbleShape.round => 18, BubbleShape.soft => 12, BubbleShape.square => 4 };
+  Design get _design => designs[design]!;
+  Color get _accent => accents[accent]!;
 
-  Color ownBubble(ColorScheme s) {
-    final c = bubbleColors[bubble];
-    if (c != null) return s.brightness == Brightness.dark ? c.$2 : c.$1;
-    // Heller beziehungsweise dunkler Ton der Akzentfarbe
-    final h = HSLColor.fromColor(accents[accent]!);
-    return s.brightness == Brightness.dark
-        ? h.withSaturation((h.saturation * 0.75).clamp(0, 0.55)).withLightness(0.19).toColor()
-        : h.withSaturation(h.saturation.clamp(0, 0.62)).withLightness(0.89).toColor();
-  }
+  double get radius => _design.radius(shape);
+
+  /// Siehe [Design.joined].
+  bool get joined => _design.joined;
+
+  Color ownBubble(ColorScheme s) => switch (bubbleColors[bubble]) {
+        final c? => s.brightness == Brightness.dark ? c.$2 : c.$1,
+        null => _design.ownBubble(s, _accent),
+      };
+
+  Color otherBubble(ColorScheme s) => _design.otherBubble(s);
 
   Color chatBackground(ColorScheme s, [String? name]) {
-    final c = backgrounds[englishName(name ?? '')] ?? backgrounds[background]!;
-    if (s.brightness == Brightness.light) return c.$1;
-    return look == Look.black ? Colors.black : c.$2;
+    final own = englishName(name ?? '');
+    final c = backgrounds[backgrounds.containsKey(own) ? own : background];
+    if (s.brightness == Brightness.light) return c?.$1 ?? _design.chatBackground(s, _accent);
+    return look == Look.black ? Colors.black : c?.$2 ?? _design.chatBackground(s, _accent);
   }
 
-  ThemeData theme(Brightness brightness) {
-    final dark = brightness == Brightness.dark;
-    final seed = accents[accent]!;
-    final base = ColorScheme.fromSeed(seedColor: seed, brightness: brightness);
-    final surface = dark ? (look == Look.black ? Colors.black : const Color(0xFF121716)) : Colors.white;
-    Color step(double a) => Color.alphaBlend((dark ? Colors.white : Colors.black).withValues(alpha: a), surface);
-    final scheme = base.copyWith(
-      primary: dark ? base.primary : seed,
-      surface: surface,
-      surfaceContainerLowest: surface,
-      surfaceContainerLow: step(0.03),
-      surfaceContainer: step(0.04),
-      surfaceContainerHigh: step(0.06),
-      surfaceContainerHighest: step(0.08),
-      onSurface: dark ? const Color(0xFFE8ECEA) : const Color(0xFF12201B),
-      onSurfaceVariant: dark ? const Color(0xFFA3ADA9) : const Color(0xFF56635E),
-      outlineVariant: step(0.12),
-    );
-    return ThemeData(
-      colorScheme: scheme,
-      scaffoldBackgroundColor: surface,
-      appBarTheme: AppBarTheme(centerTitle: false, backgroundColor: surface, surfaceTintColor: Colors.transparent),
-      navigationBarTheme: NavigationBarThemeData(backgroundColor: surface, elevation: 0, height: 68),
-      navigationRailTheme: NavigationRailThemeData(backgroundColor: step(0.03)),
-      floatingActionButtonTheme:
-          FloatingActionButtonThemeData(backgroundColor: scheme.primary, foregroundColor: scheme.onPrimary),
-      bottomSheetTheme: BottomSheetThemeData(backgroundColor: step(0.02)),
-      snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
-      inputDecorationTheme: InputDecorationTheme(border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))),
-      filledButtonTheme: FilledButtonThemeData(
-          style: FilledButton.styleFrom(
-              minimumSize: const Size(64, 52), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(26)))),
-    );
+  /// Die Farben zu berechnen dauert, und die App fragt bei jeder Änderung am Konto danach.
+  final _built = <Object, ThemeData>{};
+
+  /// [design] zeigt ein anderes Theme mit denselben Einstellungen, für die Auswahl.
+  ThemeData theme(Brightness brightness, [String? design]) {
+    final d = design ?? this.design, black = look == Look.black;
+    return _built[(d, accent, brightness, black)] ??= designs[d]!.build(_accent, brightness, black: black);
   }
 
   @override

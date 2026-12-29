@@ -73,7 +73,7 @@ object Shortcuts {
                 }
             })
         } else {
-            canvas.drawColor(Color.rgb(0, 128, 105))
+            canvas.drawColor(Color.rgb(0, 102, 255))
             val text = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE; textSize = inner / 2; textAlign = Paint.Align.CENTER }
             val letter = name.firstOrNull(Char::isLetterOrDigit)?.uppercase() ?: "#"
             canvas.drawText(letter, size / 2f, size / 2f - (text.ascent() + text.descent()) / 2, text)

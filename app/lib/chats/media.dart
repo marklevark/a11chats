@@ -9,6 +9,7 @@ import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/outbox.dart';
 import '../core/poll.dart';
+import '../parts.dart';
 import 'voice.dart';
 
 /// Zuletzt gebrauchte Dateien. Was am längsten niemand wollte, fällt zuerst heraus,
@@ -199,7 +200,7 @@ class _StickerViewState extends State<_StickerView> {
             builder: (context, d) => d.hasError
                 ? _broken()
                 : !d.hasData
-                    ? const Center(child: CircularProgressIndicator())
+                    ? const Center(child: Busy())
                     : Image.memory(d.data!.bytes,
                         cacheWidth: (width * MediaQuery.devicePixelRatioOf(context)).round(),
                         fit: BoxFit.contain,
@@ -381,6 +382,7 @@ class _PollContentState extends State<PollContent> {
                       child: LinearProgressIndicator(
                           value: voters == 0 ? 0 : votes / voters,
                           minHeight: 5,
+                          stopIndicatorRadius: 0,
                           borderRadius: BorderRadius.circular(3),
                           color: color.withValues(alpha: 0.7),
                           backgroundColor: color.withValues(alpha: 0.12))),

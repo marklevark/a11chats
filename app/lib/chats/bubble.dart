@@ -57,6 +57,7 @@ class MessageBubble extends StatelessWidget {
       required this.receipts,
       required this.theme,
       required this.first,
+      this.last = true,
       required this.showName,
       this.network,
       this.showNetwork = false,
@@ -81,6 +82,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Erste Nachricht einer Folge derselben Person.
   final bool first;
+
+  /// Ob darunter eine andere Person schreibt oder ein neuer Tag beginnt.
+  final bool last;
   final bool showName;
 
   /// Netzwerk, wenn mehrere Chats zusammen angezeigt werden. Der Screenreader
@@ -134,7 +138,7 @@ class MessageBubble extends StatelessWidget {
     final t = Theme.of(context);
     final s = t.colorScheme;
     final dark = s.brightness == Brightness.dark;
-    final bg = _own ? theme.ownBubble(s) : (dark ? s.surfaceContainerHighest : s.surface);
+    final bg = _own ? theme.ownBubble(s) : theme.otherBubble(s);
     final fg = s.onSurface;
     final display = event.getDisplayEvent(timeline);
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit) && lostMedia(display) == null;
@@ -150,7 +154,9 @@ class MessageBubble extends StatelessWidget {
       }
     }
     final big = Radius.circular(theme.radius);
-    const small = Radius.circular(3);
+    // Die Ecke oben zeigt sonst den Anfang, in Gruppen rücken die Blasen dort zusammen.
+    final small = Radius.circular(theme.joined ? 5 : 3);
+    final top = first != theme.joined ? small : big, bottom = theme.joined && !last ? small : big;
     final meta = t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.7));
     final sticker = hasFile(display) && isStickerImage(display) && !event.redacted;
     final link = event.redacted ? null : LinkPreview.of(display);
@@ -209,11 +215,11 @@ class MessageBubble extends StatelessWidget {
                 decoration: BoxDecoration(
                     color: sticker ? Colors.transparent : bg,
                     borderRadius: BorderRadius.only(
-                        topLeft: !_own && first ? small : big,
-                        topRight: _own && first ? small : big,
-                        bottomLeft: big,
-                        bottomRight: big),
-                    boxShadow: sticker || dark
+                        topLeft: _own ? big : top,
+                        topRight: _own ? top : big,
+                        bottomLeft: _own ? big : bottom,
+                        bottomRight: _own ? bottom : big),
+                    boxShadow: sticker || dark || theme.joined
                         ? null
                         : [BoxShadow(color: Colors.black.withValues(alpha: 0.08), offset: const Offset(0, 1), blurRadius: 1)]),
                 // Ein Zitat und die Uhrzeit unter Medien gehen über die ganze Blase.
@@ -325,7 +331,7 @@ class MessageBubble extends StatelessWidget {
           _Progress.read => (
               Icons.done_all,
               tr('read'),
-              s.brightness == Brightness.dark ? const Color(0xFF6CBDF0) : const Color(0xFF1C7FC0)
+              s.brightness == Brightness.dark ? const Color(0xFF5CC8FF) : logoBlue
             ),
         },
     };
