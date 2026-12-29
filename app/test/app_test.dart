@@ -195,7 +195,7 @@ void main() {
     tester.view.physicalSize = const Size(1200, 4000);
     addTearDown(tester.view.reset);
     final calls = <String>[];
-    var microphone = false;
+    var microphone = false, camera = false;
     tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(const MethodChannel('a11chats/device'), (c) async {
       calls.add(c.method);
       return switch (c.method) {
@@ -204,15 +204,21 @@ void main() {
             'battery': true,
             'contacts': false,
             'microphone': microphone,
+            'camera': camera,
             'location': true,
           },
         'askMicrophone' => microphone = true,
+        'askCamera' => camera = true,
         'askContacts' => false,
         _ => null,
       };
     });
     await tester.pumpWidget(const MaterialApp(home: PermissionsPage()));
     await tester.pumpAndSettle();
+    expect(find.text('Allow'), findsNWidgets(3));
+    await tester.tap(find.text('Allow').last);
+    await tester.pumpAndSettle();
+    expect(calls, contains('askCamera'));
     expect(find.text('Allow'), findsNWidgets(2));
     await tester.tap(find.text('Allow').last);
     await tester.pumpAndSettle();

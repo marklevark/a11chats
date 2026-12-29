@@ -28,6 +28,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 
 **Alles, was ein Messenger können soll**
 - Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
+- Fotos und Videos direkt im Chat aufnehmen, vor dem Senden zuschneiden, bemalen, mit Text versehen und beschriften
 - @-Erwähnungen in Gruppen, Benachrichtigungen auf Wunsch nur bei Erwähnung
 - Entwürfe und Textbausteine
 - Linkvorschauen gehen mit raus. Dein Handy lädt sie beim Schreiben direkt von der Webseite, nie über Dritte. Im Browser gehen Links ohne Vorschau raus
@@ -35,7 +36,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Geplante Nachrichten, Fotos und Dateien, die auch bei ausgeschaltetem Handy rausgehen
 - Teilen aus anderen Apps, die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
-- Farben, Sprechblasen und Hintergründe anpassbar, Oberfläche auf Englisch und Deutsch
+- Themes, darunter Material 3 Expressive, mit anpassbaren Farben, Sprechblasen und Hintergründen, Oberfläche auf Englisch und Deutsch
 
 **Privat von Grund auf**
 - Läuft auf eigener Hardware, mit verschlüsseltem Speicher und verschlüsselter Sicherung jede Nacht

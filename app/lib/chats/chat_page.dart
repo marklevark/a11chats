@@ -21,6 +21,7 @@ import '../core/reactions.dart';
 import '../core/schedule.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';
+import '../parts.dart';
 import '../planned_page.dart';
 import '../theme.dart';
 import 'avatar.dart';
@@ -1112,7 +1113,7 @@ class _ChatPageState extends State<ChatPage> {
       ]);
 
   Widget _messages() {
-    if (_timelines.isEmpty) return const Center(child: CircularProgressIndicator());
+    if (_timelines.isEmpty) return const Center(child: Busy());
     final events = _events;
     // Bei einem Datum kann die Stelle unsichtbar sein, dann gilt die nächste sichtbare Nachricht.
     final focus = switch (_found) {
@@ -1123,7 +1124,7 @@ class _ChatPageState extends State<ChatPage> {
     if (events.isEmpty) {
       return Center(
           child: _loadingMore
-              ? const CircularProgressIndicator()
+              ? const Busy()
               : _moreFailed
                   ? _retryMore()
                   : Text(tr('No messages yet.')));
@@ -1155,7 +1156,7 @@ class _ChatPageState extends State<ChatPage> {
         if (i == rows.length) {
           return Padding(
               padding: const EdgeInsets.all(16),
-              child: Center(child: _loadingMore ? const CircularProgressIndicator() : _retryMore()));
+              child: Center(child: _loadingMore ? const Busy() : _retryMore()));
         }
         final row = rows[i];
         // Ein Stapel steht für sein ältestes Bild, das liegt auch vorn.
@@ -1168,6 +1169,10 @@ class _ChatPageState extends State<ChatPage> {
         final id = _rowId(row);
         final day = newDay ? dayLabel(e.originServerTs) : null;
         final first = newDay || older.senderId != e.senderId;
+        // Nur wo Blasen zusammenrücken, hängt die Zeile auch an der nächsten.
+        final newer = widget.theme.joined && i > 0 ? rows[i - 1].last : null;
+        final last =
+            newer == null || newer.senderId != e.senderId || dayOf(newer.originServerTs) != dayOf(e.originServerTs);
         final showNetwork = newDay || older.room.id != e.room.id;
         final bookmarked = row.any((x) => marks.contains(x.eventId));
         final marked = row.any((x) => _marked.contains(x.eventId)), choosing = _marked.isNotEmpty;
@@ -1184,7 +1189,7 @@ class _ChatPageState extends State<ChatPage> {
           timeline, day, first, many, showNetwork, bookmarked, private, canReply, //
           e.room.isGroup, e.senderFromMemoryOrFallback.calcDisplayname(), _transcripts[e.eventId], _wording.contains(e.eventId),
           _translations[e.eventId], marked, choosing, //
-          small.contains(e.room.id), widget.theme.radius, widget.theme.bubble, widget.theme.accent, language,
+          small.contains(e.room.id), last, widget.theme.design, widget.theme.radius, widget.theme.bubble, widget.theme.accent, language,
         ];
         // Ein Zitat hängt auch an der zitierten Nachricht, die Fundstelle an den Farben der Liste.
         final keep = !found && e.inReplyToEventId() == null;
@@ -1206,6 +1211,7 @@ class _ChatPageState extends State<ChatPage> {
                   receipts: read,
                   theme: widget.theme,
                   first: first,
+                  last: last,
                   showName: e.room.isGroup,
                   network: many ? e.room.network : null,
                   showNetwork: showNetwork,

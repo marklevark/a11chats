@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/i18n.dart';
 import '../core/networks.dart';
+import '../parts.dart';
 
 final _cache = <String, Future<Uint8List?>>{};
 
@@ -224,7 +225,7 @@ class _AvatarViewerState extends State<AvatarViewer> {
                     }
                     final done =
                         full.connectionState == ConnectionState.done && small.connectionState == ConnectionState.done;
-                    return done ? _missing : const Center(child: CircularProgressIndicator());
+                    return done ? _missing : const Center(child: Busy());
                   },
                 ),
               ),

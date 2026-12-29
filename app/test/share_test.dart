@@ -94,6 +94,16 @@ void main() {
     expect(topChats(rooms, u, (id) => [id], limit: 2), hasLength(2));
   });
 
+  test('Videoformate: genau genannt, als Gruppe oder gar nicht', () {
+    Room video(Map<String, Object?>? types) => room('a', 'A', 'linkedin', files: {'m.video': {'mime_types': ?types}});
+    expect(room('a', 'A', 'signal').accepts('m.video', 'video/webm'), isTrue);
+    expect(video(null).accepts('m.video', 'video/webm'), isTrue);
+    expect(video({'video/mp4': 2}).accepts('m.video', 'video/webm'), isFalse);
+    expect(video({'video/mp4': 2, 'video/*': 1}).accepts('m.video', 'video/webm'), isTrue);
+    expect(video({'video/webm': -2, 'video/*': 1}).accepts('m.video', 'video/webm'), isFalse);
+    expect(video({'video/mp4': 2}).accepts('m.image', 'image/jpeg'), isFalse);
+  });
+
   test('Bildtext nur, wo das Netzwerk ihn mitschickt', () {
     expect(room('a', 'A', 'signal').canCaption('m.image', 10), isTrue);
     final r = room('b', 'B', 'signal', files: {

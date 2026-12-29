@@ -77,3 +77,7 @@ String futureDay(DateTime t, [DateTime? now]) {
   final days = (dayOf(t).difference(dayOf(now ?? DateTime.now())).inHours / 24).round();
   return switch (days) { 0 => tr('today'), 1 => tr('tomorrow'), _ => DateFormat('EEE, $_date', language).format(t) };
 }
+
+/// Eine Stelle nach dem Komma, aber nur, wenn sie nicht null ist.
+String decimal(double v) =>
+    v.toStringAsFixed(1).replaceFirst(RegExp(r'\.0$'), '').replaceAll('.', language == 'de' ? ',' : '.');

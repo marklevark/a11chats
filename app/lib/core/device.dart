@@ -120,6 +120,8 @@ class Device {
 
   Future<bool> askMicrophone() async => await _call<bool>('askMicrophone') ?? false;
 
+  Future<bool> askCamera() async => await _call<bool>('askCamera') ?? false;
+
   Future<bool> askLocation() async => await _call<bool>('askLocation') ?? false;
 
   /// Wo das Gerät gerade ist und auf wie viele Meter genau. Null, wenn es sich nicht feststellen lässt.
@@ -135,7 +137,7 @@ class Device {
     }
   }
 
-  /// Erteilte Berechtigungen: notifications, battery, contacts, microphone, location.
+  /// Erteilte Berechtigungen: notifications, battery, contacts, microphone, camera, location.
   Future<Map<String, bool>> permissions() async =>
       (await _call<Map<Object?, Object?>>('permissions'))?.cast<String, bool>() ?? const {};
 
@@ -170,6 +172,9 @@ class Device {
   /// Kopiert eine geteilte Datei und liefert den Pfad, oder null, wenn sie größer als [limit] ist.
   Future<String?> copyShared(SharedFile f, int limit) => _call('copyShared', {'uri': f.uri, 'limit': limit});
   Future<Uint8List?> sharedThumbnail(SharedFile f) => _call('sharedThumbnail', {'uri': f.uri});
+
+  /// Erstes Bild eines aufgenommenen Videos als JPEG.
+  Future<Uint8List?> videoFrame(String path) => _call('videoFrame', {'path': path});
 
   /// Fragt nach dem Ordner mit den Stickern von WhatsApp. Android merkt sich die Freigabe.
   Future<bool> askStickerFolder() async => await _call<bool>('askStickerFolder') ?? false;
