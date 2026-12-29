@@ -137,7 +137,7 @@ void main() {
     await settle(t);
   }
 
-  testWidgets('Kamera: neben dem leeren Feld und unter Anhängen, der Text geht als Beschriftung mit', (t) async {
+  testWidgets('Kamera: nur unter Anhängen, der Text geht als Beschriftung mit', (t) async {
     final folder = Directory.systemTemp.createTempSync('a11-camera');
     addTearDown(() => folder.deleteSync(recursive: true));
     CameraPlatform.instance = FakeCamera(folder, Uint8List.fromList(img.encodeJpg(img.Image(width: 30, height: 40))));
@@ -149,10 +149,9 @@ void main() {
     }
 
     await chat(t);
-    expect(find.byTooltip('Camera'), findsOneWidget);
+    expect(find.byTooltip('Camera'), findsNothing);
     await t.enterText(field, 'Schau mal');
     await t.pump();
-    expect(find.byTooltip('Camera'), findsNothing);
     await t.tap(find.byTooltip('Attach a file'));
     await settle(t);
     await t.tap(find.text('Camera'));
@@ -181,7 +180,9 @@ void main() {
       final attach = find.byTooltip('Attach a file'), sticker = find.byTooltip('Stickers and GIFs');
       final editable = find.descendant(of: field, matching: find.byType(EditableText));
       expect(sticker, findsOneWidget);
-      expect(t.getRect(editable).left, t.getRect(field).left + side + 8);
+      expect(t.getRect(editable).left, t.getRect(field).left + 16);
+      expect(t.getRect(field).right - t.getRect(editable).right, side * 2 + 8);
+      expect(t.getRect(sticker).right, lessThanOrEqualTo(t.getRect(attach).left), reason: 'neben der Büroklammer');
       await t.enterText(field, 'Kurz');
       await t.pump();
       final state = t.state(editable);

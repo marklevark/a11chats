@@ -29,6 +29,7 @@ import 'dialogs.dart';
 import 'link_preview.dart';
 import 'place_card.dart';
 import 'shots.dart';
+import 'sticker_icon.dart';
 import 'stickers.dart';
 import 'voice.dart';
 import '../core/i18n.dart';
@@ -522,7 +523,7 @@ class _ComposerState extends State<Composer> {
       showDragHandle: true,
       builder: (c) {
         final s = Theme.of(context).colorScheme;
-        Widget item(IconData icon, String label, Color color, Future<void> Function() action) => InkWell(
+        Widget item(Widget icon, String label, Color color, Future<void> Function() action) => InkWell(
             borderRadius: BorderRadius.circular(16),
             onTap: () {
               Navigator.pop(c);
@@ -532,7 +533,7 @@ class _ComposerState extends State<Composer> {
                 width: 92,
                 height: 96,
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-                  CircleAvatar(radius: 26, backgroundColor: color, foregroundColor: Colors.white, child: Icon(icon)),
+                  CircleAvatar(radius: 26, backgroundColor: color, foregroundColor: Colors.white, child: icon),
                   const SizedBox(height: 8),
                   Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ])));
@@ -540,16 +541,16 @@ class _ComposerState extends State<Composer> {
             child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                 child: Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 8, children: [
-                  if (_camera) item(Icons.photo_camera_outlined, tr('Camera'), const Color(0xFFC2185B), _capture),
-                  item(Icons.photo_library_outlined, tr('Gallery'), const Color(0xFF7A4FA3), () => _files(FileType.media)),
-                  item(Icons.description_outlined, tr('File'), const Color(0xFF2F5BA8), () => _files(FileType.any)),
+                  if (_camera) item(const Icon(Icons.photo_camera_outlined), tr('Camera'), const Color(0xFFC2185B), _capture),
+                  item(const Icon(Icons.photo_library_outlined), tr('Gallery'), const Color(0xFF7A4FA3), () => _files(FileType.media)),
+                  item(const Icon(Icons.description_outlined), tr('File'), const Color(0xFF2F5BA8), () => _files(FileType.any)),
                   if (_stickers && widget.edit == null)
-                    item(Icons.sticky_note_2_outlined, tr('Sticker'), const Color(0xFF3F6B2A), _sticker),
+                    item(const StickerIcon(), tr('Sticker'), const Color(0xFF3F6B2A), _sticker),
                   if (_room.can('location_message') && widget.edit == null)
-                    item(Icons.location_on_outlined, tr('Location'), const Color(0xFFB3423A), _place),
-                  if (_room.can('poll')) item(Icons.poll_outlined, tr('Poll'), const Color(0xFF96690A), _poll),
-                  if (widget.edit == null) item(Icons.schedule_send_outlined, tr('Later'), s.primary, _later),
-                  item(Icons.short_text, tr('Snippets'), const Color(0xFF00796B), _snippets),
+                    item(const Icon(Icons.location_on_outlined), tr('Location'), const Color(0xFFB3423A), _place),
+                  if (_room.can('poll')) item(const Icon(Icons.poll_outlined), tr('Poll'), const Color(0xFF96690A), _poll),
+                  if (widget.edit == null) item(const Icon(Icons.schedule_send_outlined), tr('Later'), s.primary, _later),
+                  item(const Icon(Icons.short_text), tr('Snippets'), const Color(0xFF00796B), _snippets),
                 ])));
       });
 
@@ -648,11 +649,8 @@ class _ComposerState extends State<Composer> {
     final recording = _recorder != null;
     final plan = hasText && !recording && widget.edit == null ? _plan : null;
     final voice = _room.canSendType('org.matrix.msc3245.voice') || _room.canSendType('m.audio');
-    // Nur, solange nichts geschrieben ist, danach gehört der Platz dem Text. Beides steht auch unter Anhängen.
-    final unwritten = !hasText && widget.edit == null;
-    final stickers = unwritten && _stickers;
-    // Am Computer reicht der Weg über Anhängen.
-    final camera = Device.handheld && unwritten && _camera;
+    // Nur, solange nichts geschrieben ist, danach gehört der Platz dem Text. Sticker stehen auch unter Anhängen.
+    final stickers = !hasText && widget.edit == null && _stickers;
     return SafeArea(
       top: false,
       child: Padding(
@@ -706,8 +704,8 @@ class _ComposerState extends State<Composer> {
                       else
                         LayoutBuilder(builder: (context, box) {
                           final side = _sideWidth(t);
-                          final before = stickers ? side + 8 : 16.0, after = (camera ? side * 2 : side) + 8;
-                          final below = _needsWidth(context, box.maxWidth, before + after);
+                          final after = (stickers ? side * 2 : side) + 8;
+                          final below = _needsWidth(context, box.maxWidth, 16 + after);
                           // Die Knöpfe liegen über dem Feld. So bleiben sie an ihrem Platz und das Feld behält
                           // Fokus und Tastatur, wenn der Text die ganze Breite bekommt.
                           return Stack(alignment: Alignment.bottomCenter, children: [
@@ -739,21 +737,15 @@ class _ComposerState extends State<Composer> {
                                             border: InputBorder.none,
                                             contentPadding: below
                                                 ? EdgeInsetsDirectional.fromSTEB(16, 14, 16, side)
-                                                : EdgeInsetsDirectional.fromSTEB(before, 14, after, 14))))),
+                                                : EdgeInsetsDirectional.fromSTEB(16, 14, after, 14))))),
                             Row(children: [
+                              const Spacer(),
                               if (stickers)
                                 _side(IconButton(
                                     tooltip: tr('Stickers and GIFs'),
                                     color: s.onSurfaceVariant,
                                     onPressed: _sticker,
-                                    icon: const Icon(Icons.sticky_note_2_outlined))),
-                              const Spacer(),
-                              if (camera)
-                                _side(IconButton(
-                                    tooltip: tr('Camera'),
-                                    color: s.onSurfaceVariant,
-                                    onPressed: _capture,
-                                    icon: const Icon(Icons.photo_camera_outlined))),
+                                    icon: const StickerIcon())),
                               _side(IconButton(
                                   tooltip: tr('Attach a file'),
                                   color: s.onSurfaceVariant,
