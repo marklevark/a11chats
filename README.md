@@ -54,10 +54,10 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 <table>
   <tr><th width="50%">A11Chats</th><th width="50%">Material 3 Expressive</th></tr>
   <tr>
-    <td><img src="docs/images/theme-classic.webp" width="100%" alt="The A11Chats theme with a green accent color: a light chat list on white and a dark chat with green bubbles"></td>
-    <td><img src="docs/images/theme-expressive.webp" width="100%" alt="The Material 3 Expressive theme in plum: a light chat list in rounded groups on a tinted page and a dark chat with very round bubbles"></td>
+    <td><img src="docs/images/theme-classic.webp" width="400" alt="The A11Chats theme with a green accent color: a light chat list on white and a dark chat with green bubbles"></td>
+    <td><img src="docs/images/theme-expressive.webp" width="400" alt="The Material 3 Expressive theme in plum: a light chat list in rounded groups on a tinted page and a dark chat with very round bubbles"></td>
   </tr>
-  <tr><td align="center" valign="top">Calm, neutral surfaces with a strong accent color. The default, shown here in green</td><td align="center" valign="top">Tinted surfaces, vivid colors and large, round shapes, shown here in plum</td></tr>
+  <tr><td align="center" valign="top">Calm, neutral surfaces with a strong accent color.<br>The default, shown here in green</td><td align="center" valign="top">Tinted surfaces, vivid colors and large, round shapes.<br>Shown here in plum</td></tr>
 </table>
 
 Each theme comes in light, dark and black. You choose the accent color, bubble color and shape, chat background and text size, and your choice applies on all your devices.
