@@ -167,6 +167,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     final t = Theme.of(context);
     final accounts = _accounts[n.id];
     final account = accounts?.firstOrNull;
+    final blocked = account?.blocked;
     final error = _errors[n.id];
     final left = _stalled.contains(n.id) ? 0 : _left[n.id] ?? 0;
     final off = _off[n.id];
@@ -183,6 +184,8 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
                     ? tr('Connecting …')
                 : account.ok
                     ? (account.name.isEmpty ? tr('Connected') : tr('Connected as {0}', [account.name]))
+                : blocked != null
+                    ? n.todo(blocked)
                     : tr('Connection lost. Please connect again.'));
     final loading = account != null && account.ok ? widget.imports?.active[n.id] : null;
     final bad = error != null || (account != null && !account.ok);
@@ -221,7 +224,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
                     label: Text(tr('Choose servers')))),
         ])),
         const SizedBox(width: 12),
-        if (accounts != null && (account == null || !account.ok))
+        if (accounts != null && (account == null || !account.ok && blocked == null))
           FilledButton.tonal(onPressed: left > 0 ? null : () => _connect(n), child: Text(tr('Connect')))
         else if (account != null)
           TextButton(onPressed: () => _disconnect(n, account), child: Text(tr('Disconnect')))

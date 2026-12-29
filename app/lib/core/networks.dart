@@ -32,6 +32,11 @@ class NetworkStyle {
 
   String get hint => tr(kIsWeb ? _webHint ?? _scan ?? _appHint : _appHint);
 
+  /// Was in der Original-App zu tun ist, mit dem Text der Bridge, wenn sie einen schickt.
+  String todo(String message) => message.isEmpty
+      ? tr('{0} is waiting for you to confirm something. Please open the {0} app.', [name])
+      : trBridge(message);
+
   /// Hinweis über einem QR-Code.
   String get scanHint => _scan == null ? hint : tr(_scan);
 }

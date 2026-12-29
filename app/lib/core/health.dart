@@ -17,7 +17,12 @@ class Health extends ChangeNotifier {
     try {
       for (final MapEntry(:key, :value) in (jsonDecode(saved) as Map<String, dynamic>).entries) {
         final v = value as Map;
-        _open[key] = (since: DateTime.fromMillisecondsSinceEpoch(v['since'] as int), told: v['told'] as bool, signedOut: v['out'] as bool);
+        _open[key] = (
+          since: DateTime.fromMillisecondsSinceEpoch(v['since'] as int),
+          told: v['told'] as bool,
+          signedOut: v['out'] as bool,
+          blocked: v['blocked'] as String?
+        );
       }
     } catch (_) {
       // Dann beginnt die Beobachtung neu.
@@ -29,7 +34,8 @@ class Health extends ChangeNotifier {
   final DateTime Function() _now;
 
   /// Was gerade nicht verbunden ist, seit wann, und ob das schon gemeldet wurde.
-  final _open = <String, ({DateTime since, bool told, bool signedOut})>{};
+  /// Zu blocked siehe [Account.blocked].
+  final _open = <String, ({DateTime since, bool told, bool signedOut, String? blocked})>{};
 
   /// Aussetzer beheben die Bridges meist selbst. Erst danach lohnt sich ein Hinweis.
   static const patience = Duration(minutes: 30);
@@ -45,9 +51,12 @@ class Health extends ChangeNotifier {
   /// Muss man sich dort neu anmelden, oder fehlt nur gerade die Verbindung?
   bool signedOut(NetworkStyle n) => _open[n.id]?.signedOut ?? false;
 
-  String describe(NetworkStyle n) => signedOut(n)
-      ? tr('{0} is disconnected. New messages don\'t arrive until you connect it again.', [n.name])
-      : tr('{0} has had no connection for a while. New messages may be missing.', [n.name]);
+  String describe(NetworkStyle n) => switch (_open[n.id]) {
+        final o? when o.blocked != null => n.todo(o.blocked!),
+        _ when signedOut(n) =>
+          tr('{0} is disconnected. New messages don\'t arrive until you connect it again.', [n.name]),
+        _ => tr('{0} has had no connection for a while. New messages may be missing.', [n.name]),
+      };
 
   /// Fragt alle Bridges. Ist der Server nicht erreichbar, bleibt der letzte Stand.
   Future<void> check({bool notify = false}) async {
@@ -72,10 +81,15 @@ class Health extends ChangeNotifier {
       if (old.told) await Device.instance.cancelNetwork(id);
     } else {
       final old = _open[id];
-      _open[id] = (since: old?.since ?? _now(), told: old?.told ?? false, signedOut: bad.any((a) => a.signedOut));
+      _open[id] = (
+        since: old?.since ?? _now(),
+        told: old?.told ?? false,
+        signedOut: bad.any((a) => a.signedOut),
+        blocked: bad.map((a) => a.blocked).nonNulls.firstOrNull
+      );
       if (notify && _due(id) && !_open[id]!.told) {
         final n = networkStyles[id]!;
-        _open[id] = (since: _open[id]!.since, told: true, signedOut: _open[id]!.signedOut);
+        _open[id] = (since: _open[id]!.since, told: true, signedOut: _open[id]!.signedOut, blocked: _open[id]!.blocked);
         await Device.instance.notifyNetwork(id, n.name, describe(n));
       }
     }
@@ -84,7 +98,12 @@ class Health extends ChangeNotifier {
         _key,
         jsonEncode({
           for (final MapEntry(:key, :value) in _open.entries)
-            key: {'since': value.since.millisecondsSinceEpoch, 'told': value.told, 'out': value.signedOut}
+            key: {
+              'since': value.since.millisecondsSinceEpoch,
+              'told': value.told,
+              'out': value.signedOut,
+              'blocked': ?value.blocked
+            }
         }));
     if (!_closed) notifyListeners();
   }

@@ -84,13 +84,19 @@ class Account {
       : id = j['id'] as String,
         name = j['name'] as String? ?? '',
         state = (j['state'] as Map?)?['state_event'] as String? ?? '',
-        error = (j['state'] as Map?)?['error'] as String? ?? '';
-  final String id, name, state, error;
+        error = (j['state'] as Map?)?['error'] as String? ?? '',
+        message = (j['state'] as Map?)?['message'] as String? ?? '',
+        _action = (j['state'] as Map?)?['user_action'] as String? ?? '';
+  final String id, name, state, error, message, _action;
 
   /// Das Netzwerk hat die Anmeldung beendet, von allein kommt sie nicht zurück.
   bool get signedOut => const {'BAD_CREDENTIALS', 'LOGGED_OUT'}.contains(state);
 
-  /// Nur hier hilft erneutes Anmelden. Alles andere stellt die Bridge selbst wieder her.
+  /// Das Netzwerk wartet auf etwas in seiner eigenen App, etwa die Zustimmung zu neuen Bedingungen.
+  /// Die Anmeldung gilt weiter, danach geht es von allein weiter. Der Text sagt, was fehlt, und kann leer sein.
+  String? get blocked => !ok && _action == 'OPEN_NATIVE' ? message : null;
+
+  /// Ist es das nicht, hilft erneutes Anmelden, außer bei [blocked]. Aussetzer behebt die Bridge selbst.
   bool get ok => !const {'BAD_CREDENTIALS', 'LOGGED_OUT', 'UNKNOWN_ERROR'}.contains(state);
 
   /// Noch nicht bereit. Direkt nach der Anmeldung meldet die Bridge einige Sekunden lang gar keinen Stand.
