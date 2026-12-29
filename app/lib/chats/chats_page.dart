@@ -518,6 +518,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                     fillColor: DesignParts.of(context).raised ?? t.colorScheme.surfaceContainerHigh,
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
         const UpdateLine(),
+        ReloadLine(sending: () => widget.account.outbox.busy),
         _ImportLine(widget.account.imports, onTap: widget.onOpenNetworks),
         for (final key in _health.down) _Warning(_health.describe(key), onTap: widget.onOpenNetworks),
         if (_backup.problem)

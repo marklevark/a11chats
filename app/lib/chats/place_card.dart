@@ -12,17 +12,15 @@ import '../core/device.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../core/place.dart';
+import '../core/server_fetch.dart';
 import '../core/updates.dart' show repo;
 
 /// Kartenbilder von OpenStreetMap. Nur für Orte, die gerade zu sehen sind.
 class MapTiles {
-  /// Im Test ohne Internet.
-  @visibleForTesting
-  static http.Client client = http.Client();
-
   /// OpenStreetMap verlangt vom Browser die Adresse der Seite, also des eigenen Servers.
-  /// Die soll niemand erfahren, deshalb bleibt die Karte dort weg.
-  static bool get allowed => !kIsWeb;
+  /// Die soll niemand erfahren, deshalb holt der Server die Bilder dort. Im Test ohne Internet.
+  @visibleForTesting
+  static http.Client client = kIsWeb ? ServerFetch() : http.Client();
 
   /// So möchte OpenStreetMap Apps erkennen. Über den Nutzer steht nichts darin.
   static const _agent = {'User-Agent': 'A11Chats (+https://github.com/$repo)'};
@@ -169,7 +167,7 @@ class PlaceCard extends StatelessWidget {
                       child: InkWell(
                           onTap: point == null ? null : () => openMap(point, p.name),
                           child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                            if (point != null && MapTiles.allowed) MapPicture(client: event.room.client, point: point),
+                            if (point != null) MapPicture(client: event.room.client, point: point),
                             Padding(
                                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
                                 child: Row(children: [
@@ -285,11 +283,10 @@ class _PlaceSheetState extends State<PlaceSheet> {
                   Expanded(child: Text(tr('Finding your location …'), style: t.bodyLarge)),
                 ])
               else ...[
-                if (MapTiles.allowed)
-                  Center(
-                      child: ClipRRect(
-                          borderRadius: BorderRadius.circular(14),
-                          child: MapPicture(client: widget.client, point: point, height: 190))),
+                Center(
+                    child: ClipRRect(
+                        borderRadius: BorderRadius.circular(14),
+                        child: MapPicture(client: widget.client, point: point, height: 190))),
                 if (accuracy != null)
                   Padding(
                       padding: const EdgeInsets.only(top: 10),

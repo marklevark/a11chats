@@ -729,7 +729,7 @@ class _ComposerState extends State<Composer> {
                                           border: InputBorder.none,
                                           contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14)))))),
                           // Wie in WhatsApp nur, solange nichts geschrieben ist. Am Computer reicht der Weg über Anhängen.
-                          if (Device.android && !hasText && widget.edit == null && _camera)
+                          if (Device.handheld && !hasText && widget.edit == null && _camera)
                             _side(IconButton(
                                 tooltip: tr('Camera'),
                                 color: s.onSurfaceVariant,

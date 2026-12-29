@@ -9,27 +9,89 @@ import 'package:web/web.dart';
 
 Future<bool> askPermission() async => (await Notification.requestPermission().toDart).toDart == 'granted';
 
-/// Was gerade zu sehen ist, damit es sich wieder schließen lässt.
+/// Über den Service Worker bekommen Meldungen Knöpfe und überstehen das Neuladen. Null, wo es keinen gibt.
+final Future<ServiceWorkerRegistration?> _worker = () async {
+  if (!window.navigator.has('serviceWorker')) return null;
+  try {
+    await window.navigator.serviceWorker.register('notifications.js'.toJS).toDart;
+    return await window.navigator.serviceWorker.ready.toDart;
+  } catch (_) {
+    return null;
+  }
+}();
+
+/// Was ohne Service Worker gerade zu sehen ist, damit es sich wieder schließen lässt.
 final _shown = <String, Notification>{};
 
-void show(String tag, String title, String body, void Function() onClick, {Uint8List? picture}) {
-  if (Notification.permission != 'granted') return;
-  final own = picture == null ? null : URL.createObjectURL(Blob([picture.toJS].toJS));
-  // Ohne renotify ersetzt eine weitere Nachricht im selben Chat die alte Meldung lautlos.
-  final n = _shown[tag] = Notification(
-      title, NotificationOptions(body: body, tag: tag, renotify: true, icon: own ?? 'icons/Icon-192.png'));
-  // Der Browser lädt das Bild erst nach dem Anzeigen.
-  if (own != null) Timer(const Duration(minutes: 1), () => URL.revokeObjectURL(own));
-  n.onclick = ((Event _) {
-    window.focus();
-    close(tag);
-    onClick();
-  }).toJS;
+void Function(String tag, String action, String text) _onClick = (_, _, _) {};
+
+/// Meldet Klicks auf Benachrichtigungen. [action] ist reply, read oder leer, [text] die Antwort.
+void onNotification(void Function(String tag, String action, String text) clicked) {
+  _onClick = clicked;
+  if (!window.navigator.has('serviceWorker')) return;
+  window.navigator.serviceWorker.addEventListener(
+      'message',
+      ((MessageEvent e) {
+        final d = e.data as JSObject;
+        String text(String key) => (d[key] as JSString?)?.toDart ?? '';
+        clicked(text('tag'), text('action'), text('text'));
+      }).toJS);
+  _worker.ignore();
 }
 
-void close(String tag) => _shown.remove(tag)?.close();
+/// Holt den Klick ab, der diese Seite geöffnet hat.
+Future<void> takeClick() async => (await _worker)?.active?.postMessage('ready'.toJS);
 
-void closeAll() => [..._shown.keys].forEach(close);
+/// [reply] und [read] beschriften die Knöpfe, ohne sie gibt es keine.
+Future<void> show(String tag, String title, String body, {Uint8List? picture, String? reply, String? read}) async {
+  if (Notification.permission != 'granted') return;
+  final own = picture == null ? null : URL.createObjectURL(Blob([picture.toJS].toJS));
+  // Der Browser lädt das Bild erst nach dem Anzeigen.
+  if (own != null) Timer(const Duration(minutes: 1), () => URL.revokeObjectURL(own));
+  // Ohne renotify ersetzt eine weitere Nachricht im selben Chat die alte Meldung lautlos.
+  final options = NotificationOptions(body: body, tag: tag, renotify: true, icon: own ?? 'icons/Icon-192.png');
+  final worker = await _worker;
+  if (worker == null) {
+    final n = _shown[tag] = Notification(title, options);
+    n.onclick = ((Event _) {
+      window.focus();
+      close(tag);
+      _onClick(tag, '', '');
+    }).toJS;
+    return;
+  }
+  options.actions = [
+    // Wo der Browser es kann, lässt sich die Antwort gleich in der Meldung schreiben.
+    if (reply != null) NotificationAction(action: 'reply', title: reply)..['type'] = 'text'.toJS,
+    if (read != null) NotificationAction(action: 'read', title: read),
+  ].toJS;
+  await worker.showNotification(title, options).toDart;
+}
+
+Future<List<Notification>> _open([String? tag]) async {
+  final worker = await _worker;
+  if (worker == null) return const [];
+  final options = tag == null ? GetNotificationOptions() : GetNotificationOptions(tag: tag);
+  return (await worker.getNotifications(options).toDart).toDart;
+}
+
+/// Kennungen aller Meldungen, die noch zu sehen sind, auch von vor dem Neuladen.
+Future<List<String>> shown() async => [..._shown.keys, for (final n in await _open()) n.tag];
+
+Future<void> close(String tag) async {
+  _shown.remove(tag)?.close();
+  for (final n in await _open(tag)) {
+    n.close();
+  }
+}
+
+Future<void> closeAll() async {
+  for (final tag in await shown()) {
+    await close(tag);
+  }
+}
+
+void reload() => window.location.reload();
 
 /// Ein Rechtsklick gehört der App, sonst läge das Menü des Browsers über ihrem. In Textfeldern
 /// bleibt es: Dort bietet es Einfügen und die Rechtschreibprüfung an.

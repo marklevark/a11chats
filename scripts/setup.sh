@@ -205,6 +205,9 @@ modules:
   # Stand der Sicherung für die App
   - module: a11_backup.Backup
     config: { owner: '@$OWNER:$SERVER_NAME', ready: $backup }
+  # Linkvorschauen und Kartenbilder für die Web-App
+  - module: a11_web.Web
+    config: { owner: '@$OWNER:$SERVER_NAME' }
 $update
 $push
 app_service_config_files:
