@@ -595,8 +595,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
     final s = t.colorScheme;
     final last = r.lastEvent;
     final unread = person.any(_unread.has);
-    final counts = [for (final x in person) _unread.of(x)];
-    final count = counts.fold(0, (n, c) => n + c.count);
+    final count = person.fold(0, (n, x) => n + _unread.of(x));
     final typing = person.any((x) => x.othersTyping);
     final own = last != null && last.senderId == _client.userID;
     final open = wide && person.any((x) => x.id == _selected);
@@ -615,7 +614,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
         : reaction != null
             ? _reacted(r, reaction, preview(last))
             : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
-    final number = count > 0 ? '$count${counts.any((c) => c.more) ? '+' : ''}' : null;
+    final number = count > 0 ? QuietUnread.label(count) : null;
     final signs = [
       if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),
       if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted'))

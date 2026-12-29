@@ -640,7 +640,26 @@ void main() {
     // ignore: invalid_use_of_internal_member
     r.prev_batch = 'weiter';
     await arrives([for (var i = 0; i < 3; i++) text(r, '\$l$i', 'Danach $i', 180 + i)]);
-    expect(find.descendant(of: badge, matching: find.text('3+')), findsOneWidget);
+    expect(find.descendant(of: badge, matching: find.text('3')), findsOneWidget, reason: 'der Server ist nicht erreichbar');
+    // Der Server kennt das Stück bis zur gelesenen Nachricht.
+    c.older = [text(r, r'$m1', 'Davor', 170), text(r, r'$m0', 'Davor', 169), text(r, r'$n4', 'Gelesen', 41), text(r, r'$n1', 'Alt', 40)];
+    await arrives([text(r, r'$l3', 'Danach 3', 183)]);
+    expect(find.descendant(of: badge, matching: find.text('6')), findsOneWidget);
+    c.older = [for (var i = 40; i > 0; i--) text(r, '\$k$i', 'Davor', 130 + i)];
+    await arrives([text(r, r'$l4', 'Danach 4', 184)]);
+    expect(find.descendant(of: badge, matching: find.text('9+')), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Ab zehn ungelesenen Nachrichten steht überall 9+', (t) async {
+    for (final (i, n) in [9, 10, 120].indexed) {
+      // ignore: invalid_use_of_internal_member
+      rooms[i].notificationCount = n;
+    }
+    await list(t);
+    final badge = find.byType(Badge);
+    expect(find.descendant(of: badge, matching: find.text('9')), findsOneWidget);
+    expect(find.descendant(of: badge, matching: find.text('9+')), findsNWidgets(2));
     await close(t);
   });
 
@@ -1366,6 +1385,14 @@ class _Client extends Client {
   final _Database db;
   final List<_Delayed> delayed;
   static int _next = 0;
+
+  /// Was vor dem liegt, was auf dem Gerät ist. Ohne Liste ist der Server nicht erreichbar.
+  List<Event>? older;
+  @override
+  Future<GetRoomEventsResponse> getRoomEvents(RoomId roomId, Direction dir,
+          {String? from, String? to, int? limit, String? filter}) async =>
+      GetRoomEventsResponse(
+          chunk: [for (final e in older ?? (throw StateError('offline'))) MatrixEvent.fromJson(e.toJson())], start: from!);
 
   /// Was zuletzt in den Kontodaten gelandet ist.
   static final saved = <String, String>{};
