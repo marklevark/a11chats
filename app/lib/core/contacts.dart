@@ -83,27 +83,32 @@ class Contacts {
   final Client client;
   final _cache = <String, List<Contact>>{};
 
-  Future<List<Contact>> of(String network, {bool refresh = false}) async {
-    if (!refresh && _cache[network] != null) return _cache[network]!;
-    final list = await api.contacts(network);
+  /// Kontakte eines Kontos, siehe [Account.id].
+  Future<List<Contact>> of(String network, {String? login, bool refresh = false}) async {
+    final key = '$network/$login';
+    if (!refresh && _cache[key] != null) return _cache[key]!;
+    final list = await api.contacts(network, login: login);
     list.sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase()));
-    return _cache[network] = list;
+    return _cache[key] = list;
   }
 
   final _everyone = <String, Future<List<Contact>>>{};
 
   /// Auch Personen, die nicht im Telefonbuch stehen. Nur sie haben sonst weder Nummer noch Namen.
-  Future<List<Contact>> _known(String network) => _everyone[network] ??= () async {
+  Future<List<Contact>> _known(String network, String? login) => _everyone['$network/$login'] ??= () async {
         final out = <Contact>[];
         // Nur WhatsApp sucht ohne Text im eigenen Verzeichnis, andere fragen dafür ihren Anbieter.
-        for (final load in [() => of(network), if (network == 'whatsapp') () => api.searchUsers(network, '')]) {
+        for (final load in [
+          () => of(network, login: login),
+          if (network == 'whatsapp') () => api.searchUsers(network, '', login: login),
+        ]) {
           try {
             out.addAll(await load());
           } on ApiException {
             // Nicht jedes Netzwerk liefert eine Kontaktliste.
           }
         }
-        if (out.isEmpty) _everyone.remove(network)?.ignore();
+        if (out.isEmpty) _everyone.remove('$network/$login')?.ignore();
         return out;
       }();
 
@@ -112,14 +117,14 @@ class Contacts {
     final net = room.network?.id;
     final other = room.directChatMatrixID;
     if (net == null || other == null) return null;
-    return _find(net, other, room.title, room: room.id, avatar: room.avatar);
+    return _find(net, room.login, other, room.title, room: room.id, avatar: room.avatar);
   }
 
   /// Jemand aus einer Gruppe, auch ohne Direktchat.
-  Future<Contact> forMember(String network, String user, String name) => _find(network, user, name);
+  Future<Contact> forMember(Room group, String user, String name) => _find(group.network!.id, group.login, user, name);
 
-  Future<Contact> _find(String net, String other, String title, {String? room, Uri? avatar}) async {
-    final hits = [for (final c in await _known(net)) if (room != null && c.room == room || c.mxid == other) c];
+  Future<Contact> _find(String net, String? login, String other, String title, {String? room, Uri? avatar}) async {
+    final hits = [for (final c in await _known(net, login)) if (room != null && c.room == room || c.mxid == other) c];
     final hit = hits.firstOrNull;
     final phone = hits.map((c) => c.phone).nonNulls.firstOrNull ?? phoneFromId(other) ?? normalPhone(title);
     return Contact(

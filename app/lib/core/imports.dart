@@ -52,6 +52,9 @@ class Imports extends ChangeNotifier with WidgetsBindingObserver {
   final Session _session;
   final http.Client _http;
   Map<String, ImportProgress> active = const {};
+
+  /// Hält der Server die Chats mehrerer Konten eines Netzwerks getrennt? Null, solange das nicht bekannt ist.
+  bool? separate;
   Timer? _timer;
   bool _closed = false;
 
@@ -66,12 +69,14 @@ class Imports extends ChangeNotifier with WidgetsBindingObserver {
       final r = await _http.get(_session.server.replace(path: '/_matrix/client/unstable/org.a11chats/import'),
           headers: {'Authorization': 'Bearer ${_session.token}'}).timeout(const Duration(seconds: 20));
       if (r.statusCode == 200) {
-        final all = ((jsonDecode(r.body) as Map)['networks'] as Map).cast<String, dynamic>();
+        final body = jsonDecode(r.body) as Map;
+        separate = body['accounts'] == true;
+        final all = (body['networks'] as Map).cast<String, dynamic>();
         active = {for (final MapEntry(:key, :value) in all.entries) key: ImportProgress.fromJson((value as Map).cast())};
         if (!_closed) notifyListeners();
       } else if (r.statusCode == 404) {
         // Ältere Server kennen die Abfrage nicht.
-        known = false;
+        known = separate = false;
       }
     } catch (_) {
       // Ohne Netz bleibt der letzte Stand stehen.

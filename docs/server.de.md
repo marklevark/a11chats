@@ -29,7 +29,7 @@ Das Skript fragt nach Adresse, Benutzername und Passwort (mindestens 12 Zeichen)
 
 Der Proxy lauscht auf `HTTP_BIND`. Den Tunnel oder Reverse Proxy dorthin zeigen lassen, oder `compose.tunnel.yml` nutzen, wenn er selbst in Docker läuft. Alle Einstellungen stehen in `.env`, erklärt in [.env.example](../.env.example).
 
-WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden. Telegram und Discord müssen vorher eingeschaltet werden.
+WhatsApp und die anderen Netzwerke werden anschließend in der App verbunden. Telegram und Discord müssen vorher eingeschaltet werden. Je Netzwerk sind mehrere Konten möglich, jedes behält seine eigenen Chats.
 
 ## Telegram und Discord
 
@@ -57,7 +57,7 @@ Die Netzwerke liefern ältere Nachrichten nur beim Verbinden. Bei WhatsApp wird 
 
 Bei Telegram, Messenger und Instagram kommen je Chat die letzten 200 Nachrichten, bei Discord die letzten 100. Für verschlüsselte Chats im Messenger fragt die App beim Verbinden nach der PIN für den sicheren Speicher.
 
-Beim Trennen werden die Chats des Netzwerks aus A11Chats entfernt.
+Beim Trennen eines Kontos werden seine Chats aus A11Chats entfernt.
 
 ## Verschlüsselung
 

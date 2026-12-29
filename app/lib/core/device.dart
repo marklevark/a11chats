@@ -6,6 +6,7 @@ import 'package:matrix/matrix.dart' show MatrixFile;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
+import 'accounts.dart';
 import 'i18n.dart';
 import 'networks.dart';
 import 'browser_stub.dart' if (dart.library.js_interop) 'browser.dart' as web;
@@ -210,9 +211,10 @@ class Device {
       required String text,
       required DateTime at,
       required bool group,
+      String? account,
       Uint8List? picture}) async {
     if (kIsWeb) {
-      return web.show(room, title, group ? '$sender: $text' : text, () => _opened.add(room), picture: picture);
+      return web.show(room, withAccount(title, account), group ? '$sender: $text' : text, () => _opened.add(room), picture: picture);
     }
     await _call<void>('notify', {
       'room': room,
@@ -221,11 +223,12 @@ class Device {
       'text': text,
       'time': at.millisecondsSinceEpoch,
       'group': group,
+      'account': account,
       'picture': picture,
     });
   }
 
-  /// Meldet, dass ein Netzwerk nicht mehr verbunden ist. Eine neue Meldung ersetzt die alte.
+  /// Meldet, dass ein Netzwerk oder ein Konto dort nicht mehr verbunden ist. Eine neue Meldung ersetzt die alte.
   Future<void> notifyNetwork(String id, String title, String text) async => kIsWeb
       ? web.show(_networkTag(id), title, text, () => _networks.add(null))
       : await _call<void>('notifyNetwork', {'id': id, 'title': title, 'text': text});

@@ -943,7 +943,7 @@ class _ChatPageState extends State<ChatPage> {
     final s = t.colorScheme;
     final store = widget.account.store;
     final typing = widget.rooms.any((r) => r.othersTyping);
-    final names = {for (final r in widget.rooms) ?r.network?.name}.join(', ');
+    final names = {for (final r in widget.rooms) ?r.networkName}.join(', ');
     final members = _room.isGroup ? tr('{0} members', [_room.summary.mJoinedMemberCount ?? 0]) : '';
     final sub = typing ? tr('typing …') : [names, members].where((x) => x.isNotEmpty).join(', ');
     final canCall = _room.isDirectChat && _room.network != null;
@@ -1090,7 +1090,7 @@ class _ChatPageState extends State<ChatPage> {
             child: Row(spacing: 6, children: [
               chip(tr('All'), null, _only == null, () => _filter(null)),
               for (final r in widget.rooms)
-                chip(r.network?.name ?? r.title, switch (r.network) { final n? => NetworkLogo(n, size: 14), null => null },
+                chip(r.networkName ?? r.title, switch (r.network) { final n? => NetworkLogo(n, size: 14), null => null },
                     _only == r.id, () => _filter(r)),
             ])));
   }

@@ -3,6 +3,7 @@ import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path_parsing/path_parsing.dart';
 
+import 'accounts.dart';
 import 'i18n.dart';
 import 'logos.dart';
 
@@ -187,6 +188,38 @@ extension A11Room on Room {
       }
     }
     return null;
+  }
+
+  /// Kennung des eigenen Kontos, über das der Chat läuft, siehe [Account.id]. Null, wenn die Bridge
+  /// keines nennt, etwa bei Gruppen auf einem älteren Server.
+  String? get login {
+    for (final info in _bridgeInfo) {
+      if (info['channel'] case {'fi.mau.receiver': final String id} when id.isNotEmpty) return id;
+    }
+    return null;
+  }
+
+  /// Name des eigenen Kontos, aber nur, wenn es im selben Netzwerk mehrere gibt.
+  String? get accountName => switch ((network, login)) {
+        (final n?, final id?) => Accounts.of[client]?.name(n.id, id),
+        _ => null,
+      };
+
+  /// Netzwerk des Chats, bei mehreren Konten dort mit dem Konto.
+  String? get networkName => switch (network) { final n? => withAccount(n.name, accountName), null => null };
+
+  /// Direktchat mit [user] über dasselbe eigene Konto wie hier. Gibt es mehrere, gilt der zuletzt benutzte.
+  Room? directWith(String user) {
+    final ids = client.accountData['m.direct']?.content[user];
+    if (ids is! List) return null;
+    final mine = login;
+    Room? best;
+    for (final id in ids.whereType<String>()) {
+      final r = client.getRoomById(RoomId(id));
+      if (r == null || r.membership != Membership.join || mine != null && (r.login ?? mine) != mine) continue;
+      if (best == null || r.latestEventReceivedTime.isAfter(best.latestEventReceivedTime)) best = r;
+    }
+    return best;
   }
 
   /// Verwaltungschat mit einer Bridge, für die Chatliste uninteressant.

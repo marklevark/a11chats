@@ -63,7 +63,7 @@ object Notifications {
         lines += Line(call.argument<String>("sender")!!, call.argument<String>("text")!!, call.argument<Number>("time")!!.toLong(),
             call.argument<ByteArray>("picture")?.let(::round))
         while (lines.size > 8) lines.removeAt(0)
-        post(c, room, call.argument<String>("title")!!, call.argument<Boolean>("group") == true, lines)
+        post(c, room, call.argument<String>("title")!!, call.argument<Boolean>("group") == true, call.argument<String>("account"), lines)
     }
 
     /** Chats, die gerade eine Benachrichtigung haben. */
@@ -86,7 +86,7 @@ object Notifications {
 
     fun cancelUnknown(c: Context) = manager(c).cancel(UNKNOWN_ID)
 
-    /** Ein Netzwerk ist nicht mehr verbunden. Je Netzwerk gibt es höchstens eine Meldung. */
+    /** Ein Netzwerk ist nicht mehr verbunden. Je Konto gibt es höchstens eine Meldung. */
     fun network(c: Context, id: String, title: String, text: String) = manager(c).notify(id, NETWORK_ID,
         Notification.Builder(c, MESSAGES).setSmallIcon(R.drawable.ic_notification).setContentTitle(title).setContentText(text)
             .setStyle(Notification.BigTextStyle().bigText(text)).setCategory(Notification.CATEGORY_ERROR)
@@ -94,7 +94,8 @@ object Notifications {
 
     fun cancelNetwork(c: Context, id: String) = manager(c).cancel(id, NETWORK_ID)
 
-    private fun post(c: Context, room: String, title: String, group: Boolean, lines: List<Line>) {
+    /** [account] ist das eigene Konto, wenn es im selben Netzwerk mehrere gibt. */
+    private fun post(c: Context, room: String, title: String, group: Boolean, account: String?, lines: List<Line>) {
         val icon = Icon.createWithResource(c, R.drawable.ic_notification)
         val style = Notification.MessagingStyle(Person.Builder().setName(c.getString(R.string.you)).build()).setGroupConversation(group)
         if (group) style.setConversationTitle(title)
@@ -110,7 +111,7 @@ object Notifications {
             .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
         // Auf dem Sperrbildschirm steht nur, dass etwas da ist, wenn der Inhalt verborgen sein soll.
         val public = Notification.Builder(c, MESSAGES).setSmallIcon(icon).setContentTitle("A11Chats").setContentText(c.getString(R.string.new_message)).build()
-        manager(c).notify(room, 2, Notification.Builder(c, MESSAGES).setSmallIcon(icon).setStyle(style)
+        manager(c).notify(room, 2, Notification.Builder(c, MESSAGES).setSmallIcon(icon).setStyle(style).setSubText(account)
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(openIntent(c, room)).setAutoCancel(true).setShowWhen(true).setWhen(lines.last().time)
             .addAction(reply).addAction(read).build())

@@ -5,8 +5,11 @@ import 'core/i18n.dart';
 
 /// Welche Discord-Server ihre Kanäle in die Chatliste bringen. Direktnachrichten kommen immer.
 class ServersPage extends StatefulWidget {
-  const ServersPage({super.key, required this.api});
+  const ServersPage({super.key, required this.api, required this.login});
   final Api api;
+
+  /// Das Discord-Konto, um dessen Server es geht.
+  final String login;
   @override
   State<ServersPage> createState() => _ServersPageState();
 }
@@ -24,7 +27,7 @@ class _ServersPageState extends State<ServersPage> {
 
   Future<void> _load() async {
     try {
-      final list = await widget.api.guilds();
+      final list = await widget.api.guilds(login: widget.login);
       if (!mounted) return;
       setState(() {
         _guilds = list;
@@ -40,7 +43,7 @@ class _ServersPageState extends State<ServersPage> {
     if (!mounted) return;
     setState(() => _busy.add(g.id));
     try {
-      await widget.api.setGuild(g, on);
+      await widget.api.setGuild(g, on, login: widget.login);
       await _load();
     } on ApiException catch (e) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));

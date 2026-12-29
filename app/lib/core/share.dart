@@ -58,11 +58,12 @@ List<Room> topChats(Iterable<Room> all, Usage usage, List<String> Function(Strin
   return [for (final (r, _) in list.take(limit)) r];
 }
 
-/// Namen für das Teilen-Menü. Bei gleichen Namen steht das Netzwerk dabei.
+/// Namen für das Teilen-Menü. Bei gleichen Namen steht das Netzwerk dabei, wenn nötig mit dem Konto.
 List<String> shareNames(List<Room> rooms) => [
       for (final r in rooms)
         switch (r.network) {
-          final n? when rooms.where((x) => x.title == r.title).length > 1 => '${r.title} (${n.name})',
+          final n? when rooms.where((x) => x.title == r.title).length > 1 =>
+            '${r.title} (${[n.name, ?r.accountName].join(', ')})',
           _ => r.title,
         },
     ];

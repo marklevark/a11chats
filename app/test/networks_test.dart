@@ -271,7 +271,7 @@ void main() {
     Future<void> show() async {
       await tester.pumpWidget(MaterialApp(
           home: NetworksPage(
-              key: UniqueKey(), api: Api(session, client), onLogout: () {}, chatsLeft: (_) => chats, changes: const Stream.empty())));
+              key: UniqueKey(), api: Api(session, client), onLogout: () {}, chatsLeft: (_, _) => chats, changes: const Stream.empty())));
       await tester.pumpAndSettle();
     }
 
@@ -300,7 +300,7 @@ void main() {
     Future<void> show() async {
       await tester.pumpWidget(MaterialApp(
           home: NetworksPage(
-              key: UniqueKey(), api: Api(session, client), onLogout: () {}, chatsLeft: (_) => 0, changes: const Stream.empty())));
+              key: UniqueKey(), api: Api(session, client), onLogout: () {}, chatsLeft: (_, _) => 0, changes: const Stream.empty())));
       await tester.pumpAndSettle();
     }
 
@@ -325,7 +325,7 @@ void main() {
     Future<int> during(Duration time, {required bool active}) async {
       await tester.pumpWidget(MaterialApp(
           home: NetworksPage(
-              api: Api(session, client), onLogout: () {}, chatsLeft: (_) => 0, changes: const Stream.empty(), active: active)));
+              api: Api(session, client), onLogout: () {}, chatsLeft: (_, _) => 0, changes: const Stream.empty(), active: active)));
       asked = 0;
       for (var t = Duration.zero; t < time; t += const Duration(seconds: 2)) {
         await tester.pump(const Duration(seconds: 2));
@@ -358,7 +358,7 @@ void main() {
       return r.method == 'POST' ? json(null, 201) : http.Response('', 204);
     });
     await tester.pumpWidget(MaterialApp(
-        home: NetworksPage(api: Api(session, client), onLogout: () {}, chatsLeft: (_) => 0, changes: const Stream.empty())));
+        home: NetworksPage(api: Api(session, client), onLogout: () {}, chatsLeft: (_, _) => 0, changes: const Stream.empty())));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Choose servers'));
     await tester.pumpAndSettle();

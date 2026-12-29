@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../core/account.dart';
+import '../core/accounts.dart';
 import '../core/contacts.dart';
 import '../core/fuzzy.dart';
 import '../core/networks.dart';
@@ -21,8 +22,9 @@ class NewChatPage extends StatefulWidget {
 
 class _NewChatPageState extends State<NewChatPage> {
   final _query = TextEditingController();
-  List<String>? _connected;
-  String? _network;
+  /// Verbundene Konten mit ihrem Netzwerk.
+  List<(String, Account)>? _connected;
+  (String, Account)? _from;
   List<Contact>? _contacts;
   List<Contact> _found = const [];
   Map<String, dynamic> _caps = const {};
@@ -51,20 +53,21 @@ class _NewChatPageState extends State<NewChatPage> {
   Future<void> _start() async {
     final on = await Future.wait(networkStyles.keys.map((n) async {
       try {
-        return (await _api.accounts(n)).any((a) => a.ok) ? n : null;
+        return [for (final a in await _api.accounts(n)) if (a.ok) (n, a)];
       } on ApiException {
-        return null;
+        return const <(String, Account)>[];
       }
     }));
     if (!mounted) return;
-    final list = on.nonNulls.toList();
+    final list = [for (final accounts in on) ...accounts];
     setState(() => _connected = list);
     if (list.isNotEmpty) await _pick(list.first);
   }
 
-  Future<void> _pick(String network) async {
+  Future<void> _pick((String, Account) from) async {
+    final (network, own) = from;
     setState(() {
-      _network = network;
+      _from = from;
       _contacts = null;
       _found = const [];
       _group = null;
@@ -75,13 +78,13 @@ class _NewChatPageState extends State<NewChatPage> {
     String? error;
     try {
       caps = await _api.capabilities(network);
-      list = await widget.account.contacts.of(network, refresh: true);
+      list = await widget.account.contacts.of(network, login: own.id, refresh: true);
     } on ApiException catch (e) {
       // Ohne Kontaktliste bleibt die Eingabe von Nummer oder Name.
       Logs().w('No contact list', e);
       if (caps.isEmpty) error = e.message;
     }
-    if (!mounted || _network != network) return;
+    if (!mounted || _from != from) return;
     setState(() {
       _caps = caps;
       _contacts = list;
@@ -101,11 +104,11 @@ class _NewChatPageState extends State<NewChatPage> {
     setState(() {});
     _wait?.cancel();
     if (!_canSearch || q.trim().length < 3) return;
-    final network = _network!;
+    final from = _from!;
     _wait = Timer(const Duration(milliseconds: 500), () async {
       try {
-        final r = await _api.searchUsers(network, q.trim());
-        if (mounted && _network == network) setState(() => _found = r);
+        final r = await _api.searchUsers(from.$1, q.trim(), login: from.$2.id);
+        if (mounted && _from == from) setState(() => _found = r);
       } on ApiException catch (e) {
         if (mounted) setState(() => _error = e.message);
       }
@@ -128,16 +131,21 @@ class _NewChatPageState extends State<NewChatPage> {
     }
   }
 
+  Future<String> _dm(String identifier) => _api.createDm(_from!.$1, identifier, login: _from!.$2.id);
+
+  Future<String> _newGroup(String? name, List<String> people) =>
+      _api.createGroup(_from!.$1, name, people, login: _from!.$2.id);
+
   void _tap(Contact c) {
     final g = _group;
     if (g != null) return setState(() => g.any((x) => x.id == c.id) ? g.removeWhere((x) => x.id == c.id) : g.add(c));
-    _open(() async => c.room ?? await _api.createDm(_network!, c.id));
+    _open(() async => c.room ?? await _dm(c.id));
   }
 
   Future<void> _createGroup() async {
     final people = [for (final c in _group!) c.id];
     final rule = _groups?['name'];
-    if (rule is Map && rule['allowed'] == false) return _open(() => _api.createGroup(_network!, null, people));
+    if (rule is Map && rule['allowed'] == false) return _open(() => _newGroup(null, people));
     final needed = rule is! Map || rule['required'] == true;
     final name = TextEditingController();
     final ok = await showDialog<bool>(
@@ -152,7 +160,7 @@ class _NewChatPageState extends State<NewChatPage> {
             ));
     final text = name.text.trim();
     if (ok != true || text.isEmpty && needed) return;
-    await _open(() => _api.createGroup(_network!, text.isEmpty ? null : text, people));
+    await _open(() => _newGroup(text.isEmpty ? null : text, people));
   }
 
   @override
@@ -188,14 +196,15 @@ class _NewChatPageState extends State<NewChatPage> {
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
                           children: [
-                            for (final n in _connected!)
+                            for (final (n, a) in _connected!)
                               Padding(
                                   padding: const EdgeInsets.only(right: 8),
                                   child: ChoiceChip(
                                       showCheckmark: false,
-                                      label: Text(networkStyles[n]!.name),
-                                      selected: n == _network,
-                                      onSelected: (_) => _pick(n))),
+                                      label: Text(withAccount(networkStyles[n]!.name,
+                                          _connected!.where((c) => c.$1 == n).length > 1 ? a.label : null)),
+                                      selected: (n, a) == _from,
+                                      onSelected: (_) => _pick((n, a)))),
                           ])),
                   Padding(
                       padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
@@ -225,7 +234,7 @@ class _NewChatPageState extends State<NewChatPage> {
                                 ListTile(
                                     leading: const CircleAvatar(child: Icon(Icons.person_add_alt)),
                                     title: Text(tr('Chat with {0}', [identifier])),
-                                    onTap: () => _open(() => _api.createDm(_network!, identifier))),
+                                    onTap: () => _open(() => _dm(identifier))),
                               for (final c in list)
                                 ListTile(
                                     leading: A11Avatar(

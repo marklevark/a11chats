@@ -75,8 +75,7 @@ Future<void> showMemberPreview(BuildContext context,
     required Future<void> Function() onMessage,
     required Future<void> Function(Future<void> Function()) run}) {
   final client = group.client, net = group.network!, name = user.calcDisplayname();
-  final id = client.getDirectChatFromUserId(UserId(user.id));
-  final direct = id == null ? null : client.getRoomById(id);
+  final direct = group.directWith(user.id);
   final rooms = [
     if (direct != null) ...[
       direct,
@@ -92,7 +91,7 @@ Future<void> showMemberPreview(BuildContext context,
       avatar: user.avatarUrl ?? direct?.avatar,
       network: net,
       rooms: rooms,
-      contact: account.contacts.forMember(net.id, user.id, name),
+      contact: account.contacts.forMember(group, user.id, name),
       onMessage: onMessage,
       onFound: (e) => Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => ChatPage(rooms: rooms, account: account, theme: theme, focus: e))),
@@ -170,7 +169,7 @@ class _AvatarPreviewState extends State<AvatarPreview> {
     final net = widget.network, room = widget.rooms.firstOrNull, notify = widget.notify;
     final group = room != null && room.isGroup;
     final calls = net?.calls ?? false;
-    final names = {?net?.name, for (final r in widget.rooms) ?r.network?.name}.join(', ');
+    final names = {if (widget.rooms.isEmpty) ?net?.name, for (final r in widget.rooms) ?r.networkName}.join(', ');
     final muted = notify == Notify.none;
     Widget line(String text) => Text(text,
         maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant));

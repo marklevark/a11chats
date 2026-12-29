@@ -6,7 +6,6 @@ import 'package:a11chats/core/backup.dart';
 import 'package:a11chats/core/drafts.dart';
 import 'package:a11chats/core/health.dart';
 import 'package:a11chats/core/i18n.dart';
-import 'package:a11chats/core/networks.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -31,7 +30,7 @@ void main() {
 
   group('Netzwerke', () {
     Account account(String state) => Account({'id': '1', 'state': {'state_event': state}});
-    final whatsapp = networkStyles['whatsapp']!;
+    const whatsapp = 'whatsapp/1', signal = 'signal/1', discord = 'discord/1';
     Health health() => Health(api((_) async => http.Response('', 500)), prefs, now: () => now);
 
     test('Abgemeldet zählt sofort, ein Aussetzer erst nach einer halben Stunde', () async {
@@ -41,7 +40,7 @@ void main() {
       expect(h.down, [whatsapp]);
       expect(h.signedOut(whatsapp), isTrue);
       now = now.add(const Duration(minutes: 31));
-      expect(h.down, [whatsapp, networkStyles['signal']]);
+      expect(h.down, [whatsapp, signal]);
       // Nach einem Neustart ist der Beginn noch bekannt.
       expect(health().down, hasLength(2));
       await h.report('whatsapp', [account('CONNECTED')]);
@@ -51,7 +50,6 @@ void main() {
     });
 
     test('Wartet Discord auf eine Zustimmung, steht das da und nicht „neu verbinden“', () async {
-      final discord = networkStyles['discord']!;
       Account waiting(String message) => Account({
             'id': '1',
             'state': {'state_event': 'BAD_CREDENTIALS', 'user_action': 'OPEN_NATIVE', 'message': message}
