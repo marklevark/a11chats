@@ -92,7 +92,7 @@ class MessageBubble extends StatelessWidget {
   final bool showName;
 
   /// Netzwerk, wenn mehrere Chats zusammen angezeigt werden. Der Screenreader
-  /// nennt es an jeder Nachricht, sichtbar ist es nur, wo es wechselt.
+  /// nennt es an jeder Nachricht, sichtbar ist nur das Logo, wo es wechselt.
   final NetworkStyle? network;
   final bool showNetwork;
   final String? transcript;
@@ -173,16 +173,13 @@ class MessageBubble extends StatelessWidget {
     final at = _all.last.originServerTs;
     final quote = event.inReplyToEventId() != null;
     final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-      if (network case final n? when showNetwork) ...[
-        NetworkLogo(n, size: 12),
-        Text(n.name, style: meta, semanticsLabel: tr('via {0}', [n.name])),
-      ],
+      if (network case final n? when showNetwork) NetworkLogo(n, size: 12),
       if (bookmarked) Icon(Icons.bookmark, size: 13, color: meta?.color, semanticLabel: tr('Bookmarked')),
       if (edited) Text(tr('edited'), style: meta),
       Text(clock(at),
           style: meta,
           semanticsLabel: switch (network) {
-            final n? when !showNetwork => '${clock(at)}, ${tr('via {0}', [n.name])}',
+            final n? => '${clock(at)}, ${tr('via {0}', [n.name])}',
             _ => null,
           }),
       if (_own) _status(s, fg),
