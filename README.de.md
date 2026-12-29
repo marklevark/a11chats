@@ -51,10 +51,14 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 
 ## Themes
 
-| A11Chats | Material 3 Expressive |
-|:---:|:---:|
-| <img src="docs/images/theme-classic.webp" width="420" alt="Das Theme A11Chats mit grüner Akzentfarbe: helle Chatliste auf Weiß und dunkler Chat mit grünen Sprechblasen"> | <img src="docs/images/theme-expressive.webp" width="420" alt="Das Theme Material 3 Expressive in Pflaume: helle Chatliste in abgerundeten Gruppen auf getönter Seite und dunkler Chat mit sehr runden Sprechblasen"> |
-| Ruhige, neutrale Flächen und ein kräftiger Akzent. Der Standard, hier in Grün | Getönte Flächen, kräftige Farben und große, runde Formen, hier in Pflaume |
+<table>
+  <tr><th width="50%">A11Chats</th><th width="50%">Material 3 Expressive</th></tr>
+  <tr>
+    <td><img src="docs/images/theme-classic.webp" width="100%" alt="Das Theme A11Chats mit grüner Akzentfarbe: helle Chatliste auf Weiß und dunkler Chat mit grünen Sprechblasen"></td>
+    <td><img src="docs/images/theme-expressive.webp" width="100%" alt="Das Theme Material 3 Expressive in Pflaume: helle Chatliste in abgerundeten Gruppen auf getönter Seite und dunkler Chat mit sehr runden Sprechblasen"></td>
+  </tr>
+  <tr><td align="center" valign="top">Ruhige, neutrale Flächen und ein kräftiger Akzent. Der Standard, hier in Grün</td><td align="center" valign="top">Getönte Flächen, kräftige Farben und große, runde Formen, hier in Pflaume</td></tr>
+</table>
 
 Jedes Theme gibt es in Hell, Dunkel und Schwarz. Akzentfarbe, Farbe und Form der Sprechblasen, Chat-Hintergrund und Textgröße wählst du selbst, die Auswahl gilt auf allen deinen Geräten.
 
