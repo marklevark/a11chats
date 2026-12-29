@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart' show DateTimeRange;
 import 'package:matrix/matrix.dart';
 
+import '../chats/links.dart' show isShared;
 import '../chats/media.dart' show isStickerImage;
 import 'fuzzy.dart';
 import 'history.dart';
@@ -82,6 +83,8 @@ class MessageSearch extends ChangeNotifier {
 
   Hit? _entry(Room room, Entry e) {
     if (e.removed || kind != Kind.any && e.kind != kind) return null;
+    // Erst hier statt im Index, damit es auch für schon Eingelesenes gilt.
+    if (kind == Kind.media && isShared(e.event(room))) return null;
     if (_start case final start? when e.at < start || e.at >= _until!.millisecondsSinceEpoch) return null;
     final s = _query.isEmpty ? 0 : _query.scoreFolded(e.folded);
     return s == null ? null : Hit(room, e.id, e.at, s, () => e.event(room));
@@ -90,7 +93,7 @@ class MessageSearch extends ChangeNotifier {
   Hit? _event(Event e) {
     if (e.redacted || e.type != EventTypes.Message || e.relationshipType == RelationshipTypes.edit) return null;
     if (range case final r? when e.originServerTs.isBefore(r.start) || !e.originServerTs.isBefore(_until!)) return null;
-    if (!isKind(e, kind)) return null;
+    if (!isKind(e, kind) || kind == Kind.media && isShared(e)) return null;
     final s = _query.score(e.text);
     return s == null ? null : Hit(e.room, e.eventId.toString(), e.originServerTs.millisecondsSinceEpoch, s, () => e);
   }

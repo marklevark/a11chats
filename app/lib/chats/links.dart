@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import '../core/i18n.dart';
+import '../core/networks.dart';
 import '../core/search.dart' show linkPattern;
 
 /// Text, in dem sich Links antippen lassen.
@@ -73,6 +74,11 @@ class SharedPost {
         _ => tr('Open {0}', [url.host.replaceFirst('www.', '')]),
       };
 }
+
+/// In Instagram oder Facebook geteilt, statt selbst als Foto oder Video geschickt. Die Bridge
+/// nennt dort nur bei Geteiltem eine Adresse. Andere Bridges tun das auch bei normalen Nachrichten.
+bool isShared(Event e) =>
+    e.content.containsKey('external_url') && const {'instagram', 'facebook'}.contains(e.room.network?.id);
 
 /// Öffnet den Beitrag in der App des Netzwerks oder im Browser.
 class PostButton extends StatelessWidget {
