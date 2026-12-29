@@ -1028,6 +1028,35 @@ void main() {
     expect(() => c.plan(r, {}, DateTime.now()), throwsArgumentError);
   });
 
+  testWidgets('Der eigene Standort geht erst nach der Bestätigung raus und nur, wo das Netzwerk ihn kennt', (t) async {
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+        const MethodChannel('a11chats/device'),
+        (m) async => switch (m.method) {
+              'askLocation' => true,
+              'location' => {'lat': 52.5, 'lon': 13.4, 'accuracy': 8.0},
+              _ => null,
+            });
+    await chat(t);
+    await t.tap(find.byTooltip('Attach a file'));
+    await settle(t);
+    await t.tap(find.text('Location'));
+    await settle(t);
+    expect(find.text('Accurate to about 8 m'), findsOneWidget);
+    expect(rooms[0].sent, isEmpty);
+    await t.tap(find.text('Send'));
+    await settle(t);
+    expect(rooms[0].sent.single, {'msgtype': 'm.location', 'body': 'Location', 'geo_uri': 'geo:52.500000,13.400000'});
+
+    // ignore: invalid_use_of_internal_member
+    rooms[0].setState(StrippedStateEvent(
+        type: 'com.beeper.room_features', content: {'poll': 2}, senderId: UserId(anna), stateKey: ''));
+    await t.tap(find.byTooltip('Attach a file'));
+    await settle(t);
+    expect(find.text('Poll'), findsOneWidget);
+    expect(find.text('Location'), findsNothing);
+    await close(t);
+  });
+
   test('Nur was sich weitergeben lässt, wird weitergeleitet', () {
     final r = rooms[0];
     Event of(Map<String, Object?> content) => Event(

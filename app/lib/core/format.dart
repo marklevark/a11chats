@@ -1,6 +1,7 @@
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
 import 'i18n.dart';
+import 'place.dart';
 import 'poll.dart';
 
 String get _date => language == 'de' ? 'dd.MM.yyyy' : 'dd/MM/yyyy';
@@ -65,7 +66,7 @@ String preview(Event e) {
     MessageTypes.Video => tr('Video'),
     MessageTypes.Audio => tr('Voice message'),
     MessageTypes.File => e.text.isEmpty ? tr('File') : e.text,
-    MessageTypes.Location => tr('Location'),
+    MessageTypes.Location => Place.of(e)?.live ?? false ? tr('Live location') : tr('Location'),
     _ => lostMedia(e) ?? (e.text.isEmpty ? '' : e.plaintextBody),
   };
 }

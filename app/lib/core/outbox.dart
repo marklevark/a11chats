@@ -8,6 +8,7 @@ import 'package:matrix/matrix.dart';
 import 'i18n.dart';
 import 'link_draft.dart';
 import 'networks.dart';
+import 'place.dart';
 import 'sticker.dart';
 
 /// Unter dieser Adresse hebt das SDK eine Datei auf, bis sie verschickt ist.
@@ -123,6 +124,18 @@ class Outbox {
 
   Outgoing text(Room room, String text) => _add(room, () => {'msgtype': MessageTypes.Text, 'body': text}, const {},
       send: (txid) => room.sendTextEvent(text, txid: txid, parseCommands: false));
+
+  Outgoing place(Room room, Point point, {Event? inReplyTo}) {
+    final content = placeContent(point, tr('Location'));
+    return _add(
+        room,
+        () => {
+              ...content,
+              if (inReplyTo != null) 'm.relates_to': {'m.in_reply_to': {'event_id': '${inReplyTo.eventId}'}},
+            },
+        {if (inReplyTo != null) 'in_reply_to': inReplyTo.eventId},
+        send: (txid) => room.sendEvent({...content}, txid: txid, inReplyTo: inReplyTo));
+  }
 
   /// Verschickt eine Textnachricht. Lädt die Vorschau zu [link] noch, steht der Text schon im Chat
   /// und geht raus, sobald sie da ist. Was man danach schreibt, überholt ihn nicht.

@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../core/format.dart';
 import '../core/networks.dart';
+import '../core/place.dart';
 import '../core/poll.dart';
 import '../core/reactions.dart';
 import '../theme.dart';
@@ -11,6 +12,7 @@ import 'gallery.dart';
 import 'link_preview.dart';
 import 'links.dart';
 import 'media.dart';
+import 'place_card.dart';
 import 'swipe.dart';
 import '../core/i18n.dart';
 
@@ -68,6 +70,7 @@ class MessageBubble extends StatelessWidget {
       this.collapsed = false,
       this.bookmarked = false,
       this.onName,
+      this.onLive,
       required this.onReply,
       required this.onActions,
       required this.onOpen,
@@ -106,6 +109,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Tipp auf den Namen über der Nachricht.
   final VoidCallback? onName;
+
+  /// Öffnet den Chat in der Original-App, für Live-Standorte.
+  final VoidCallback? onLive;
   final VoidCallback? onReply;
   final VoidCallback onActions;
 
@@ -236,11 +242,11 @@ class MessageBubble extends StatelessWidget {
                       ?_translated(t, fg),
                       _postBar(post, fg, info),
                     ] else if (text && translation != null) ...[
-                      _text(_words(display), t, fg),
+                      _text(display.plaintextBody, t, fg),
                       _translated(t, fg, info)!,
                     ] else if (text)
                       Stack(children: [
-                        _text(_words(display), t, fg, info),
+                        _text(display.plaintextBody, t, fg, info),
                         Positioned(right: 0, bottom: 0, child: info),
                       ])
                     else ...[
@@ -367,6 +373,7 @@ class MessageBubble extends StatelessWidget {
       ]);
     }
     if (Poll.of(e) case final poll?) return PollContent(event: event, poll: poll, timeline: timeline, color: fg);
+    if (Place.of(e) case final place?) return PlaceCard(event: event, place: place, color: fg, onLive: onLive);
     return Text(e.text, style: style);
   }
 
@@ -376,9 +383,8 @@ class MessageBubble extends StatelessWidget {
       e.messageType != MessageTypes.BadEncrypted &&
       !hasFile(e) &&
       Poll.of(e) == null &&
+      Place.of(e) == null &&
       lostMedia(e) == null;
-
-  String _words(Event e) => e.messageType == MessageTypes.Location ? tr('Location: {0}', [e.body]) : e.plaintextBody;
 
   /// Fotos und Videos sind selbst die Blase, ohne Rand. Ein Zitat hängt oben
   /// daran, der mitgeschickte Text unten. Ohne Text steht die Uhrzeit darunter.

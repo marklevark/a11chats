@@ -32,6 +32,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - @mentions in groups, with notifications only for mentions if you like
 - Drafts and text snippets
 - Link previews are sent along. Your phone loads them directly from the website while you write, never through a third party. In the browser, links are sent without a preview
+- Send your current location in WhatsApp, Telegram and Signal, and see received locations on a map. The app loads the map images directly from OpenStreetMap. In the browser, locations appear without a map image
 - Scheduled messages, photos and files that go out even if your phone is off
 - Share from other apps, with your most used chats right in the Android share menu
 - Copy contacts to your address book and start calls in the original app

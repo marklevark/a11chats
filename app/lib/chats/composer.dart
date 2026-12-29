@@ -18,6 +18,7 @@ import '../core/link_draft.dart';
 import '../core/mentions.dart';
 import '../core/networks.dart';
 import '../core/outbox.dart';
+import '../core/place.dart' show Point;
 import '../core/schedule.dart';
 import '../core/sticker.dart';
 import '../snippets_page.dart';
@@ -25,6 +26,7 @@ import 'avatar.dart';
 import 'camera_page.dart';
 import 'dialogs.dart';
 import 'link_preview.dart';
+import 'place_card.dart';
 import 'shots.dart';
 import 'stickers.dart';
 import 'voice.dart';
@@ -401,6 +403,19 @@ class _ComposerState extends State<Composer> {
     }
   }
 
+  Future<void> _place() async {
+    final room = _room, reply = widget.reply, outbox = widget.account.outbox;
+    final here = await showModalBottomSheet<Point>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (_) => PlaceSheet(client: room.client, to: room.title));
+    if (here == null) return;
+    final m = outbox.place(room, here, inReplyTo: reply);
+    if (mounted && reply != null && identical(widget.reply, reply)) widget.onDone();
+    if (!await m.sent) _say(tr('Sending failed. Please try again.'));
+  }
+
   /// Browser nehmen meist WebM auf, Android immer MP4.
   static bool _films(Room r) => r.accepts(MessageTypes.Video, kIsWeb ? 'video/webm' : 'video/mp4');
   bool get _camera => _room.canSendType(MessageTypes.Image) || _films(_room);
@@ -525,6 +540,8 @@ class _ComposerState extends State<Composer> {
                   if (_camera) item(Icons.photo_camera_outlined, tr('Camera'), const Color(0xFFC2185B), _capture),
                   item(Icons.photo_library_outlined, tr('Gallery'), const Color(0xFF7A4FA3), () => _files(FileType.media)),
                   item(Icons.description_outlined, tr('File'), const Color(0xFF2F5BA8), () => _files(FileType.any)),
+                  if (_room.can('location_message') && widget.edit == null)
+                    item(Icons.location_on_outlined, tr('Location'), const Color(0xFFB3423A), _place),
                   if (_room.can('poll')) item(Icons.poll_outlined, tr('Poll'), const Color(0xFF96690A), _poll),
                   if (widget.edit == null) item(Icons.schedule_send_outlined, tr('Later'), s.primary, _later),
                   item(Icons.short_text, tr('Snippets'), const Color(0xFF00796B), _snippets),
