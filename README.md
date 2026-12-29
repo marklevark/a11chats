@@ -8,7 +8,7 @@
 
 WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, LinkedIn and Discord<br>in one inbox, for Android and the web.
 
-[Get started](#get-started) · [Server guide](docs/server.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [Deutsch](README.de.md)
+[Get started](#get-started) · [Themes](#themes) · [Server guide](docs/server.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [Deutsch](README.de.md)
 
 <img src="docs/images/phones.webp" width="860" alt="Three phone screens: the inbox with chats from all networks, a person whose WhatsApp and Signal chats are merged, and a dark group chat with a poll">
 
@@ -37,7 +37,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Scheduled messages, photos and files that go out even if your phone is off
 - Share from other apps, with your most used chats right in the Android share menu
 - Copy contacts to your address book and start calls in the original app
-- Themes, including Material 3 Expressive, with customizable colors, bubbles and backgrounds. The app is available in English and German
+- [Themes](#themes) with customizable colors, bubbles and backgrounds. The app is available in English and German
 
 **Private by design**
 - Runs on your own hardware, with encrypted storage and nightly encrypted backups
@@ -48,6 +48,17 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.webp">
   <img src="docs/images/desktop.webp" alt="The web app on a computer: chat list on the left, the open group chat on the right">
 </picture>
+
+## Themes
+
+| A11Chats | Material 3 Expressive |
+|:---:|:---:|
+| <img src="docs/images/theme-classic.webp" width="420" alt="The A11Chats theme with a green accent color: a light chat list on white and a dark chat with green bubbles"> | <img src="docs/images/theme-expressive.webp" width="420" alt="The Material 3 Expressive theme in plum: a light chat list in rounded groups on a tinted page and a dark chat with very round bubbles"> |
+| Calm, neutral surfaces with a strong accent color. The default, shown here in green | Tinted surfaces, vivid colors and large, round shapes, shown here in plum |
+
+Each theme comes in light, dark and black. You choose the accent color, bubble color and shape, chat background and text size, and your choice applies on all your devices.
+
+Want a different look? A theme is a single class, and [new ones are welcome](CONTRIBUTING.md#adding-a-theme).
 
 ## How it works
 
@@ -87,7 +98,13 @@ The [server guide](docs/server.md) covers requirements, message history, push, b
 
 ## Contributing
 
-Bug reports and pull requests are welcome, see [CONTRIBUTING.md](CONTRIBUTING.md). Building the app is described in [app/README.md](app/README.md) (in German).
+Feedback and contributions are very welcome, in English or German:
+
+- **Feedback and ideas:** [open an issue](https://github.com/tp-97/a11chats/issues/new/choose) and say what works, what doesn't and what you're missing. Reports from everyday use with real accounts help most right now
+- **Themes:** build your own look and share it, see [Adding a theme](CONTRIBUTING.md#adding-a-theme)
+- **Features, fixes and translations:** pull requests are welcome. For larger changes, open an issue first
+
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how to get started. Building the app is described in [app/README.md](app/README.md) (in German).
 
 ## Please note
 

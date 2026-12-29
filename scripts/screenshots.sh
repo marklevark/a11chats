@@ -33,6 +33,18 @@ page phones 1000 660 <<H
 <img class="phone" src="inbox.png"><img class="phone" src="merged.png"><img class="phone" src="group.png">
 H
 
+# Je Theme ein Bild mit Chatliste und Chat
+themes=()
+for list in "$tmp"/theme-*-list.png; do
+  name=$(basename "$list" -list.png)
+  themes+=("$name")
+  page "$name" 660 660 <<H
+<!doctype html>$style
+<style>body { display: flex; justify-content: space-between; align-items: center; padding: 0 12px } .phone { width: 304px }</style>
+<img class="phone" src="$name-list.png"><img class="phone" src="$name-chat.png">
+H
+done
+
 for look in "" -dark; do
   page "desktop$look" 1000 638 <<H
 <!doctype html>$style
@@ -56,7 +68,9 @@ page social 1280 640 <<H
 <img class="phone" style="left: 938px; top: 130px" src="group.png">
 H
 
-for f in phones desktop desktop-dark; do magick "$tmp/$f.png" -strip -quality 88 "$out/$f.webp"; done
+# Bilder früherer Themes sollen nicht liegen bleiben
+rm -f "$out"/theme-*.webp
+for f in phones desktop desktop-dark "${themes[@]}"; do magick "$tmp/$f.png" -strip -quality 88 "$out/$f.webp"; done
 # GitHub nimmt höchstens 1 MB
 magick "$tmp/social.png" -resize 1280x640 -strip "PNG24:$out/social.png"
 ls -l "$out"

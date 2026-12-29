@@ -1,12 +1,16 @@
 # Contributing
 
-Thanks for your interest in A11Chats! Issues and pull requests are welcome in English or German.
+Thanks for your interest in A11Chats! Feedback, ideas, new themes and new features are all welcome, in English or German.
 
 ## Reporting a bug
 
 Please [open an issue](https://github.com/tp-97/a11chats/issues/new/choose) and name the app version, the network and the steps that lead to the problem. Remove chat contents, names, phone numbers, server addresses and keys from logs and screenshots first.
 
-For larger changes, open an issue before you start, so we can agree on the direction.
+## Suggesting or building a feature
+
+Ideas go into [an issue](https://github.com/tp-97/a11chats/issues/new/choose) too. Describe the situation first, then what you would like to do.
+
+If you want to build it yourself, go ahead. For larger changes, open an issue before you start, so we can agree on the direction. Two principles to keep in mind: features run in the app, not in a service on the server that could read along, and chats never go to third parties unless the user asks for it.
 
 ## Working on the code
 
@@ -36,6 +40,16 @@ flutter test
 GitHub runs the same checks on every pull request, along with a web build and checks for the server scripts.
 
 If you change the server, run `scripts/test-server.py` as well. It needs Docker and starts Synapse and all bridges with empty data, separate from an existing installation. GitHub runs it too.
+
+## Adding a theme
+
+Themes live in [`app/lib/designs.dart`](app/lib/designs.dart). The app picks up everything else from there, including the preview in the settings.
+
+1. Write a class that extends `Design`. It sets the name, the `ThemeData` for light, dark and black, the bubble radius and the colors of the bubbles and the chat background. `Classic` is the simplest example, `Expressive` also changes shapes and lists.
+2. Derive the colors from the accent color you are given, so that every accent works.
+3. Add the class to `designs`. The key is stored in the users' settings, so it can't change later.
+4. Run `flutter test test/theme_test.dart`. It checks the contrast of text and buttons with every accent color in light, dark and black.
+5. Run `scripts/screenshots.sh`. It creates `docs/images/theme-<key>.webp`, which you can add to the themes in `README.md` and `README.de.md` and to your pull request.
 
 ## New versions of Synapse and the bridges
 
