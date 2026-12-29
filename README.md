@@ -34,7 +34,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Scheduled messages, photos and files that go out even if your phone is off
 - Share from other apps, with your most used chats right in the Android share menu
 - Copy contacts to your address book and start calls in the original app
-- Customizable colors, bubbles and backgrounds. The app is available in English and German
+- Themes, including Material 3 Expressive, with customizable colors, bubbles and backgrounds. The app is available in English and German
 
 **Private by design**
 - Runs on your own hardware, with encrypted storage and nightly encrypted backups

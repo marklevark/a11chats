@@ -9,6 +9,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
+import '../parts.dart';
 import 'links.dart';
 import 'media.dart';
 
@@ -138,7 +139,7 @@ class _PictureState extends State<_Picture> {
                 builder: (_, d) => d.hasError
                     ? _broken()
                     : d.data == null
-                        ? const Center(child: CircularProgressIndicator())
+                        ? const Center(child: Busy())
                         : Image.memory(d.data!.bytes,
                             cacheWidth: decode,
                             fit: BoxFit.cover,
@@ -694,7 +695,7 @@ class _FullMediaState extends State<_FullMedia> {
                         builder: (_, full) {
                           final bytes = full.data?.bytes ?? small.data?.bytes;
                           if (bytes == null) {
-                            return full.hasError ? _broken() : const Center(child: CircularProgressIndicator());
+                            return full.hasError ? _broken() : const Center(child: Busy());
                           }
                           // Kamerabilder mit 50 Megapixeln belegen entpackt 200 MB, und drei Seiten sind zugleich da.
                           return Image(

@@ -8,6 +8,7 @@ import 'core/health.dart';
 import 'core/i18n.dart';
 import 'core/imports.dart';
 import 'core/networks.dart';
+import 'parts.dart';
 import 'servers_page.dart';
 
 class NetworksPage extends StatefulWidget {
@@ -219,7 +220,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
             alignment: Alignment.center,
             decoration: BoxDecoration(
                 color: t.colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(DesignParts.of(context).expressive ? 16 : 12),
                 border: Border.all(color: t.colorScheme.outlineVariant)),
             child: NetworkLogo(n, size: 26)),
         const SizedBox(width: 16),
@@ -264,7 +265,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
             alignment: Alignment.topCenter,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 640),
-              child: ListView(children: [for (final n in networkStyles.values) _tile(n)]),
+              child: ListView(children: section(context, [for (final n in networkStyles.values) _tile(n)])),
             ),
           ),
         ),

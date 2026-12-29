@@ -8,6 +8,7 @@ import '../core/device.dart';
 import '../core/i18n.dart';
 import '../core/sticker.dart';
 import '../core/store.dart';
+import '../parts.dart';
 import 'stickers.dart';
 
 /// Übernimmt Sticker, die WhatsApp auf dem Handy abgelegt hat, in die Sammlung.
@@ -110,7 +111,7 @@ class _StickerImportPageState extends State<StickerImportPage> {
       ]),
       body: SafeArea(
           child: _loading
-              ? const Center(child: CircularProgressIndicator())
+              ? const Center(child: Busy())
               : all == null || all.isEmpty
                   ? _empty(all == null)
                   : Column(children: [

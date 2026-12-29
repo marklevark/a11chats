@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' show Logs, MatrixImageFile;
 
 import '../core/i18n.dart';
+import '../parts.dart';
 
 /// Ein gezeichneter Strich, in Bildpunkten des unveränderten Bilds.
 typedef Stroke = ({Color color, double width, List<Offset> points});
@@ -188,7 +189,7 @@ class _ImageEditorState extends State<ImageEditor> {
                 ? Center(
                     child: _failed
                         ? Text(tr('The image couldn\'t be used.'), style: const TextStyle(color: Colors.white))
-                        : const CircularProgressIndicator())
+                        : const Busy())
                 : Padding(
                     padding: const EdgeInsets.all(16),
                     child: LayoutBuilder(

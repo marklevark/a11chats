@@ -14,6 +14,7 @@ import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../core/search.dart';
 import '../core/updates.dart' show repo;
+import '../parts.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'avatar_preview.dart';
@@ -178,10 +179,11 @@ class _InfoPageState extends State<InfoPage> {
         onTap: tap);
     Widget toggle(IconData i, String title, bool on, Future<void> Function(bool) f, {String? sub}) => SwitchListTile(
         secondary: Icon(i), title: Text(title), subtitle: sub == null ? null : Text(sub), value: on, onChanged: (v) => _try(() => f(v)));
+    final parts = DesignParts.of(context);
     Widget button(IconData i, String label, VoidCallback tap) => Expanded(
         child: Material(
-            color: s.surfaceContainerHigh,
-            borderRadius: BorderRadius.circular(14),
+            color: parts.raised ?? s.surfaceContainerHigh,
+            borderRadius: BorderRadius.circular(parts.expressive ? 22 : 14),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
                 onTap: tap,
@@ -238,53 +240,58 @@ class _InfoPageState extends State<InfoPage> {
                         () => _try(() => chooseNotify(context, widget.account, r))),
                 ])),
             const SizedBox(height: 12),
-            if (group)
-              row(Icons.group_outlined, tr('Members'),
-                  () => Navigator.of(context)
-                      .push(MaterialPageRoute<void>(builder: (_) => MembersPage(room: r, account: widget.account, theme: widget.theme))),
-                  sub: '${r.summary.mJoinedMemberCount ?? 0}'),
-            row(Icons.photo_library_outlined, tr('Media, files and links'),
-                () => _jump(SearchPage(history: widget.account.history, rooms: widget.rooms, kind: Kind.media))),
-            row(Icons.bookmark_outline, tr('Bookmarks'),
-                () => _jump(BookmarksPage(account: widget.account, rooms: widget.rooms)), sub: '$marks'),
-            row(Icons.sell_outlined, tr('Labels'), () => _try(() => editLabels(context, r)), sub: r.labels.join(', ')),
-            gap,
-            row(Icons.snooze, away ? tr('Bring back now') : tr('Snooze'),
-                () => _try(() => snoozeChat(context, widget.account, r)),
-                sub: away ? tr('Until {0}', ['${futureDay(snoozed)}, ${clock(snoozed)}']) : null),
-            row(r.isFavourite ? Icons.push_pin : Icons.push_pin_outlined, r.isFavourite ? tr('Unpin') : tr('Pin'),
-                () => _try(() => r.setFavourite(!r.isFavourite))),
-            row(r.archived ? Icons.unarchive_outlined : Icons.archive_outlined, r.archived ? tr('Unarchive') : tr('Archive'),
-                () => _try(() => r.setLowPriority(!r.archived)),
-                sub: r.archived ? null : tr('Out of the chat list and without notifications')),
-            if (Device.android)
-              row(Icons.settings_outlined, tr('System notification settings'),
-                  () => Device.instance.openSettings(notifications: true)),
-            gap,
-            row(Icons.wallpaper_outlined, tr('Chat background'),
-                () => _try(() => pickBackground(context, widget.account, widget.theme, r))),
-            toggle(Icons.visibility_off_outlined, tr('Hide messages'), store.obscured.contains(r.id),
-                (v) => store.setObscured(r.id, v),
-                sub: tr('No text in the chat list and in notifications')),
-            toggle(Icons.unfold_less, tr('Small link previews'), store.collapsed.contains(r.id),
-                (v) => store.setCollapsed(r.id, v)),
-            if (timers.isNotEmpty)
-              row(Icons.timer_outlined, tr('Disappearing messages'),
-                  r.canChangeStateEvent('com.beeper.disappearing_timer') ? _pickTimer : null,
-                  sub: _timer == null ? tr('Off') : timerLabel(_timer!)),
-            if (Device.android) row(Icons.add_to_home_screen, tr('Add to home screen'), _pin),
-            if (r.isDirectChat)
-              row(Icons.merge, tr('Merge with another chat'), () => _try(() => mergeChat(context, widget.account, r))),
-            if (store.personOf(r.id).length > 1)
-              row(Icons.call_split, tr('Split merged chats'), () => _try(() => store.splitPerson(r.id))),
-            gap,
-            row(Icons.flag_outlined, tr('Report a problem'),
-                () => launchUrl(Uri.parse(problemUrl), mode: LaunchMode.externalApplication),
-                sub: tr('On GitHub, visible to everyone. Don\'t include private data.')),
-            if (r.isDirectChat && r.features?['block_user'] == true)
-              row(Icons.block, blocked ? tr('Unblock') : tr('Block'), () => _block(!blocked), danger: !blocked),
-            if (group && r.features?['delete_chat'] == true)
-              row(Icons.logout, tr('Leave group'), _leave, danger: true),
+            ...section(context, [
+              if (group)
+                row(Icons.group_outlined, tr('Members'),
+                    () => Navigator.of(context)
+                        .push(MaterialPageRoute<void>(builder: (_) => MembersPage(room: r, account: widget.account, theme: widget.theme))),
+                    sub: '${r.summary.mJoinedMemberCount ?? 0}'),
+              row(Icons.photo_library_outlined, tr('Media, files and links'),
+                  () => _jump(SearchPage(history: widget.account.history, rooms: widget.rooms, kind: Kind.media))),
+              row(Icons.bookmark_outline, tr('Bookmarks'),
+                  () => _jump(BookmarksPage(account: widget.account, rooms: widget.rooms)), sub: '$marks'),
+              row(Icons.sell_outlined, tr('Labels'), () => _try(() => editLabels(context, r)), sub: r.labels.join(', ')),
+            ]),
+            ...section(context, [
+              row(Icons.snooze, away ? tr('Bring back now') : tr('Snooze'),
+                  () => _try(() => snoozeChat(context, widget.account, r)),
+                  sub: away ? tr('Until {0}', ['${futureDay(snoozed)}, ${clock(snoozed)}']) : null),
+              row(r.isFavourite ? Icons.push_pin : Icons.push_pin_outlined, r.isFavourite ? tr('Unpin') : tr('Pin'),
+                  () => _try(() => r.setFavourite(!r.isFavourite))),
+              row(r.archived ? Icons.unarchive_outlined : Icons.archive_outlined, r.archived ? tr('Unarchive') : tr('Archive'),
+                  () => _try(() => r.setLowPriority(!r.archived)),
+                  sub: r.archived ? null : tr('Out of the chat list and without notifications')),
+              if (Device.android)
+                row(Icons.settings_outlined, tr('System notification settings'),
+                    () => Device.instance.openSettings(notifications: true)),
+            ], divider: gap),
+            ...section(context, [
+              row(Icons.wallpaper_outlined, tr('Chat background'),
+                  () => _try(() => pickBackground(context, widget.account, widget.theme, r))),
+              toggle(Icons.visibility_off_outlined, tr('Hide messages'), store.obscured.contains(r.id),
+                  (v) => store.setObscured(r.id, v),
+                  sub: tr('No text in the chat list and in notifications')),
+              toggle(Icons.unfold_less, tr('Small link previews'), store.collapsed.contains(r.id),
+                  (v) => store.setCollapsed(r.id, v)),
+              if (timers.isNotEmpty)
+                row(Icons.timer_outlined, tr('Disappearing messages'),
+                    r.canChangeStateEvent('com.beeper.disappearing_timer') ? _pickTimer : null,
+                    sub: _timer == null ? tr('Off') : timerLabel(_timer!)),
+              if (Device.android) row(Icons.add_to_home_screen, tr('Add to home screen'), _pin),
+              if (r.isDirectChat)
+                row(Icons.merge, tr('Merge with another chat'), () => _try(() => mergeChat(context, widget.account, r))),
+              if (store.personOf(r.id).length > 1)
+                row(Icons.call_split, tr('Split merged chats'), () => _try(() => store.splitPerson(r.id))),
+            ], divider: gap),
+            ...section(context, [
+              row(Icons.flag_outlined, tr('Report a problem'),
+                  () => launchUrl(Uri.parse(problemUrl), mode: LaunchMode.externalApplication),
+                  sub: tr('On GitHub, visible to everyone. Don\'t include private data.')),
+              if (r.isDirectChat && r.features?['block_user'] == true)
+                row(Icons.block, blocked ? tr('Unblock') : tr('Block'), () => _block(!blocked), danger: !blocked),
+              if (group && r.features?['delete_chat'] == true)
+                row(Icons.logout, tr('Leave group'), _leave, danger: true),
+            ], divider: gap),
           ]),
         ),
       ),
@@ -346,7 +353,7 @@ class _MembersPageState extends State<MembersPage> {
             future: _people,
             builder: (context, d) {
               if (d.hasError) return Center(child: Text(tr('That didn\'t work. Please try again.')));
-              if (!d.hasData) return const Center(child: CircularProgressIndicator());
+              if (!d.hasData) return const Center(child: Busy());
               final find = Fuzzy(_query);
               final list = [for (final u in d.data!) if (find.matches(u.calcDisplayname())) u];
               return Column(children: [
