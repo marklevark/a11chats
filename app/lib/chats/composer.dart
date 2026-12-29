@@ -22,8 +22,10 @@ import '../core/schedule.dart';
 import '../core/sticker.dart';
 import '../snippets_page.dart';
 import 'avatar.dart';
+import 'camera_page.dart';
 import 'dialogs.dart';
 import 'link_preview.dart';
+import 'shots.dart';
 import 'stickers.dart';
 import 'voice.dart';
 import '../core/i18n.dart';
@@ -399,6 +401,32 @@ class _ComposerState extends State<Composer> {
     }
   }
 
+  /// Browser nehmen meist WebM auf, Android immer MP4.
+  static bool _films(Room r) => r.accepts(MessageTypes.Video, kIsWeb ? 'video/webm' : 'video/mp4');
+  bool get _camera => _room.canSendType(MessageTypes.Image) || _films(_room);
+
+  /// Foto oder Video aufnehmen. Schon Getipptes geht als Beschriftung mit.
+  Future<void> _capture() async {
+    final room = _room, reply = widget.reply, done = widget.onDone, typed = widget.edit == null ? widget.input.text : '';
+    final outbox = widget.account.outbox, messenger = ScaffoldMessenger.of(context);
+    final page = MaterialPageRoute<List<Shot>>(
+        fullscreenDialog: true,
+        builder: (_) => CameraPage(
+            title: room.title,
+            photos: room.canSendType(MessageTypes.Image),
+            videos: _films(room),
+            caption: typed.trim(),
+            onGallery: () => _files(FileType.media)));
+    widget.focus.unfocus();
+    final shots = await Navigator.of(context).push(page);
+    if (shots == null || shots.isEmpty) return;
+    if (widget.edit == null) done();
+    if (mounted && typed.trim().isNotEmpty && widget.input.text == typed) widget.input.clear();
+    if (!await sendShots(outbox, room, shots, inReplyTo: reply, gone: page.completed) && messenger.mounted) {
+      messenger.showSnackBar(SnackBar(content: Text(notAllSent)));
+    }
+  }
+
   Future<void> _poll() async {
     final room = _room;
     final p = await showDialog<({String question, List<String> answers, bool multiple})>(
@@ -488,12 +516,13 @@ class _ComposerState extends State<Composer> {
                 child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
                   CircleAvatar(radius: 26, backgroundColor: color, foregroundColor: Colors.white, child: Icon(icon)),
                   const SizedBox(height: 8),
-                  Text(label),
+                  Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
                 ])));
         return SafeArea(
             child: Padding(
                 padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
                 child: Wrap(alignment: WrapAlignment.center, spacing: 12, runSpacing: 8, children: [
+                  if (_camera) item(Icons.photo_camera_outlined, tr('Camera'), const Color(0xFFC2185B), _capture),
                   item(Icons.photo_library_outlined, tr('Gallery'), const Color(0xFF7A4FA3), () => _files(FileType.media)),
                   item(Icons.description_outlined, tr('File'), const Color(0xFF2F5BA8), () => _files(FileType.any)),
                   if (_room.can('poll')) item(Icons.poll_outlined, tr('Poll'), const Color(0xFF96690A), _poll),
@@ -682,6 +711,13 @@ class _ComposerState extends State<Composer> {
                                               : tr('Message'),
                                           border: InputBorder.none,
                                           contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14)))))),
+                          // Wie in WhatsApp nur, solange nichts geschrieben ist. Am Computer reicht der Weg über Anhängen.
+                          if (Device.android && !hasText && widget.edit == null && _camera)
+                            _side(IconButton(
+                                tooltip: tr('Camera'),
+                                color: s.onSurfaceVariant,
+                                onPressed: _capture,
+                                icon: const Icon(Icons.photo_camera_outlined))),
                           _side(IconButton(
                               tooltip: tr('Attach a file'),
                               color: s.onSurfaceVariant,

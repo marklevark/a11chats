@@ -59,7 +59,9 @@ class Outbox {
   DateTime order(Event e) =>
       _waiting[e.transactionId]?.add(const Duration(days: 3650)) ?? e.originServerTs;
 
-  Outgoing file(Room room, MatrixFile file, {Event? inReplyTo, Map<String, dynamic>? extraContent}) {
+  /// [thumbnail] ist das Standbild eines Videos. Für Bilder macht das SDK selbst eines.
+  Outgoing file(Room room, MatrixFile file,
+      {Event? inReplyTo, Map<String, dynamic>? extraContent, MatrixImageFile? thumbnail}) {
     final MatrixFile(:name, :mimeType, :msgType) = file;
     var info = file.info;
     Map<String, dynamic> content() =>
@@ -80,7 +82,7 @@ class Outbox {
       final data = bytes ?? await _client.database.getFile(pendingFile(txid));
       if (data == null) throw StateError('File is gone');
       return room.sendFileEvent(_restore(msgType, name, mimeType, info, data),
-          txid: txid, inReplyTo: inReplyTo, extraContent: extraContent);
+          txid: txid, inReplyTo: inReplyTo, extraContent: extraContent, thumbnail: thumbnail);
     });
   }
 

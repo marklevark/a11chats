@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:path_provider/path_provider.dart';
 
 /// Grenze des Cloudflare-Tunnels je Datei, mit Reserve.
@@ -15,4 +16,20 @@ Future<Uint8List> takeFile(String path) async {
   final bytes = await f.readAsBytes();
   await f.delete();
   return bytes;
+}
+
+/// So nennt das Kamera-Plugin seine Zwischendateien.
+final _capture = RegExp(r'^(CAP|REC).*\.(jpg|mp4)$');
+
+/// Entfernt Aufnahmen, die liegen blieben, weil Android die App mittendrin beendet hat.
+Future<void> clearCaptures() async {
+  if (kIsWeb) return;
+  await for (final f in (await getTemporaryDirectory()).list()) {
+    if (f is File && _capture.hasMatch(f.uri.pathSegments.last)) await f.delete();
+  }
+}
+
+/// Entfernt eine Aufnahme, die niemand mehr braucht. Im Browser liegt sie nur im Speicher.
+Future<void> dropFile(String path) async {
+  if (!kIsWeb) await File(path).delete();
 }

@@ -30,6 +30,7 @@ object Bridge {
     private const val ASK_NOTIFICATIONS = 72
     private const val ASK_CONTACTS = 73
     private const val ASK_MICROPHONE = 74
+    private const val ASK_CAMERA = 75
 
     var activity: Activity? = null
     private var engine: FlutterEngine? = null
@@ -130,6 +131,7 @@ object Bridge {
                 else ask(result, ASK_NOTIFICATIONS, Manifest.permission.POST_NOTIFICATIONS)
             "askContacts" -> ask(result, ASK_CONTACTS, Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)
             "askMicrophone" -> ask(result, ASK_MICROPHONE, Manifest.permission.RECORD_AUDIO)
+            "askCamera" -> ask(result, ASK_CAMERA, Manifest.permission.CAMERA)
             "ready" -> {
                 early?.also { early = null }?.forEach { it() }
                 result.success(null)
@@ -137,7 +139,8 @@ object Bridge {
             "permissions" -> result.success(mapOf(
                 "notifications" to Notifications.allowed(app),
                 "contacts" to granted(arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS)),
-                "microphone" to granted(arrayOf(Manifest.permission.RECORD_AUDIO)))
+                "microphone" to granted(arrayOf(Manifest.permission.RECORD_AUDIO)),
+                "camera" to granted(arrayOf(Manifest.permission.CAMERA)))
                 // Mit Push über Google ist diese Ausnahme nicht nötig.
                 + if (SyncService.wanted(app)) mapOf("battery" to batteryExempt()) else emptyMap())
             "openSettings" -> {
@@ -161,6 +164,7 @@ object Bridge {
                 Incoming.copy(app, Uri.parse(call.argument<String>("uri")!!), call.argument<Number>("limit")!!.toLong())
             }
             "sharedThumbnail" -> work(result) { Incoming.thumbnail(app, Uri.parse(call.argument<String>("uri")!!)) }
+            "videoFrame" -> work(result) { Incoming.frame(call.argument<String>("path")!!) }
             "askStickerFolder" -> {
                 val a = activity
                 if (a == null || pending != null) return result.success(false)
@@ -247,7 +251,7 @@ object Bridge {
     private fun granted(p: Array<out String>) = p.all { app.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
     fun permissionResult(code: Int) {
-        if (code !in ASK_NOTIFICATIONS..ASK_MICROPHONE) return
+        if (code !in ASK_NOTIFICATIONS..ASK_CAMERA) return
         pending?.success(granted(asked))
         pending = null
     }

@@ -28,6 +28,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 
 **Everything you expect from a messenger**
 - Replies, reactions, editing, deleting, media, voice messages, stickers, GIFs and polls, as far as each network allows
+- Take photos and videos right in the chat, then crop, draw, add text and a caption before sending
 - @mentions in groups, with notifications only for mentions if you like
 - Drafts and text snippets
 - Link previews are sent along. Your phone loads them directly from the website while you write, never through a third party. In the browser, links are sent without a preview

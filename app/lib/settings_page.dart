@@ -75,7 +75,7 @@ class SettingsPage extends StatelessWidget {
             row(Icons.palette_outlined, tr('Appearance'), tr('Mode, colors, background, text size'), () => go(_Appearance(theme))),
             row(Icons.language, tr('Language'), languages[language]!.$1, () => go(_LanguagePage(theme))),
             if (Device.android)
-              row(Icons.verified_user_outlined, tr('Permissions'), tr('Notifications, background, contacts, microphone'),
+              row(Icons.verified_user_outlined, tr('Permissions'), tr('Notifications, background, contacts, microphone, camera'),
                   () => go(const PermissionsPage())),
             row(Icons.notifications_outlined, tr('Notifications'),
                 kIsWeb ? tr('While A11Chats is open in the browser') : tr('Even when the app is closed'),
