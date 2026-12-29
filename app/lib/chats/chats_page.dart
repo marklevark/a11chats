@@ -11,6 +11,7 @@ import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/imports.dart';
 import '../core/networks.dart';
+import '../core/reactions.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';
 import '../theme.dart';
@@ -91,7 +92,7 @@ class ChatsPage extends StatefulWidget {
   State<ChatsPage> createState() => _ChatsPageState();
 }
 
-class _ChatsPageState extends State<ChatsPage> {
+class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
   final _search = TextEditingController();
   final _searchFocus = FocusNode();
   late final StreamSubscription<SyncUpdate> _sync;
@@ -118,7 +119,8 @@ class _ChatsPageState extends State<ChatsPage> {
   Client get _client => widget.account.client;
   late final _health = widget.account.health;
   late final _backup = widget.account.backup;
-  late final _watched = Listenable.merge([widget.account.store, widget.account.drafts, _health, _backup]);
+  late final _reactions = LastReactions(_client);
+  late final _watched = Listenable.merge([widget.account.store, widget.account.drafts, _health, _backup, _reactions]);
 
   @override
   void didChangeDependencies() {
@@ -130,6 +132,7 @@ class _ChatsPageState extends State<ChatsPage> {
   void initState() {
     super.initState();
     HardwareKeyboard.instance.addHandler(_onKey);
+    WidgetsBinding.instance.addObserver(this);
     _sync = _client.onSync.stream.listen((_) => mounted ? setState(() {}) : null);
     _watched.addListener(_changed);
     _opened = Device.instance.opened.listen(_openId);
@@ -139,6 +142,27 @@ class _ChatsPageState extends State<ChatsPage> {
   }
 
   void _changed() => mounted ? setState(() {}) : null;
+
+  bool _keyboard = false;
+
+  /// Zurück schließt unter Android zuerst nur die Tastatur. Der Cursor bliebe sonst in der Suche stehen.
+  @override
+  void didChangeMetrics() {
+    final open = View.of(context).viewInsets.bottom > 0;
+    if (_keyboard && !open) _searchFocus.unfocus();
+    _keyboard = open;
+  }
+
+  bool get _searching => _search.text.trim().length > 1 || _range != null || _kind != Kind.any;
+
+  void _endSearch() {
+    _searchFocus.unfocus();
+    setState(() {
+      _search.clear();
+      _kind = Kind.any;
+      _range = null;
+    });
+  }
 
   Future<void> _openId(String id) async {
     // Ein neuer Chat erscheint erst mit der nächsten Synchronisierung.
@@ -178,7 +202,9 @@ class _ChatsPageState extends State<ChatsPage> {
   @override
   void dispose() {
     HardwareKeyboard.instance.removeHandler(_onKey);
+    WidgetsBinding.instance.removeObserver(this);
     _watched.removeListener(_changed);
+    _reactions.dispose();
     _opened.cancel();
     _shared.cancel();
     _sync.cancel();
@@ -188,7 +214,8 @@ class _ChatsPageState extends State<ChatsPage> {
   }
 
   void _open(List<Room> rooms, {Event? focus, bool write = false}) {
-    FocusScope.of(context).unfocus();
+    // Das Feld selbst, nicht die Seite. Sonst merkt sie es sich und springt nach dem Chat wieder hinein.
+    FocusManager.instance.primaryFocus?.unfocus();
     if (_wide) {
       setState(() => (_selected = rooms.first.id, _focus = focus, _write = write));
     } else {
@@ -375,10 +402,24 @@ class _ChatsPageState extends State<ChatsPage> {
                       embedded: true)),
         ]);
       });
-    return PopScope(
-        canPop: _marked.isEmpty,
-        onPopInvokedWithResult: (popped, _) => popped || _marked.isEmpty ? null : setState(_marked.clear),
-        child: layout);
+    // Zurück beendet erst die Auswahl, dann die Suche. Unter einem anderen Tab bleibt beides stehen.
+    return ListenableBuilder(
+        listenable: _searchFocus,
+        child: layout,
+        builder: (_, child) {
+          final search = _searching || _search.text.isNotEmpty || _searchFocus.hasFocus;
+          return PopScope(
+              canPop: !widget.active || _marked.isEmpty && !search,
+              onPopInvokedWithResult: (popped, _) {
+                if (popped || !widget.active) return;
+                if (_marked.isNotEmpty) {
+                  setState(_marked.clear);
+                } else if (search) {
+                  _endSearch();
+                }
+              },
+              child: child!);
+        });
   }
 
   Widget _list(bool wide) {
@@ -391,7 +432,7 @@ class _ChatsPageState extends State<ChatsPage> {
     };
     final active = filterRooms(all, snoozed: snoozed);
     final query = _search.text.trim();
-    final searching = query.length > 1 || _range != null || _kind != Kind.any;
+    final searching = _searching;
     final shown = groupPeople(
         _on.isEmpty && query.isEmpty ? active : filterRooms(all, filters: _on, query: query, snoozed: snoozed),
         all,
@@ -452,6 +493,7 @@ class _ChatsPageState extends State<ChatsPage> {
                 controller: _search,
                 focusNode: _searchFocus,
                 onChanged: (_) => setState(() {}),
+                onTapOutside: (_) => _searchFocus.unfocus(),
                 decoration: InputDecoration(
                     hintText: tr('Search chats and messages'),
                     isDense: true,
@@ -525,6 +567,7 @@ class _ChatsPageState extends State<ChatsPage> {
     final own = last != null && last.senderId == _client.userID;
     final open = wide && person.any((x) => x.id == _selected);
     final marked = _marked.contains(r.id), choosing = _marked.isNotEmpty;
+    final reaction = _reactions.of(r);
     // Im offenen Chat steht der Entwurf schon daneben.
     final draft = open ? null : widget.account.drafts.of(person)?.text.replaceAll('\n', ' ');
     final text = typing
@@ -535,6 +578,8 @@ class _ChatsPageState extends State<ChatsPage> {
             ? tr('Draft: {0}', [draft])
         : last == null
             ? ''
+        : reaction != null
+            ? _reacted(r, reaction, preview(last))
             : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
     return Swipe(
       key: _tileKey(r),
@@ -591,6 +636,14 @@ class _ChatsPageState extends State<ChatsPage> {
         ),
       ),
     );
+  }
+
+  String _reacted(Room r, Event reaction, String text) {
+    final key = reactionKey(reaction)!;
+    final emoji = key.startsWith('mxc://') ? tr('Custom emoji') : key;
+    if (reaction.senderId == _client.userID) return tr('You reacted {0} to: {1}', [emoji, text]);
+    if (!r.isGroup) return tr('Reacted {0} to: {1}', [emoji, text]);
+    return tr('{0} reacted {1} to: {2}', [reaction.senderFromMemoryOrFallback.calcDisplayname(), emoji, text]);
   }
 
   Widget _swipe(Alignment a, IconData i, Color c) =>
