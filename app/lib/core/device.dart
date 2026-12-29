@@ -48,6 +48,7 @@ class Shared {
 /// und Hintergrunddienst, dort sind die Aufrufe wirkungslos.
 class Device {
   Device._() {
+    if (kIsWeb) web.onNotification(clicked);
     if (!android) return;
     _channel.setMethodCallHandler((c) async {
       final a = (c.arguments as Map?)?.cast<String, dynamic>() ?? const {};
@@ -71,6 +72,9 @@ class Device {
   static final Device instance = Device._();
   static const _channel = MethodChannel('a11chats/device');
   static bool get android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
+  /// Handy oder Tablet, auch wenn die App dort im Browser läuft.
+  static bool get handheld => const {TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform);
 
   final _opened = StreamController<String>.broadcast();
 
@@ -99,6 +103,20 @@ class Device {
   /// Rückmeldung zur Installation: confirm, aborted, conflict, storage oder failed.
   void Function(String state)? onUpdate;
 
+  /// Im Browser wurde auf eine Meldung geklickt.
+  @visibleForTesting
+  void clicked(String tag, String action, String text) {
+    if (tag.startsWith(_networkPrefix)) return _networks.add(null);
+    switch (action) {
+      case 'reply':
+        onReply?.call(tag, text).ignore();
+      case 'read':
+        onRead?.call(tag).ignore();
+      default:
+        _opened.add(tag);
+    }
+  }
+
   Future<T?> _call<T>(String method, [Map<String, Object?>? args]) async {
     if (!android) return null;
     try {
@@ -108,8 +126,12 @@ class Device {
     }
   }
 
-  /// Chat, mit dem die App gestartet wurde.
+  /// Chat, mit dem die App gestartet wurde. Im Browser kommt er über [opened].
   Future<String?> initialRoom() async {
+    if (kIsWeb) {
+      await web.takeClick();
+      return null;
+    }
     final room = await _call<String>('initialRoom');
     if (room != _networksPage) return room;
     _networks.add(null);
@@ -156,6 +178,9 @@ class Device {
   /// Öffnet das Teilen-Menü von Android oder vom Browser.
   Future<void> share(String name, String mime, Uint8List bytes) =>
       kIsWeb ? web.share(name, mime, bytes) : _call<bool>('share', {'name': name, 'mime': mime, 'bytes': bytes});
+
+  /// Lädt die Web-App neu, danach läuft die Version, die auf dem Server liegt.
+  void reload() => web.reload();
 
   /// Im Browser öffnet ein Rechtsklick ab jetzt nur noch das Menü der App.
   void claimRightClick() => web.claimRightClick();
@@ -205,7 +230,7 @@ class Device {
       await _call<bool>('installUpdate', {'path': path, 'sha256': sha256}) ?? false;
 
   Future<void> startBackground() => _call('startBackground');
-  Future<void> stopBackground() async => kIsWeb ? web.closeAll() : await _call<void>('stopBackground');
+  Future<void> stopBackground() async => kIsWeb ? await web.closeAll() : await _call<void>('stopBackground');
 
   /// Beendet die dauerhafte Verbindung, die Anmeldung bleibt.
   Future<void> pauseBackground() => _call('pauseBackground');
@@ -222,7 +247,9 @@ class Device {
   Future<void> setAlarm(DateTime? at) => _call('alarm', {'at': at?.millisecondsSinceEpoch});
 
   /// Chats, deren Benachrichtigung noch zu sehen ist.
-  Future<List<String>> shownNotifications() async => (await _call<List<Object?>>('shown'))?.cast<String>() ?? const [];
+  Future<List<String>> shownNotifications() async => kIsWeb
+      ? [for (final tag in await web.shown()) if (!tag.startsWith(_networkPrefix)) tag]
+      : (await _call<List<Object?>>('shown'))?.cast<String>() ?? const [];
 
   Future<bool> batteryExempt() async => await _call<bool>('batteryExempt') ?? true;
   Future<void> askBatteryExempt() => _call('askBatteryExempt');
@@ -237,7 +264,8 @@ class Device {
       String? account,
       Uint8List? picture}) async {
     if (kIsWeb) {
-      return web.show(room, withAccount(title, account), group ? '$sender: $text' : text, () => _opened.add(room), picture: picture);
+      return web.show(room, withAccount(title, account), group ? '$sender: $text' : text,
+          picture: picture, reply: tr('Reply'), read: tr('Mark as read'));
     }
     await _call<void>('notify', {
       'room': room,
@@ -253,17 +281,17 @@ class Device {
 
   /// Meldet, dass ein Netzwerk oder ein Konto dort nicht mehr verbunden ist. Eine neue Meldung ersetzt die alte.
   Future<void> notifyNetwork(String id, String title, String text) async => kIsWeb
-      ? web.show(_networkTag(id), title, text, () => _networks.add(null))
+      ? await web.show('$_networkPrefix$id', title, text)
       : await _call<void>('notifyNetwork', {'id': id, 'title': title, 'text': text});
   Future<void> cancelNetwork(String id) async =>
-      kIsWeb ? web.close(_networkTag(id)) : await _call<void>('cancelNetwork', {'id': id});
-  static String _networkTag(String id) => 'network-$id';
+      kIsWeb ? await web.close('$_networkPrefix$id') : await _call<void>('cancelNetwork', {'id': id});
+  static const _networkPrefix = 'network-';
 
   /// Kostet die Verbindung womöglich Datenvolumen? Der Browser verrät es nicht.
   Future<bool> metered() async => await _call<bool>('metered') ?? false;
 
   Future<void> cancelNotification(String room) async =>
-      kIsWeb ? web.close(room) : await _call<void>('cancel', {'room': room});
+      kIsWeb ? await web.close(room) : await _call<void>('cancel', {'room': room});
 
   Future<bool> askContacts() async => await _call<bool>('askContacts') ?? false;
   Future<int> syncContacts(List<Map<String, Object?>> contacts) async =>

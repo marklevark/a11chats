@@ -1,8 +1,10 @@
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/device.dart';
 import 'core/i18n.dart';
 import 'core/updates.dart';
+import 'core/web_version.dart';
 import 'parts.dart';
 
 /// Installierte Version, neue Version mit Neuerungen und der Knopf zum Aktualisieren.
@@ -109,5 +111,33 @@ class UpdateLine extends StatelessWidget {
               onTap: () => Navigator.of(context)
                   .push(MaterialPageRoute<void>(builder: (_) => UpdatePage(updates: updates))));
         });
+  }
+}
+
+/// Lädt die Web-App neu, aber nicht, solange noch etwas verschickt wird.
+void reloadWeb(BuildContext context, {required bool sending}) => sending
+    ? ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(tr('Something is still being sent. Please try again in a moment.'))))
+    : Device.instance.reload();
+
+/// Hinweis über der Chatliste, sobald der Server eine andere Version der Web-App hat als dieser Tab.
+class ReloadLine extends StatelessWidget {
+  const ReloadLine({super.key, required this.sending, this.version});
+  final bool Function() sending;
+  final WebVersion? version;
+
+  @override
+  Widget build(BuildContext context) {
+    final v = version ?? WebVersion.instance;
+    return ListenableBuilder(
+        listenable: v,
+        builder: (context, _) => v.available == null
+            ? const SizedBox()
+            : ListTile(
+                dense: true,
+                leading: const Icon(Icons.system_update_outlined),
+                title: Text(tr('Version {0} is available', [v.available!])),
+                trailing: TextButton(
+                    onPressed: () => reloadWeb(context, sending: sending()), child: Text(tr('Reload')))));
   }
 }

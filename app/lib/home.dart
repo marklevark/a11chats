@@ -1,11 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:material_ui/material_ui.dart';
 
 import 'chats/chats_page.dart';
 import 'core/account.dart';
 import 'core/device.dart';
 import 'core/updates.dart';
+import 'core/web_version.dart';
 import 'motion.dart';
 import 'networks_page.dart';
 import 'permissions_page.dart';
@@ -42,6 +44,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ];
     _prepare();
     Updates.instance.start();
+    if (kIsWeb) {
+      WebVersion.instance.start();
+      widget.account.serverUpdate.addListener(_serverUpdated);
+    }
     WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? PermissionsPage.showOnce(context, widget.account.connection?.settled) : null);
   }
 
@@ -49,6 +55,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _later?.cancel();
+    if (kIsWeb) widget.account.serverUpdate.removeListener(_serverUpdated);
     for (final s in _incoming) {
       s.cancel();
     }
@@ -62,6 +69,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (state == AppLifecycleState.detached) _show(0);
     if (state == AppLifecycleState.resumed) _prepare();
   }
+
+  /// Mit dem Server ist auch die Web-App neu.
+  void _serverUpdated() => widget.account.serverUpdate.finished ? WebVersion.instance.check().ignore() : null;
 
   Timer? _later;
 

@@ -11,6 +11,7 @@ import 'package:matrix/matrix.dart';
 import '../chats/image_editor.dart' show decodeLimited, encodeJpeg;
 import 'i18n.dart';
 import 'search.dart' show linkOf, linkPattern;
+import 'server_fetch.dart';
 import 'sticker.dart' show uploadPicture;
 
 /// Unter diesem Namen lesen und schreiben die Bridges Linkvorschauen.
@@ -179,10 +180,9 @@ const _pageLimit = 2 * 1024 * 1024, _imageLimit = 8 * 1024 * 1024;
 const _side = 800;
 
 /// Ruft die Seite hinter [url] auf und liest Titel, Text und Bild. Null, wenn sie nichts hergibt.
-/// Im Browser geht das nicht, dort sperren fremde Seiten den Zugriff.
+/// Im Browser sperren fremde Seiten den Zugriff, dort holt sie der eigene Server.
 Future<LinkDraft?> loadLink(String url, {http.Client? client}) async {
-  if (kIsWeb && client == null) return null;
-  final web = client ?? http.Client();
+  final web = client ?? (kIsWeb ? ServerFetch() : http.Client());
   try {
     final page = await _get(web, Uri.parse(url), 'text/html,application/xhtml+xml', _pageLimit, html: true)
         .timeout(const Duration(seconds: 7));

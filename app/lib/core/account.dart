@@ -22,6 +22,7 @@ import 'drafts.dart';
 import 'health.dart';
 import 'history.dart';
 import 'schedule.dart';
+import 'server_fetch.dart';
 import 'imports.dart';
 import 'outbox.dart';
 import 'poll.dart';
@@ -219,6 +220,7 @@ class AccountService extends ChangeNotifier {
 
   Future<void> _begin([List<Event> missed = const []]) async {
     PollCounter.of[client] = PollCounter(api);
+    if (kIsWeb) ServerFetch.session = () => session;
     await store.reload();
     final background = _background ??= Background(this, _prefs, missed: missed);
     unawaited((_connection ??= Connection(client, _prefs, api, background)).start());

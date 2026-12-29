@@ -225,6 +225,12 @@ def check_extensions(token):
     assert ok("GET", "/_synapse/client/a11chats/backup", token)["on"] is False
     assert ok("GET", "/_synapse/client/a11chats/update", token)["installed"] == "1.2.3"
     assert ok("GET", "/_synapse/client/a11chats/push", token)["project"] == "test"
+    # Für die Web-App ruft der Server nur öffentliche Adressen ab
+    web = "/_synapse/client/a11chats/web"
+    ok("POST", web, body={"url": "https://example.org/", "headers": {}}, status=401)
+    for url, status in ("http://proxy:8080/", 400), ("file:///data/homeserver.yaml", 400), ("http://proxy/", 502):
+        ok("POST", web, token, {"url": url, "headers": {}}, status=status)
+    ok("GET", web, token, query={"z": 1, "x": 2, "y": 0}, status=400)
     assert ok("GET", "/_matrix/client/unstable/org.a11chats/import", token) == {"networks": {}, "accounts": True}
 
 

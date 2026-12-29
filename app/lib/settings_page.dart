@@ -15,6 +15,7 @@ import 'core/i18n.dart';
 import 'core/networks.dart';
 import 'core/store.dart';
 import 'core/updates.dart';
+import 'core/web_version.dart';
 import 'parts.dart';
 import 'permissions_page.dart';
 import 'planned_page.dart';
@@ -120,6 +121,29 @@ class SettingsPage extends StatelessWidget {
                           _ => tr('Version {0}', [Updates.instance.installed ?? '…']),
                         },
                         () => go(const UpdatePage()))),
+              if (kIsWeb)
+                ListenableBuilder(
+                    listenable: WebVersion.instance,
+                    builder: (context, _) {
+                      final v = WebVersion.instance;
+                      return row(
+                          Icons.system_update_outlined,
+                          tr('App update'),
+                          v.available == null
+                              ? tr('Version {0}', [v.running ?? '…'])
+                              : tr('Version {0} is available. Tap to reload.', [v.available!]), () async {
+                        if (v.available == null) {
+                          final ok = await v.check();
+                          if (!context.mounted || v.available != null) return;
+                          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+                              content: Text(ok
+                                  ? tr('A11Chats is up to date')
+                                  : tr('Couldn\'t check for updates. Please try again later.'))));
+                        } else {
+                          reloadWeb(context, sending: account.outbox.busy);
+                        }
+                      });
+                    }),
               ServerUpdateRow(account.serverUpdate),
               row(Icons.flag_outlined, tr('Report a problem'), tr('On GitHub, visible to everyone. Don\'t include private data.'),
                   () => launchUrl(Uri.parse(problemUrl), mode: LaunchMode.externalApplication)),

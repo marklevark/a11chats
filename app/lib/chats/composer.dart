@@ -652,7 +652,7 @@ class _ComposerState extends State<Composer> {
     final unwritten = !hasText && widget.edit == null;
     final stickers = unwritten && _stickers;
     // Am Computer reicht der Weg über Anhängen.
-    final camera = Device.android && unwritten && _camera;
+    final camera = Device.handheld && unwritten && _camera;
     return SafeArea(
       top: false,
       child: Padding(

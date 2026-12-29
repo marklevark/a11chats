@@ -68,7 +68,8 @@ Alle Daten liegen in einem verschlüsselten Speicher (LUKS2), Nachrichten und Me
 - Ohne Sicherheitschip (TPM 2.0) liegt der Schlüssel auf der Systemplatte. Das Skript warnt in diesem Fall.
 - Kontaktnamen, Gruppennamen, Zeitpunkte und Reaktionen sind in Matrix nicht Ende-zu-Ende verschlüsselt. Ein Tunnel-Anbieter, bei dem TLS endet, kann sie technisch sehen, ebenso Zugangsdaten beim Verbinden von Instagram, LinkedIn, Google, Messenger, Telegram und Discord.
 - Normale Chats bei Telegram, Instagram, LinkedIn und Discord kann auch der Anbieter selbst lesen, das ändert A11Chats nicht. Geheime Chats von Telegram bleiben auf dem Handy und erscheinen hier nicht.
-- Für die Karte zu einem Standort lädt die Android-App Bilder von OpenStreetMap, sobald die Nachricht zu sehen ist. OpenStreetMap erfährt dabei die IP-Adresse des Handys und ungefähr, welche Gegend gezeigt wird. Die Web-App lädt sie nicht, weil sie dafür die Adresse deines Servers mitschicken müsste.
+- Für die Karte zu einem Standort lädt die Android-App Bilder von OpenStreetMap, sobald die Nachricht zu sehen ist. OpenStreetMap erfährt dabei die IP-Adresse des Handys und ungefähr, welche Gegend gezeigt wird. Die Web-App holt sie über deinen Server. OpenStreetMap erfährt dann dessen IP-Adresse, aber nicht seinen Namen.
+- Linkvorschauen und Kartenbilder kann ein Browser nicht selbst laden, deshalb ruft sie dein Server für die Web-App ab. Dabei sieht er die Links, die du dort schreibst, und ungefähr, welche Gegend eine Karte zeigt. Ein Tunnel-Anbieter, bei dem TLS endet, könnte das ebenfalls sehen. Der Server speichert und protokolliert davon nichts. Die Android-App lädt beides direkt.
 - Der Auslagerungsspeicher des Servers liegt außerhalb und sollte ebenfalls verschlüsselt werden.
 
 ## Push über Google (freiwillig)
