@@ -505,56 +505,70 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
       // Der Startfokus liegt auf der Seite. Sonst bekäme ihn das Suchfeld, und im Browser
       // würde ein Tipp darauf mit Bedienhilfen nichts mehr bewirken.
       body: Focus(autofocus: true, child: SafeArea(bottom: false, child: Column(children: [
-        if (_marked.isNotEmpty) _markBar() else Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            child: TextField(
-                controller: _search,
-                focusNode: _searchFocus,
-                onChanged: (_) => setState(() {}),
-                onTapOutside: (_) => _searchFocus.unfocus(),
-                decoration: InputDecoration(
-                    hintText: tr('Search chats and messages'),
-                    isDense: true,
-                    filled: true,
-                    prefixIcon: const Icon(Icons.search),
-                    suffixIcon: _search.text.isEmpty
-                        ? null
-                        : IconButton(
-                            tooltip: tr('Clear search'), icon: const Icon(Icons.close), onPressed: () => setState(_search.clear)),
-                    fillColor: DesignParts.of(context).raised ?? t.colorScheme.surfaceContainerHigh,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
+        Swap(
+            child: _marked.isNotEmpty ? _markBar() : Padding(
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 8),
+                child: TextField(
+                    controller: _search,
+                    focusNode: _searchFocus,
+                    onChanged: (_) => setState(() {}),
+                    onTapOutside: (_) => _searchFocus.unfocus(),
+                    decoration: InputDecoration(
+                        hintText: tr('Search chats and messages'),
+                        isDense: true,
+                        filled: true,
+                        prefixIcon: const Icon(Icons.search),
+                        suffixIcon: _search.text.isEmpty
+                            ? null
+                            : Appear(
+                                scale: 0.5,
+                                child: IconButton(
+                                    tooltip: tr('Clear search'),
+                                    icon: const Icon(Icons.close),
+                                    onPressed: () => setState(_search.clear))),
+                        fillColor: DesignParts.of(context).raised ?? t.colorScheme.surfaceContainerHigh,
+                        border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none))))),
         const UpdateLine(),
         ReloadLine(sending: () => widget.account.outbox.busy),
         _ImportLine(widget.account.imports, onTap: widget.onOpenNetworks),
-        for (final key in _health.down) _Warning(_health.describe(key), onTap: widget.onOpenNetworks),
-        if (_backup.problem)
-          _Warning(tr('There is no recent backup of your server.'),
-              onTap: () => showText(context, tr('Backup'), '${_backup.summary}\n\n${_backup.advice}')),
-        if (widget.account.cryptoProblem != null)
-          Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-              child: Text(widget.account.cryptoProblem!, style: TextStyle(color: t.colorScheme.error))),
+        FoldList(builder: (list) => Column(children: list), children: [
+          for (final key in _health.down)
+            _Warning(key: ValueKey(key), _health.describe(key), onTap: widget.onOpenNetworks),
+          if (_backup.problem)
+            _Warning(
+                key: const ValueKey('backup'),
+                tr('There is no recent backup of your server.'),
+                onTap: () => showText(context, tr('Backup'), '${_backup.summary}\n\n${_backup.advice}')),
+          if (widget.account.cryptoProblem case final problem?)
+            Padding(
+                key: const ValueKey('crypto'),
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Text(problem, style: TextStyle(color: t.colorScheme.error))),
+        ]),
         if (!scrolls) filters,
         Expanded(
-            child: searching
-                ? SearchView(
-                    key: ValueKey((query, _kind, _range, _on.join(' '))),
-                    history: widget.account.history,
-                    query: query,
-                    kind: _kind,
-                    range: _range,
-                    chats: [if (query.length > 1 && _range == null && _kind == Kind.any) for (final (i, p) in shown.indexed) _tile(p, wide, i == 0, i == shown.length - 1)],
-                    rooms: _on.isEmpty
-                        ? [for (final r in all) if (r.membership == Membership.join && !r.isSpace && !r.isBridgeControl) r]
-                        : filterRooms(all, filters: _on, snoozed: snoozed, unread: _unread.has),
-                    onOpen: (e) => _open(_person(e.room), focus: e))
-                : shown.isEmpty
-                ? _empty(active.isEmpty)
-                : HeaderList(
-                    header: filters,
-                    keys: [for (final p in shown) _tileKey(p.first)],
-                    itemCount: shown.length,
-                    itemBuilder: (_, i) => _tile(shown[i], wide, i == 0, i == shown.length - 1))),
+            child: FadeOn(
+                value: searching ? 2 : shown.isEmpty ? 1 : 0,
+                builder: (fade) => searching
+                    ? FadeTransition(opacity: fade, child: SearchView(
+                        scope: _on.join(' '),
+                        history: widget.account.history,
+                        query: query,
+                        kind: _kind,
+                        range: _range,
+                        chats: [if (query.length > 1 && _range == null && _kind == Kind.any) for (final (i, p) in shown.indexed) _tile(p, wide, i == 0, i == shown.length - 1)],
+                        rooms: _on.isEmpty
+                            ? [for (final r in all) if (r.membership == Membership.join && !r.isSpace && !r.isBridgeControl) r]
+                            : filterRooms(all, filters: _on, snoozed: snoozed, unread: _unread.has),
+                        onOpen: (e) => _open(_person(e.room), focus: e)))
+                    : shown.isEmpty
+                    ? FadeTransition(opacity: fade, child: _empty(active.isEmpty))
+                    : HeaderList(
+                        header: filters,
+                        shown: fade,
+                        keys: [for (final p in shown) _tileKey(p.first)],
+                        itemCount: shown.length,
+                        itemBuilder: (_, i) => _tile(shown[i], wide, i == 0, i == shown.length - 1)))),
       ]))),
     );
   }
@@ -601,6 +615,13 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
         : reaction != null
             ? _reacted(r, reaction, preview(last))
             : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
+    final number = count > 0 ? '$count${counts.any((c) => c.more) ? '+' : ''}' : null;
+    final signs = [
+      if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),
+      if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted'))
+      else if (notifyOf(widget.account, r) == Notify.mentions)
+        Icon(Icons.alternate_email, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('only mentions')),
+    ];
     final raised = DesignParts.of(context).raised;
     final corners = raised == null ? null : open || marked ? BorderRadius.circular(30) : groupCorners(first: top, last: bottom);
     return _framed(_tileKey(r), corners, open || marked ? s.secondaryContainer : raised, (key, frame) => Swipe(
@@ -648,23 +669,36 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                     overflow: TextOverflow.ellipsis,
                     style: t.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant))),
         ]),
-        subtitle: Text(text,
-            maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: typing ? s.primary : s.onSurfaceVariant)),
+        subtitle: Swap(
+            alignment: AlignmentDirectional.centerStart,
+            fill: true,
+            child: Text(
+                key: ValueKey(typing),
+                text,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: typing ? s.primary : s.onSurfaceVariant))),
         trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [
           Text(last == null ? '' : listTime(last.originServerTs),
               style: (unread ? t.textTheme.bodySmallStrong : t.textTheme.bodySmall)
                   ?.copyWith(color: unread ? s.primary : s.onSurfaceVariant)),
           const SizedBox(height: 4),
-          Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-            if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),
-            if (r.muted) Icon(Icons.notifications_off_outlined, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('muted'))
-            else if (notifyOf(widget.account, r) == Notify.mentions)
-              Icon(Icons.alternate_email, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('only mentions')),
-            if (unread)
-              Badge(
-                  backgroundColor: s.primary,
-                  textColor: s.onPrimary,
-                  label: count > 0 ? Text('$count${counts.any((c) => c.more) ? '+' : ''}') : null),
+          Row(mainAxisSize: MainAxisSize.min, children: [
+            Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: signs),
+            Unfold(
+                axis: Axis.horizontal,
+                alignment: AlignmentDirectional.centerStart,
+                pop: true,
+                child: !unread
+                    ? null
+                    : Padding(
+                        padding: EdgeInsetsDirectional.only(start: signs.isEmpty ? 0 : 4),
+                        child: Badge(
+                            backgroundColor: s.primary,
+                            textColor: s.onPrimary,
+                            label: number == null
+                                ? null
+                                : Swap(slide: const Offset(0, 0.6), child: Text(key: ValueKey(number), number))))),
           ]),
         ]),
         onTap: () => choosing ? _mark(r) : _open(person),
@@ -703,8 +737,16 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
 /// würden sich die Zeilen beim Scrollen zusätzlich verschieben und es ruckelt.
 class HeaderList extends StatelessWidget {
   const HeaderList(
-      {super.key, required this.header, required this.itemCount, required this.itemBuilder, this.keys = const []});
+      {super.key,
+      required this.header,
+      required this.itemCount,
+      required this.itemBuilder,
+      this.keys = const [],
+      this.shown = kAlwaysCompleteAnimation});
   final Widget header;
+
+  /// Blendet die Zeilen ein, aber nicht die Kopfzeile.
+  final Animation<double> shown;
   final int itemCount;
   final IndexedWidgetBuilder itemBuilder;
 
@@ -718,19 +760,21 @@ class HeaderList extends StatelessWidget {
     return CustomScrollView(slivers: [
       // Deckend, weil die Kopfzeile beim Hochscrollen über den Zeilen liegt.
       SliverFloatingHeader(child: ColoredBox(color: Theme.of(context).scaffoldBackgroundColor, child: header)),
-      SliverPadding(
-          padding: const EdgeInsets.only(bottom: 88),
-          sliver: SliverList.builder(
-              findChildIndexCallback: (k) => (places ??= {for (final (i, k) in keys.indexed) k: i})[k],
-              itemCount: itemCount,
-              itemBuilder: itemBuilder)),
+      SliverFadeTransition(
+          opacity: shown,
+          sliver: SliverPadding(
+              padding: const EdgeInsets.only(bottom: 88),
+              sliver: SliverList.builder(
+                  findChildIndexCallback: (k) => (places ??= {for (final (i, k) in keys.indexed) k: i})[k],
+                  itemCount: itemCount,
+                  itemBuilder: itemBuilder))),
     ]);
   }
 }
 
 /// Etwas, um das man sich kümmern sollte. Ein Tipp führt dorthin.
 class _Warning extends StatelessWidget {
-  const _Warning(this.text, {required this.onTap});
+  const _Warning(this.text, {super.key, required this.onTap});
   final String text;
   final VoidCallback onTap;
   @override
@@ -764,24 +808,27 @@ class _ImportLine extends StatelessWidget {
       listenable: imports,
       builder: (context, _) {
         final active = imports.active;
-        if (active.isEmpty) return const SizedBox();
-        final s = Theme.of(context).colorScheme;
-        // Nur wenn alle Netzwerke ihr Ende kennen, lässt sich ein gemeinsamer Anteil nennen.
-        final whole = active.values.every((p) => p.waiting != null);
-        final done = active.values.fold(0, (n, p) => n + p.messages);
-        final sum = active.values.fold(done, (n, p) => n + (p.waiting ?? 0));
-        return InkWell(
-            onTap: onTap,
-            child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-                  Text(describeImports(active),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
-                  const SizedBox(height: 6),
-                  LinearProgressIndicator(
-                      value: whole && sum > 0 ? done / sum : null, minHeight: 3, borderRadius: BorderRadius.circular(2)),
-                ])));
+        return Unfold(child: active.isEmpty ? null : _line(context, active));
       });
+
+  Widget _line(BuildContext context, Map<String, ImportProgress> active) {
+    final s = Theme.of(context).colorScheme;
+    // Nur wenn alle Netzwerke ihr Ende kennen, lässt sich ein gemeinsamer Anteil nennen.
+    final whole = active.values.every((p) => p.waiting != null);
+    final done = active.values.fold(0, (n, p) => n + p.messages);
+    final sum = active.values.fold(done, (n, p) => n + (p.waiting ?? 0));
+    return InkWell(
+        onTap: onTap,
+        child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Text(describeImports(active),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant)),
+              const SizedBox(height: 6),
+              LinearProgressIndicator(
+                  value: whole && sum > 0 ? done / sum : null, minHeight: 3, borderRadius: BorderRadius.circular(2)),
+            ])));
+  }
 }

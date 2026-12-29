@@ -96,7 +96,7 @@ void main() {
 
     (body, status) = ('{"version": "1.1.0"}', 200);
     expect(await version.check(), isTrue);
-    await tester.pump();
+    await tester.pumpAndSettle();
     expect(find.text('Version 1.1.0 is available'), findsOneWidget);
     await tester.tap(find.text('Reload'));
     await tester.pump();

@@ -8,6 +8,7 @@ import 'api.dart';
 import 'core/device.dart';
 import 'core/i18n.dart';
 import 'core/networks.dart';
+import 'motion.dart';
 import 'parts.dart';
 
 /// Führt durch die Schritte, die die Bridge für ein Netzwerk vorgibt.
@@ -34,6 +35,9 @@ class _ConnectPageState extends State<ConnectPage> {
   bool _further = false;
   Map<String, TextEditingController> _inputs = {};
 
+  /// Felder früherer Schritte. Der letzte ist beim Überblenden noch kurz zu sehen.
+  final _worn = <TextEditingController>[];
+
   @override
   void initState() {
     super.initState();
@@ -46,7 +50,7 @@ class _ConnectPageState extends State<ConnectPage> {
     if (s != null && !_finished && s.loginId.isNotEmpty) {
       widget.api.cancel(widget.network.id, s).ignore();
     }
-    for (final c in _inputs.values) {
+    for (final c in [..._worn, ..._inputs.values]) {
       c.dispose();
     }
     super.dispose();
@@ -96,9 +100,7 @@ class _ConnectPageState extends State<ConnectPage> {
         Navigator.of(context).pop(true);
         return;
       }
-      for (final c in _inputs.values) {
-        c.dispose();
-      }
+      _worn.addAll(_inputs.values);
       setState(() {
         _further = _step != null;
         _step = next;
@@ -226,7 +228,7 @@ class _ConnectPageState extends State<ConnectPage> {
                       helperMaxLines: 3)),
             const SizedBox(height: 16),
           ],
-          FilledButton(onPressed: _busy ? null : _submit, child: Text(_busy ? tr('Please wait …') : tr('Next'))),
+          FilledButton(onPressed: _busy ? null : _submit, child: Swap(child: Text(key: ValueKey(_busy), _busy ? tr('Please wait …') : tr('Next')))),
         ],
       'display_and_wait' => [
           Text(
@@ -261,7 +263,13 @@ class _ConnectPageState extends State<ConnectPage> {
           padding: const EdgeInsets.all(24),
           child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: _content(t))),
+              child: Swap(
+                  slide: const Offset(0.06, 0),
+                  alignment: Alignment.topCenter,
+                  child: Column(
+                      key: ValueKey(_error ?? _step),
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: _content(t)))),
         ),
       ),
     );

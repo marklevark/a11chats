@@ -187,6 +187,7 @@ void main() {
     active = {};
     await tester.pump(const Duration(seconds: 9));
     await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
     expect(find.byType(LinearProgressIndicator), findsNothing);
     imports.dispose();
   });
@@ -316,7 +317,7 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: Scaffold(body: UpdateLine(updates: updates))));
     expect(find.byType(ListTile), findsNothing);
     await updates.start();
-    await tester.pump();
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Version 0.4.0 is available'));
     await tester.pumpAndSettle();
     expect(find.text('Installed: 0.3.1'), findsOneWidget);

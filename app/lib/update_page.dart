@@ -5,6 +5,7 @@ import 'core/device.dart';
 import 'core/i18n.dart';
 import 'core/updates.dart';
 import 'core/web_version.dart';
+import 'motion.dart';
 import 'parts.dart';
 
 /// Installierte Version, neue Version mit Neuerungen und der Knopf zum Aktualisieren.
@@ -101,16 +102,13 @@ class UpdateLine extends StatelessWidget {
     final u = updates ?? Updates.instance;
     return ListenableBuilder(
         listenable: u,
-        builder: (context, _) {
-          if (u.hidden) return const SizedBox();
-          return ListTile(
+        builder: (context, _) => Unfold(child: u.hidden ? null : ListTile(
               dense: true,
               leading: const Icon(Icons.system_update_outlined),
               title: Text(tr('Version {0} is available', [u.available!.version])),
               trailing: IconButton(tooltip: tr('Hide'), icon: const Icon(Icons.close), onPressed: u.hide),
               onTap: () => Navigator.of(context)
-                  .push(MaterialPageRoute<void>(builder: (_) => UpdatePage(updates: updates))));
-        });
+                  .push(MaterialPageRoute<void>(builder: (_) => UpdatePage(updates: updates))))));
   }
 }
 
@@ -131,13 +129,13 @@ class ReloadLine extends StatelessWidget {
     final v = version ?? WebVersion.instance;
     return ListenableBuilder(
         listenable: v,
-        builder: (context, _) => v.available == null
-            ? const SizedBox()
+        builder: (context, _) => Unfold(child: v.available == null
+            ? null
             : ListTile(
                 dense: true,
                 leading: const Icon(Icons.system_update_outlined),
                 title: Text(tr('Version {0} is available', [v.available!])),
                 trailing: TextButton(
-                    onPressed: () => reloadWeb(context, sending: sending()), child: Text(tr('Reload')))));
+                    onPressed: () => reloadWeb(context, sending: sending()), child: Text(tr('Reload'))))));
   }
 }

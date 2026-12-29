@@ -2,20 +2,28 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:a11chats/chats/search_view.dart';
 import 'package:a11chats/core/history.dart';
 import 'package:a11chats/core/search.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:material_ui/material_ui.dart' show DateTimeRange;
+import 'package:intl/date_symbol_data_local.dart';
+import 'package:material_ui/material_ui.dart' show CustomScrollView, DateTimeRange, ListTile, MaterialApp, Scaffold, SizedBox;
 import 'package:matrix/matrix.dart';
 // ignore: implementation_imports
 import 'package:vodozemac/src/generated/frb_generated.dart' show RustLib, RustLibApi;
+
+/// Im Test heißt schon die Suche `find`.
+final _see = find;
 
 /// Der Suchindex: vollständig, aktuell, verschlüsselt und schnell.
 void main() {
   late _Client c;
   late Room r;
   late _Files files;
-  setUpAll(() => RustLib.initMock(api: _Crypto()));
+  setUpAll(() async {
+    await initializeDateFormatting();
+    RustLib.initMock(api: _Crypto());
+  });
   setUp(() {
     c = _Client(_Database())..userID = UserId('@me:example.org');
     r = c.room('!a:example.org');
@@ -49,6 +57,45 @@ void main() {
     expect(await find(h, 'nummer 777'), [r'$777']);
     expect(await find(open(), 'Numer 1199'), [r'$1199']);
     expect(c.asked, asked);
+  });
+
+  testWidgets('Beim Weitertippen bleiben die Treffer stehen, bis es neue gibt', (t) async {
+    c.fill(r, 60, local: 60);
+    c.stand(r, null);
+    final h = open();
+    Future<void> show(String query) => t.pumpWidget(MaterialApp(
+        home: Scaffold(body: SearchView(history: h, query: query, rooms: c.rooms, single: true, onOpen: (_) {}))));
+    // Der Index liest echte Dateien.
+    Future<void> work(int rounds) async {
+      for (var i = 0; i < rounds; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 10)));
+        await t.pump(const Duration(milliseconds: 50));
+      }
+    }
+
+    await show('Nummer');
+    await work(20);
+    expect(_see.text('Nummer 0'), findsOneWidget);
+    await t.drag(_see.byType(CustomScrollView), const Offset(0, -900));
+    await t.pumpAndSettle();
+    expect(_see.text('Nummer 0'), findsNothing);
+    final seen = _see.byType(ListTile).evaluate().length;
+
+    await show('Nummer 5');
+    await t.pump(const Duration(milliseconds: 100));
+    expect(_see.byType(ListTile), findsNWidgets(seen), reason: 'ohne Lücke');
+    await show('Nummer 57');
+    await work(20);
+    expect(_see.text('Nummer 57'), findsOneWidget, reason: 'die neuen beginnen oben');
+    expect(_see.text('Nummer 1'), findsNothing);
+
+    await show('gibt es nicht');
+    expect(_see.text('Nummer 57'), findsOneWidget);
+    await work(40);
+    expect(_see.text('Nummer 57'), findsNothing);
+    expect(_see.text('No matching messages.'), findsOneWidget);
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 4));
   });
 
   test('Neues, Bearbeitetes und Gelöschtes stimmt', () async {

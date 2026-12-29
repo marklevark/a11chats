@@ -43,9 +43,12 @@ List<double> voiceBars(List<num> levels, int count) {
   ];
 }
 
+/// Lautstärke in Dezibel als Anteil von 0 bis 1.
+double loudness(double decibels) => ((decibels + 50) / 50).clamp(0, 1);
+
 /// Lautstärken einer eigenen Aufnahme in Dezibel, so wie sie mit der Nachricht verschickt werden.
 List<int> voiceWaveform(List<double> decibels) => [
-      for (final b in voiceBars([for (final d in decibels) ((d + 50) / 50).clamp(0, 1)], 64)) (b * 1024).round(),
+      for (final b in voiceBars([for (final d in decibels) loudness(d)], 64)) (b * 1024).round(),
     ];
 
 /// Sprachnachricht: Abspielen, Lautstärkeverlauf zum Spulen und Tempo.
