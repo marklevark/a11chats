@@ -381,7 +381,7 @@ void main() {
       Contact(network: 'instagram', id: '3', name: 'Ben', room: '!insta'),
       Contact(network: 'whatsapp', id: '4', name: 'Anna', phone: phone, room: '!wa'),
       Contact(network: 'whatsapp', id: '5', name: '+491700000001', phone: '+491700000001', room: '!neu'),
-    ]);
+    ], (r) => [r]);
     expect({for (final r in rows) r['room']: r['name']},
         {'!wa': 'Anna', '!neu': '+491700000001', '!sms': 'Anna', '!signal': 'Anna', '!insta': 'Ben'});
   });
@@ -391,8 +391,33 @@ void main() {
     final rows = addressBook(const [
       Contact(network: 'whatsapp', id: '1', name: phone, phone: phone, room: '!wa'),
       Contact(network: 'signal', id: '2', name: 'Anna', phone: phone, room: '!signal'),
-    ]);
+    ], (r) => [r]);
     expect([for (final r in rows) r['name']], ['Anna', 'Anna']);
+  });
+
+  test('Zusammengefasste Chats werden im Telefonbuch eine Person', () {
+    const merged = ['!insta', '!wa'];
+    final rows = addressBook(const [
+      Contact(network: 'instagram', id: '1', name: 'anna.insta', room: '!insta'),
+      Contact(network: 'signal', id: '2', name: 'A. Signal', phone: '+491700000000', room: '!signal'),
+      Contact(network: 'whatsapp', id: '3', name: 'Anna', phone: '+491700000000', room: '!wa'),
+      Contact(network: 'telegram', id: '4', name: 'Ben', room: '!ben'),
+      Contact(network: 'instagram', id: '5', name: 'Ben', room: '!ben2'),
+    ], (r) => merged.contains(r) ? merged : [r]);
+    final person = {for (final r in rows) r['room']: r['person']};
+    expect({person['!insta'], person['!signal'], person['!wa']}, hasLength(1));
+    expect({...person.values}, hasLength(3), reason: 'gleicher Name allein verbindet niemanden');
+    expect({for (final r in rows) if (r['person'] == person['!wa']) r['name']}, {'Anna'});
+  });
+
+  test('Zusammengefasste Chats behalten im Telefonbuch jede Nummer', () {
+    const merged = ['!a', '!weg', '!b'];
+    final rows = addressBook(const [
+      Contact(network: 'whatsapp', id: '1', name: 'Anna', phone: '+491700000000', room: '!a'),
+      Contact(network: 'signal', id: '2', name: 'Anna Arbeit', phone: '+491700000001', room: '!b'),
+    ], (r) => merged.contains(r) ? merged : [r]);
+    expect({for (final r in rows) r['person']}, hasLength(1));
+    expect([for (final r in rows) r['phone']], ['+491700000000', '+491700000001']);
   });
 }
 

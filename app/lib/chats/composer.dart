@@ -21,6 +21,7 @@ import '../core/outbox.dart';
 import '../core/place.dart' show Point;
 import '../core/schedule.dart';
 import '../core/sticker.dart';
+import '../motion.dart';
 import '../snippets_page.dart';
 import 'avatar.dart';
 import 'camera_page.dart';
@@ -461,6 +462,8 @@ class _ComposerState extends State<Composer> {
         maxSelections: p.multiple ? p.answers.length : 1));
   }
 
+  bool get _stickers => _room.canSendType('m.sticker') || _room.canSendType('m.image');
+
   Future<void> _sticker() async {
     final room = _room, reply = widget.reply;
     final content = await showModalBottomSheet<Map<String, dynamic>>(
@@ -540,6 +543,8 @@ class _ComposerState extends State<Composer> {
                   if (_camera) item(Icons.photo_camera_outlined, tr('Camera'), const Color(0xFFC2185B), _capture),
                   item(Icons.photo_library_outlined, tr('Gallery'), const Color(0xFF7A4FA3), () => _files(FileType.media)),
                   item(Icons.description_outlined, tr('File'), const Color(0xFF2F5BA8), () => _files(FileType.any)),
+                  if (_stickers && widget.edit == null)
+                    item(Icons.sticky_note_2_outlined, tr('Sticker'), const Color(0xFF3F6B2A), _sticker),
                   if (_room.can('location_message') && widget.edit == null)
                     item(Icons.location_on_outlined, tr('Location'), const Color(0xFFB3423A), _place),
                   if (_room.can('poll')) item(Icons.poll_outlined, tr('Poll'), const Color(0xFF96690A), _poll),
@@ -638,10 +643,16 @@ class _ComposerState extends State<Composer> {
           child: Padding(padding: EdgeInsets.all(16), child: Text(tr('You can\'t write here.'), textAlign: TextAlign.center)));
     }
     final quote = widget.edit ?? widget.reply;
+    final size = Motion.of(context, Motion.calm, ms: 160);
     final hasText = widget.input.text.trim().isNotEmpty;
     final recording = _recorder != null;
     final plan = hasText && !recording && widget.edit == null ? _plan : null;
     final voice = _room.canSendType('org.matrix.msc3245.voice') || _room.canSendType('m.audio');
+    // Nur, solange nichts geschrieben ist, danach gehört der Platz dem Text. Beides steht auch unter Anhängen.
+    final unwritten = !hasText && widget.edit == null;
+    final stickers = unwritten && _stickers;
+    // Am Computer reicht der Weg über Anhängen.
+    final camera = Device.handheld && unwritten && _camera;
     return SafeArea(
       top: false,
       child: Padding(
@@ -659,8 +670,8 @@ class _ComposerState extends State<Composer> {
                     clipBehavior: Clip.antiAlias,
                     child: Column(children: [
                       AnimatedSize(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
+                        duration: size.time,
+                        curve: size.curve,
                         alignment: Alignment.topCenter,
                         child: quote == null ? const SizedBox(width: double.infinity) : Container(
                             margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),
@@ -693,54 +704,64 @@ class _ComposerState extends State<Composer> {
                               Expanded(child: Text(tr('Recording'))),
                             ]))
                       else
-                        Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
-                          if (_room.canSendType('m.sticker') || _room.canSendType('m.image'))
-                            _side(IconButton(
-                                tooltip: tr('Stickers and GIFs'),
-                                color: s.onSurfaceVariant,
-                                onPressed: _sticker,
-                                icon: const Icon(Icons.sticky_note_2_outlined))),
-                          Expanded(
-                              child: CallbackShortcuts(
-                                  bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
-                                  child: Focus(
-                                      canRequestFocus: false,
-                                      skipTraversal: true,
-                                      onKeyEvent: _onKey,
-                                      child: TextField(
-                                      controller: widget.input,
-                                      focusNode: widget.focus,
-                                      contentInsertionConfiguration: ContentInsertionConfiguration(
-                                          // Der erste Eintrag bringt Tastaturen dazu, Sticker wie für WhatsApp zu liefern.
-                                          allowedMimeTypes: const [
-                                            'image/webp.wasticker',
-                                            'image/webp',
-                                            'image/png',
-                                            'image/gif',
-                                          ],
-                                          onContentInserted: _fromKeyboard),
-                                      minLines: 1,
-                                      maxLines: 6,
-                                      textCapitalization: TextCapitalization.sentences,
-                                      decoration: InputDecoration(
-                                          hintText: widget.merged && _room.network != null
-                                              ? tr('Message via {0}', [_room.networkName])
-                                              : tr('Message'),
-                                          border: InputBorder.none,
-                                          contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14)))))),
-                          // Wie in WhatsApp nur, solange nichts geschrieben ist. Am Computer reicht der Weg über Anhängen.
-                          if (Device.handheld && !hasText && widget.edit == null && _camera)
-                            _side(IconButton(
-                                tooltip: tr('Camera'),
-                                color: s.onSurfaceVariant,
-                                onPressed: _capture,
-                                icon: const Icon(Icons.photo_camera_outlined))),
-                          _side(IconButton(
-                              tooltip: tr('Attach a file'),
-                              color: s.onSurfaceVariant,
-                              onPressed: _attach,
-                              icon: const Icon(Icons.attach_file))),
-                        ]),
+                        LayoutBuilder(builder: (context, box) {
+                          final side = _sideWidth(t);
+                          final before = stickers ? side + 8 : 16.0, after = (camera ? side * 2 : side) + 8;
+                          final below = _needsWidth(context, box.maxWidth, before + after);
+                          // Die Knöpfe liegen über dem Feld. So bleiben sie an ihrem Platz und das Feld behält
+                          // Fokus und Tastatur, wenn der Text die ganze Breite bekommt.
+                          return Stack(alignment: Alignment.bottomCenter, children: [
+                            CallbackShortcuts(
+                                bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
+                                child: Focus(
+                                    canRequestFocus: false,
+                                    skipTraversal: true,
+                                    onKeyEvent: _onKey,
+                                    child: TextField(
+                                        controller: widget.input,
+                                        focusNode: widget.focus,
+                                        contentInsertionConfiguration: ContentInsertionConfiguration(
+                                            // Der erste Eintrag bringt Tastaturen dazu, Sticker wie für WhatsApp zu liefern.
+                                            allowedMimeTypes: const [
+                                              'image/webp.wasticker',
+                                              'image/webp',
+                                              'image/png',
+                                              'image/gif',
+                                            ],
+                                            onContentInserted: _fromKeyboard),
+                                        minLines: 1,
+                                        maxLines: 6,
+                                        textCapitalization: TextCapitalization.sentences,
+                                        decoration: InputDecoration(
+                                            hintText: widget.merged && _room.network != null
+                                                ? tr('Message via {0}', [_room.networkName])
+                                                : tr('Message'),
+                                            border: InputBorder.none,
+                                            contentPadding: below
+                                                ? EdgeInsetsDirectional.fromSTEB(16, 14, 16, side)
+                                                : EdgeInsetsDirectional.fromSTEB(before, 14, after, 14))))),
+                            Row(children: [
+                              if (stickers)
+                                _side(IconButton(
+                                    tooltip: tr('Stickers and GIFs'),
+                                    color: s.onSurfaceVariant,
+                                    onPressed: _sticker,
+                                    icon: const Icon(Icons.sticky_note_2_outlined))),
+                              const Spacer(),
+                              if (camera)
+                                _side(IconButton(
+                                    tooltip: tr('Camera'),
+                                    color: s.onSurfaceVariant,
+                                    onPressed: _capture,
+                                    icon: const Icon(Icons.photo_camera_outlined))),
+                              _side(IconButton(
+                                  tooltip: tr('Attach a file'),
+                                  color: s.onSurfaceVariant,
+                                  onPressed: _attach,
+                                  icon: const Icon(Icons.attach_file))),
+                            ]),
+                          ]);
+                        }),
                     ]))),
             const SizedBox(width: 6),
             SizedBox.square(
@@ -791,6 +812,30 @@ class _ComposerState extends State<Composer> {
                       title: Text(item.label, maxLines: 1, overflow: TextOverflow.ellipsis),
                       onTap: () => _pick(start, item)),
               ]))));
+
+  /// Ob eine Zeile neben den Knöpfen umbrechen würde. Dann bekommt der Text die ganze Breite und die
+  /// Knöpfe stehen darunter. In breiten Fenstern bringt das kaum etwas und kostet nur Höhe.
+  bool _needsWidth(BuildContext context, double width, double taken) {
+    final text = widget.input.text;
+    if (width > 600 || text.isEmpty) return false;
+    final painter = TextPainter(
+        text: TextSpan(
+            text: text,
+            style: Theme.of(context)
+                .textTheme
+                .bodyLarge
+                ?.copyWith(fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null)),
+        textDirection: Directionality.of(context),
+        textScaler: MediaQuery.textScalerOf(context))
+      ..layout();
+    // Der Cursor braucht am Zeilenende auch etwas Platz.
+    final needed = painter.maxIntrinsicWidth + 4;
+    painter.dispose();
+    return needed > width - taken;
+  }
+
+  /// Breite eines Knopfes mit Rand. Am Computer sind die Knöpfe kleiner.
+  double _sideWidth(ThemeData t) => t.materialTapTargetSize == MaterialTapTargetSize.padded ? 52 : 44;
 
   Widget _side(Widget w) => Padding(padding: const EdgeInsets.all(2), child: w);
 }

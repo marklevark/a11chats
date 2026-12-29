@@ -8,7 +8,7 @@
 
 WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, LinkedIn und Discord<br>in einem Posteingang, für Android und Web.
 
-[Loslegen](#loslegen) · [Serveranleitung](docs/server.de.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [English](README.md)
+[Loslegen](#loslegen) · [Themes](#themes) · [Serveranleitung](docs/server.de.md) · [Releases](https://github.com/tp-97/a11chats/releases) · [English](README.md)
 
 <img src="docs/images/phones.webp" width="860" alt="Drei Handy-Ansichten: der Posteingang mit Chats aus allen Netzwerken, eine Person mit zusammengefasstem WhatsApp- und Signal-Chat und ein dunkler Gruppenchat mit Umfrage">
 
@@ -37,7 +37,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Geplante Nachrichten, Fotos und Dateien, die auch bei ausgeschaltetem Handy rausgehen
 - Teilen aus anderen Apps, die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
-- Themes, darunter Material 3 Expressive, mit anpassbaren Farben, Sprechblasen und Hintergründen, Oberfläche auf Englisch und Deutsch
+- [Themes](#themes) mit anpassbaren Farben, Sprechblasen und Hintergründen, Oberfläche auf Englisch und Deutsch
 
 **Privat von Grund auf**
 - Läuft auf eigener Hardware, mit verschlüsseltem Speicher und verschlüsselter Sicherung jede Nacht
@@ -48,6 +48,21 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/desktop-dark.webp">
   <img src="docs/images/desktop.webp" alt="Die Web-App am Computer: links die Chatliste, rechts der geöffnete Gruppenchat">
 </picture>
+
+## Themes
+
+<table>
+  <tr><th width="50%">A11Chats</th><th width="50%">Material 3 Expressive</th></tr>
+  <tr>
+    <td><img src="docs/images/theme-classic.webp" width="400" alt="Das Theme A11Chats mit grüner Akzentfarbe: helle Chatliste auf Weiß und dunkler Chat mit grünen Sprechblasen"></td>
+    <td><img src="docs/images/theme-expressive.webp" width="400" alt="Das Theme Material 3 Expressive in Pflaume: helle Chatliste in abgerundeten Gruppen auf getönter Seite und dunkler Chat mit sehr runden Sprechblasen"></td>
+  </tr>
+  <tr><td align="center" valign="top">Ruhige, neutrale Flächen und ein kräftiger Akzent.<br>Der Standard, hier in Grün</td><td align="center" valign="top">Getönte Flächen, kräftige Farben und große, runde Formen.<br>Hier in Pflaume</td></tr>
+</table>
+
+Jedes Theme gibt es in Hell, Dunkel und Schwarz. Akzentfarbe, Farbe und Form der Sprechblasen, Chat-Hintergrund und Textgröße wählst du selbst, die Auswahl gilt auf allen deinen Geräten.
+
+Lust auf ein anderes Aussehen? Ein Theme ist eine einzelne Klasse, und [neue sind willkommen](CONTRIBUTING.md#adding-a-theme).
 
 ## Aufbau
 
@@ -87,7 +102,13 @@ Voraussetzungen, alter Verlauf, Push, Backup und Updates stehen in der [Serveran
 
 ## Mitentwickeln
 
-Fehlerberichte und Pull Requests sind willkommen, siehe [CONTRIBUTING.md](CONTRIBUTING.md) (Englisch). Wie die App gebaut wird, steht in [app/README.md](app/README.md).
+Feedback und Beiträge sind sehr willkommen, auf Deutsch oder Englisch:
+
+- **Feedback und Ideen:** [Issue öffnen](https://github.com/tp-97/a11chats/issues/new/choose) und schreiben, was gut läuft, was nicht und was fehlt. Am meisten helfen gerade Erfahrungen aus dem Alltag mit echten Konten
+- **Themes:** ein eigenes Aussehen bauen und teilen, siehe [Adding a theme](CONTRIBUTING.md#adding-a-theme)
+- **Funktionen, Fehlerbehebungen und Übersetzungen:** Pull Requests sind willkommen. Bei größeren Änderungen bitte vorher ein Issue öffnen
+
+Der Einstieg steht in [CONTRIBUTING.md](CONTRIBUTING.md) (Englisch). Wie die App gebaut wird, steht in [app/README.md](app/README.md).
 
 ## Hinweis
 

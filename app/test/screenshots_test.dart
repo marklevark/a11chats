@@ -3,11 +3,13 @@ import 'dart:io';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:a11chats/chats/media.dart';
 import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:a11chats/home.dart';
 import 'package:a11chats/theme.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -43,9 +45,9 @@ void main() {
   });
 
   Future<void> shoot(WidgetTester t, String name,
-      {Look look = Look.light, String design = 'classic', bool wide = false, String? open, int tab = 0}) async {
+      {Look look = Look.light, String design = 'classic', String accent = 'Blue', bool wide = false, String? open, int tab = 0}) async {
     SharedPreferences.setMockInitialValues(
-        {'permissionsSeen': true, 'look': look.name, 'design': design});
+        {'permissionsSeen': true, 'look': look.name, 'design': design, 'accent': accent});
     final prefs = await SharedPreferences.getInstance();
     final size = wide ? const Size(1240, 780) : const Size(400, 860);
     final bar = wide ? 0.0 : 34.0, scale = wide ? 1.6 : 2.0;
@@ -66,6 +68,8 @@ void main() {
     final shot = GlobalKey();
     // Tests zeichnen Schatten sonst als schwarze Ränder.
     debugDisableShadows = false;
+    // Am Computer sieht die App etwas anders aus als am Handy, zum Beispiel ohne Kameraknopf.
+    if (wide) debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     await http.runWithClient(() async {
       final account = _Account(client, prefs);
       final theme = ThemeSettings(prefs, client);
@@ -120,9 +124,12 @@ void main() {
       });
       await t.pumpWidget(const SizedBox());
       account.imports.dispose();
+      // Sonst wartet das nächste Bild auf Fotos, die in diesem Test geladen wurden.
+      db.events.values.expand((e) => e).forEach(forgetAttachment);
       await t.pump(const Duration(minutes: 1));
     }, () => MockClient(_server));
     debugDisableShadows = true;
+    debugDefaultTargetPlatformOverride = null;
   }
 
   final skip = _shots == null;
@@ -131,6 +138,14 @@ void main() {
   testWidgets('Gruppe', (t) => shoot(t, 'group', look: Look.dark, open: 'Weekend hike'), skip: skip);
   testWidgets('Netzwerke', (t) => shoot(t, 'networks', tab: 1), skip: skip);
   testWidgets('Posteingang dunkel', (t) => shoot(t, 'inbox-dark', look: Look.dark), skip: skip);
+  // Je Theme dieselben zwei Ansichten in einer anderen Akzentfarbe. Neue Themes kommen von selbst dazu.
+  const colors = ['Green', 'Plum', 'Apricot', 'Lagoon', 'Mustard', 'Ink'];
+  for (final (i, id) in designs.keys.indexed) {
+    final accent = colors[i % colors.length];
+    testWidgets('Theme $id, Chatliste', (t) => shoot(t, 'theme-$id-list', design: id, accent: accent), skip: skip);
+    testWidgets('Theme $id, Chat',
+        (t) => shoot(t, 'theme-$id-chat', design: id, accent: accent, look: Look.dark, open: 'Mia Keller'), skip: skip);
+  }
   testWidgets('Web', (t) => shoot(t, 'web', wide: true, open: 'Weekend hike'), skip: skip);
   testWidgets('Web dunkel', (t) => shoot(t, 'web-dark', wide: true, look: Look.dark, open: 'Weekend hike'), skip: skip);
 }
@@ -246,23 +261,23 @@ void _fill(_Client client, _Database db) {
         'info': {'w': 1200, 'h': 760, 'mimetype': 'image/png', 'size': 90000},
       });
 
-  room('Mia Keller', 'whatsapp', [
+  room('Mia Keller', 'signal', [
     ('me', '18:20', 'Did the cabin work out?'),
     ('Mia Keller', '18:31', photo('It did! This is the view from the porch')),
-    ('Mia Keller', '18:32', react('mia-wa-0', '🙌')),
-    ('me', '18:33', react('mia-wa-1', '😍')),
+    ('Mia Keller', '18:32', react('mia-si-0', '🙌')),
+    ('me', '18:33', react('mia-si-1', '😍')),
     ('me', '18:35', 'Wow. I\'ll bring the good coffee ☕'),
     ('Mia Keller', '19:38', voice(23)),
     ('Mia Keller', '19:40', 'Train leaves at 8:12, platform 4 🚆'),
-  ], id: 'mia-wa', picture: 'fox', unread: 2, pinned: true, readUpTo: '4');
-  room('Mia Keller', 'signal', [
+  ], id: 'mia-si', picture: 'fox', unread: 2, pinned: true, readUpTo: '4');
+  room('Mia Keller', 'whatsapp', [
     ('me', '18:02', 'Home in ten minutes'),
-  ], id: 'mia-si', picture: 'fox', readUpTo: '0');
+  ], id: 'mia-wa', picture: 'fox', readUpTo: '0');
 
-  room('Weekend hike', 'signal', [
-    ('Jonas', '18:44', 'Weather looks great for Saturday ☀️'),
+  room('Weekend hike', 'whatsapp', [
+    ('Anton', '18:44', 'Weather looks great for Saturday ☀️'),
     ('Priya', '18:47', 'Perfect! Which trail are we doing?'),
-    ('Jonas', '18:50', {
+    ('Anton', '18:50', {
       'type': EventTypes.Message,
       'content': {
         'msgtype': 'm.text',
@@ -280,29 +295,30 @@ void _fill(_Client client, _Database db) {
       },
     }),
     ('Priya', '18:51', vote('hike-2', 'lake')),
-    ('Tom', '18:52', vote('hike-2', 'ridge')),
-    ('Jonas', '18:52', vote('hike-2', 'lake')),
+    ('Lukas', '18:52', vote('hike-2', 'ridge')),
+    ('Anton', '18:52', vote('hike-2', 'lake')),
     ('me', '18:53', vote('hike-2', 'lake')),
     ('me', '19:01', 'Lake! I can take three people in my car'),
-    ('Tom', '19:03', react('hike-7', '❤️')),
+    ('Lukas', '19:03', react('hike-7', '❤️')),
     ('Priya', '19:04', react('hike-7', '❤️')),
-    ('Tom', '19:21', 'Seat for me please 🙋'),
+    ('Lukas', '19:21', 'Seat for me please 🙋'),
     ('Priya', '19:24', message({
       'msgtype': 'm.text',
       'body': 'I\'ll make sandwiches for everyone',
     })),
-    ('Jonas', '19:26', react('hike-11', '🥪')),
-  ], id: 'hike', picture: 'mountain', members: ['Jonas', 'Priya', 'Tom'], unread: 3, labels: ['Friends']);
+    ('Anton', '19:26', react('hike-11', '🥪')),
+  ], id: 'hike', picture: 'mountain', members: ['Anton', 'Priya', 'Lukas'], unread: 3, labels: ['Friends']);
 
   room('Dad', 'gmessages', [('Dad', '18:12', 'Call me when you\'re home, no rush')], unread: 1, labels: ['Family']);
   room('Studio Lumen', 'instagram', [('Studio Lumen', '17:30', 'Your print is ready for pickup 🖼️')], picture: 'lamp');
   room('Priya Nair', 'linkedin', [('Priya Nair', '16:05', 'Thursday at 10 works for me, thanks!')], picture: 'cactus');
-  room('Book club', 'whatsapp', [('me', '14:48', 'I\'ll bring tea and biscuits')],
+  room('Book club', 'telegram', [('me', '14:48', 'I\'ll bring tea and biscuits')],
       picture: 'books', members: ['Lena', 'Sam', 'Noor', 'Ida'], labels: ['Friends']);
-  room('Leo', 'signal', [('Leo', '12:19', 'Voice message'), ('Leo', '12:20', voice(41))]);
+  room('Game night', 'discord', [('Kai', '13:05', 'Who brings the dice this time? 🎲')],
+      picture: 'dice', members: ['Kai', 'Lena', 'Omar'], labels: ['Friends']);
+  room('Emma Lind', 'facebook', [('Emma Lind', '12:20', 'That mural is around the corner from us!')], picture: 'palette');
+  room('Leo', 'signal', [('Leo', '20:19', 'Voice message'), ('Leo', '20:20', voice(41))], daysAgo: 1);
   room('City Library', 'gmessages', [('City Library', '18:00', 'Reminder: two items are due on Friday')], daysAgo: 1);
-  room('Emma Lind', 'instagram', [('Emma Lind', '15:22', 'That mural is around the corner from us!')],
-      picture: 'palette', daysAgo: 1);
   room('Neighbours', 'whatsapp', [('Ruth', '10:07', 'Parcel for number 12 is at my place')],
       members: ['Ruth', 'Omar', 'Kai'], daysAgo: 1);
   client.accountData['m.direct'] = BasicEvent(type: 'm.direct', content: direct);
@@ -324,6 +340,7 @@ Future<void> _pictures(Map<String, Uint8List> files) async {
     ('cactus', '🌵', Color(0xFFDDF0D3)),
     ('books', '📚', Color(0xFFE9DEF7)),
     ('palette', '🎨', Color(0xFFFAD9E1)),
+    ('dice', '🎲', Color(0xFFD9E2FA)),
   ]) {
     files['mxc://example.org/$name?avatar=128'] = await draw(160, 160, (c) {
       c.drawColor(color, BlendMode.src);
@@ -380,7 +397,7 @@ Future<void> _pictures(Map<String, Uint8List> files) async {
 class _Store extends Store {
   _Store(super.client, super.prefs);
   @override
-  List<List<String>> get people => [['!mia-wa:example.org', '!mia-si:example.org']];
+  List<List<String>> get people => [['!mia-si:example.org', '!mia-wa:example.org']];
 }
 
 class _Account extends AccountService {

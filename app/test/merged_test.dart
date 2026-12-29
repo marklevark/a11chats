@@ -2,6 +2,7 @@ import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/composer.dart';
 import 'package:a11chats/core/account.dart';
+import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
@@ -82,6 +83,21 @@ void main() {
     expect(target(t), whatsapp);
     expect(find.text('Halb fertig'), findsOneWidget);
     expect(t.testTextInput.isVisible, isTrue);
+    await close(t);
+  });
+
+  testWidgets('Beim Wechsel des Netzwerks steht nur das Logo, der Screenreader nennt den Namen', (t) async {
+    await open(t);
+    await receive(t, text(signal, 's2', 3));
+    Finder inBubble(String id, Finder f) => find.descendant(
+        of: find.byWidgetPredicate((w) => w is MessageBubble && '${w.event.eventId}' == id), matching: f);
+    // Die Zeile liegt unsichtbar ein zweites Mal im Text und hält dort den Platz frei.
+    for (final (id, name, logo) in [('w1', 'WhatsApp', true), ('s1', 'Signal', true), ('s2', 'Signal', false)]) {
+      expect(inBubble(id, find.byType(NetworkLogo)), logo ? findsWidgets : findsNothing);
+      expect(inBubble(id, find.text(name)), findsNothing);
+      expect(inBubble(id, find.byWidgetPredicate((w) => w is Text && (w.semanticsLabel ?? '').endsWith('via $name'))),
+          findsWidgets);
+    }
     await close(t);
   });
 

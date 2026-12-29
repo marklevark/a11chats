@@ -255,7 +255,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
           const SizedBox(width: 16),
           Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            if (first) Text(n.name, style: t.textTheme.titleMedium),
+            if (first) Text(n.name, style: t.textTheme.titleMediumStrong),
             Text(status, style: t.textTheme.bodyMedium?.copyWith(color: bad ? t.colorScheme.error : quiet)),
             if (n.id == 'discord' && a != null && a.ok && !a.waiting)
               _link(Icons.dns_outlined, tr('Choose servers'), () => Navigator.of(context)

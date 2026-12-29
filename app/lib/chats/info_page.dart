@@ -191,7 +191,7 @@ class _InfoPageState extends State<InfoPage> {
                     padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
                     child: Column(spacing: 6, children: [
                       Icon(i, color: s.primary),
-                      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelMedium),
+                      Text(label, maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelMediumStrong),
                     ])))));
     const gap = Divider(height: 24);
 
@@ -213,7 +213,7 @@ class _InfoPageState extends State<InfoPage> {
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Column(children: [
                   Text(r.title,
-                      textAlign: TextAlign.center, style: t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
+                      textAlign: TextAlign.center, style: t.textTheme.headlineMediumEmphasized ?? t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   if (group)
                     Text(tr('{0} members', [r.summary.mJoinedMemberCount ?? 0]), style: t.textTheme.bodyLarge)

@@ -4,6 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/i18n.dart';
 import '../core/link_draft.dart';
+import '../motion.dart';
 import 'media.dart';
 
 /// Vorschau eines Links, wie sie an der Nachricht hängt. Die App ruft die Seite dafür nicht auf.
@@ -67,13 +68,14 @@ class LinkDraftCard extends StatelessWidget {
       listenable: watcher,
       builder: (context, _) {
         final s = Theme.of(context).colorScheme, t = Theme.of(context).textTheme;
+        final size = Motion.of(context, Motion.calm, ms: 160);
         final draft = watcher.draft;
         final host = Uri.tryParse(watcher.url ?? '')?.host.replaceFirst('www.', '') ?? '';
         final soft = t.bodySmall?.copyWith(color: s.onSurfaceVariant);
         Widget line(String text, TextStyle? style) => Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: style);
         return AnimatedSize(
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
+            duration: size.time,
+            curve: size.curve,
             alignment: Alignment.topCenter,
             child: draft == null && !watcher.loading
                 ? const SizedBox(width: double.infinity)

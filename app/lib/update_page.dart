@@ -5,6 +5,7 @@ import 'core/device.dart';
 import 'core/i18n.dart';
 import 'core/updates.dart';
 import 'core/web_version.dart';
+import 'parts.dart';
 
 /// Installierte Version, neue Version mit Neuerungen und der Knopf zum Aktualisieren.
 class UpdatePage extends StatelessWidget {
@@ -39,14 +40,14 @@ class UpdatePage extends StatelessWidget {
                           : checked != null
                               ? tr('A11Chats is up to date')
                               : tr('Version {0}', [u.installed ?? '…']),
-                      style: t.textTheme.titleLarge),
+                      style: t.textTheme.titleLargeStrong),
                   const SizedBox(height: 4),
                   if (r != null || checked != null) Text(tr('Installed: {0}', [u.installed ?? '…']), style: quiet),
                   if (checked != null)
                     Text(tr('Last checked: {0}', [DateFormat.yMMMd(language).add_Hm().format(checked)]), style: quiet),
                   if (r != null && r.notes.isNotEmpty) ...[
                     const SizedBox(height: 20),
-                    Text(tr('What\'s new'), style: t.textTheme.titleMedium),
+                    Text(tr('What\'s new'), style: t.textTheme.titleMediumStrong),
                     const SizedBox(height: 4),
                     Text(r.notes, style: t.textTheme.bodyLarge),
                   ],

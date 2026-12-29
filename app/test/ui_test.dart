@@ -10,6 +10,7 @@ import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/chats_page.dart';
 import 'package:a11chats/chats/composer.dart';
+import 'package:a11chats/chats/stickers.dart';
 import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/info_page.dart';
 import 'package:a11chats/core/account.dart';
@@ -169,6 +170,58 @@ void main() {
     expect(extra, {'body': 'Schau mal'});
     await close(t);
   });
+
+  for (final (platform, side) in [(TargetPlatform.android, 52.0), (TargetPlatform.linux, 44.0)]) {
+    testWidgets('Längerer Text bekommt die ganze Breite des Feldes, die Büroklammer bleibt stehen (${platform.name})', (t) async {
+      t.view
+        ..physicalSize = const Size(400, 800)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await chat(t);
+      final attach = find.byTooltip('Attach a file'), sticker = find.byTooltip('Stickers and GIFs');
+      final editable = find.descendant(of: field, matching: find.byType(EditableText));
+      expect(sticker, findsOneWidget);
+      expect(t.getRect(editable).left, t.getRect(field).left + side + 8);
+      await t.enterText(field, 'Kurz');
+      await t.pump();
+      final state = t.state(editable);
+      expect(sticker, findsNothing);
+      final place = t.getRect(attach);
+      final narrow = t.getRect(editable);
+      expect(narrow.left, t.getRect(field).left + 16);
+      expect(t.getRect(field).right - narrow.right, side + 8);
+
+      await t.enterText(field, 'Ein Satz, der neben den Knöpfen nicht mehr in eine Zeile passt');
+      await t.pump();
+      final wide = t.getRect(editable);
+      expect(wide.width, narrow.width + side - 8);
+      expect(t.getRect(attach), place);
+      expect(wide.bottom, lessThanOrEqualTo(place.top + 4), reason: 'die Büroklammer steht unter dem Text');
+      expect(t.state(editable), same(state), reason: 'sonst geht die Tastatur zu');
+      expect(t.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+
+      await t.enterText(field, 'Eins\nZwei\nDrei');
+      await t.pump();
+      expect(t.getRect(editable).width, narrow.width, reason: 'kurze Zeilen brauchen den Platz nicht');
+
+      t.view.physicalSize = const Size(740, 800);
+      await t.enterText(field, 'Wort ' * 60);
+      await t.pump();
+      expect(t.getRect(field).right - t.getRect(editable).right, side + 8, reason: 'in breiten Fenstern daneben');
+
+      await t.tap(attach);
+      await settle(t);
+      await t.tap(find.text('Sticker'));
+      await settle(t);
+      expect(find.byType(StickerSheet), findsOneWidget, reason: 'mit Text über Anhängen');
+      await t.tapAt(const Offset(10, 10));
+      await settle(t);
+      await t.enterText(field, '');
+      await t.pump();
+      expect(sticker, findsOneWidget);
+      await close(t);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 
   testWidgets('Ein Entwurf bleibt beim Verlassen, steht in der Liste und geht mit dem Senden', (t) async {
     await chat(t);
@@ -470,6 +523,95 @@ void main() {
     c.onSync.add(SyncUpdate(nextBatch: 'y'));
     await settle(t);
     expect(find.text('Anna Lena: Neu'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Stumme Chats zeigen ungelesene Nachrichten, das Symbol steht links von der Zahl', (t) async {
+    final [r, other, _] = rooms;
+    c.accountData['m.push_rules'] = BasicEvent(type: 'm.push_rules', content: {
+      'global': {
+        'override': [
+          for (final x in [r, other])
+            {'rule_id': '${x.id}', 'default': false, 'enabled': true, 'actions': <Object>[], 'conditions': <Object>[]},
+        ],
+      },
+    });
+    expect((r.muted, rooms[2].muted), (true, false));
+    Future<void> arrives(List<Event> events) async {
+      for (final e in events) {
+        c.db.events[r.id]!.insert(0, e);
+        // ignore: invalid_use_of_internal_member
+        if (e.type == EventTypes.Message) r.lastEvent = e;
+      }
+      c.onSync.add(SyncUpdate(nextBatch: 'x', rooms: RoomsUpdate(join: {
+        r.id: JoinedRoomUpdate(timeline: TimelineUpdate(events: events)),
+      })));
+      await settle(t);
+    }
+
+    Future<void> readUpTo(String id, DateTime at) async {
+      // ignore: invalid_use_of_internal_member
+      r.receiptState.global.latestOwnReceipt = LatestReceiptStateData(EventId(id), at.millisecondsSinceEpoch);
+      c.onSync.add(SyncUpdate(nextBatch: 'y', rooms: RoomsUpdate(join: {
+        r.id: JoinedRoomUpdate(ephemeral: [BasicEvent(type: 'm.receipt', content: {})]),
+      })));
+      await settle(t);
+    }
+
+    Event special(String id, String type, Map<String, Object?> content) => Event(
+        content: content,
+        type: type,
+        eventId: EventId(id),
+        senderId: UserId(anna),
+        status: EventStatus.synced,
+        originServerTs: DateTime(2026, 12, 20, 13),
+        room: r);
+    final badge = find.byType(Badge), silent = find.byIcon(Icons.notifications_off_outlined);
+
+    await list(t);
+    expect(badge, findsNothing, reason: 'zuletzt selbst geschrieben');
+    expect(silent, findsNWidgets(2));
+
+    await arrives([
+      text(r, r'$n1', 'Neu', 40),
+      text(r, r'$n2', 'Noch eine', 41),
+      special(r'$n3', EventTypes.Reaction, {'m.relates_to': {'rel_type': 'm.annotation', 'event_id': r'$n1', 'key': '👍'}}),
+      special(r'$n4', EventTypes.Message, {
+        'msgtype': 'm.text',
+        'body': '* Noch eine!',
+        'm.new_content': {'msgtype': 'm.text', 'body': 'Noch eine!'},
+        'm.relates_to': {'rel_type': 'm.replace', 'event_id': r'$n2'},
+      }),
+    ]);
+    expect(find.descendant(of: badge, matching: find.text('2')), findsOneWidget);
+    final row = find.ancestor(of: badge, matching: find.byType(ListTile));
+    final icon = t.getRect(find.descendant(of: row, matching: find.byIcon(Icons.notifications_off_outlined)));
+    expect(icon.right, lessThanOrEqualTo(t.getRect(badge).left));
+
+    await t.tap(find.widgetWithText(FilterChip, 'Unread'));
+    await settle(t);
+    expect(find.text('Familie'), findsOneWidget);
+    expect(find.text('Arbeit'), findsNothing);
+    await t.tap(find.widgetWithText(FilterChip, 'Unread'));
+    await settle(t);
+
+    await t.longPress(find.text('Familie'));
+    await settle(t);
+    await t.tap(find.text('Mark as read'));
+    await settle(t);
+    expect(r.read, [r'$n4']);
+
+    await readUpTo(r'$n1', DateTime(2026, 12, 20, 12, 50));
+    expect(find.descendant(of: badge, matching: find.text('1')), findsOneWidget, reason: 'die Stelle zählt, nicht die Uhrzeit');
+    await readUpTo(r'$n4', DateTime(2026, 12, 20, 14));
+    expect(badge, findsNothing);
+
+    // Nach einer Lücke liegt die gelesene Nachricht nicht mehr auf dem Gerät.
+    c.db.events[r.id]!.clear();
+    // ignore: invalid_use_of_internal_member
+    r.prev_batch = 'weiter';
+    await arrives([for (var i = 0; i < 3; i++) text(r, '\$l$i', 'Danach $i', 180 + i)]);
+    expect(find.descendant(of: badge, matching: find.text('3+')), findsOneWidget);
     await close(t);
   });
 
@@ -1249,6 +1391,9 @@ class _Database extends Fake implements DatabaseApi {
   @override
   Future<List<Event>> getEventList(Room room, {int start = 0, bool onlySending = false, int? limit}) async =>
       (events[room.id] ?? const []).skip(start).take(limit ?? 30).toList();
+  @override
+  Future<List<EventId>> getEventIdList(Room room, {int start = 0, bool includeSending = false, int? limit}) async =>
+      [for (final e in events[room.id] ?? const <Event>[]) if (e.status.isSynced) EventId('${e.eventId}')];
   @override
   Future<void> storeFile(Uri mxcUri, Uint8List bytes, int time) async => files[mxcUri] = bytes;
   @override
