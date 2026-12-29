@@ -10,6 +10,7 @@ import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/chats_page.dart';
 import 'package:a11chats/chats/composer.dart';
+import 'package:a11chats/chats/stickers.dart';
 import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/info_page.dart';
 import 'package:a11chats/core/account.dart';
@@ -169,6 +170,58 @@ void main() {
     expect(extra, {'body': 'Schau mal'});
     await close(t);
   });
+
+  for (final (platform, side) in [(TargetPlatform.android, 52.0), (TargetPlatform.linux, 44.0)]) {
+    testWidgets('Längerer Text bekommt die ganze Breite des Feldes, die Büroklammer bleibt stehen (${platform.name})', (t) async {
+      t.view
+        ..physicalSize = const Size(400, 800)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await chat(t);
+      final attach = find.byTooltip('Attach a file'), sticker = find.byTooltip('Stickers and GIFs');
+      final editable = find.descendant(of: field, matching: find.byType(EditableText));
+      expect(sticker, findsOneWidget);
+      expect(t.getRect(editable).left, t.getRect(field).left + side + 8);
+      await t.enterText(field, 'Kurz');
+      await t.pump();
+      final state = t.state(editable);
+      expect(sticker, findsNothing);
+      final place = t.getRect(attach);
+      final narrow = t.getRect(editable);
+      expect(narrow.left, t.getRect(field).left + 16);
+      expect(t.getRect(field).right - narrow.right, side + 8);
+
+      await t.enterText(field, 'Ein Satz, der neben den Knöpfen nicht mehr in eine Zeile passt');
+      await t.pump();
+      final wide = t.getRect(editable);
+      expect(wide.width, narrow.width + side - 8);
+      expect(t.getRect(attach), place);
+      expect(wide.bottom, lessThanOrEqualTo(place.top + 4), reason: 'die Büroklammer steht unter dem Text');
+      expect(t.state(editable), same(state), reason: 'sonst geht die Tastatur zu');
+      expect(t.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+
+      await t.enterText(field, 'Eins\nZwei\nDrei');
+      await t.pump();
+      expect(t.getRect(editable).width, narrow.width, reason: 'kurze Zeilen brauchen den Platz nicht');
+
+      t.view.physicalSize = const Size(740, 800);
+      await t.enterText(field, 'Wort ' * 60);
+      await t.pump();
+      expect(t.getRect(field).right - t.getRect(editable).right, side + 8, reason: 'in breiten Fenstern daneben');
+
+      await t.tap(attach);
+      await settle(t);
+      await t.tap(find.text('Sticker'));
+      await settle(t);
+      expect(find.byType(StickerSheet), findsOneWidget, reason: 'mit Text über Anhängen');
+      await t.tapAt(const Offset(10, 10));
+      await settle(t);
+      await t.enterText(field, '');
+      await t.pump();
+      expect(sticker, findsOneWidget);
+      await close(t);
+    }, variant: TargetPlatformVariant.only(platform));
+  }
 
   testWidgets('Ein Entwurf bleibt beim Verlassen, steht in der Liste und geht mit dem Senden', (t) async {
     await chat(t);
