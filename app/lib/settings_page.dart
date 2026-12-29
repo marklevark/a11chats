@@ -69,7 +69,7 @@ class SettingsPage extends StatelessWidget {
                           style: t.textTheme.headlineSmall?.copyWith(color: t.colorScheme.onPrimaryContainer))),
                   Expanded(
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                    Text(user, style: t.textTheme.titleLarge),
+                    Text(user, style: t.textTheme.headlineSmallEmphasized ?? t.textTheme.titleLarge),
                     Text(session.server.host, style: t.textTheme.bodyMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)),
                   ])),
                 ])),
@@ -409,7 +409,7 @@ class _Appearance extends StatelessWidget {
     Widget chips(String label, List<Widget> children) => Padding(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(label, style: t.textTheme.bodyLarge),
+          Text(label, style: t.textTheme.titleMediumEmphasized ?? t.textTheme.bodyLarge),
           const SizedBox(height: 8),
           Wrap(spacing: 8, runSpacing: 8, children: children),
         ]));
@@ -424,7 +424,7 @@ class _Appearance extends StatelessWidget {
       Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 8),
           child: Column(crossAxisAlignment: CrossAxisAlignment.start, spacing: 8, children: [
-            Text(tr('Theme'), style: t.textTheme.bodyLarge),
+            Text(tr('Theme'), style: t.textTheme.titleMediumEmphasized ?? t.textTheme.bodyLarge),
             Wrap(spacing: 12, runSpacing: 12, children: [
               for (final id in designs.keys)
                 _ThemeCard(theme: theme, id: id, brightness: t.brightness, onTap: () => theme.update(design: id)),
@@ -473,7 +473,7 @@ class _Appearance extends StatelessWidget {
           onChanged: (v) => theme.update(dense: v)),
       Padding(
           padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-          child: Text(tr('Text size'), style: t.textTheme.bodyLarge)),
+          child: Text(tr('Text size'), style: t.textTheme.titleMediumEmphasized ?? t.textTheme.bodyLarge)),
       Slider(
           value: theme.textScale,
           min: 0.8,
@@ -542,7 +542,7 @@ class _ThemeCard extends StatelessWidget {
                           Container(width: 22, height: 22, decoration: BoxDecoration(color: s.primary, shape: BoxShape.circle)),
                         ]),
                       ])),
-                  Text(design.name, textAlign: TextAlign.center, style: t.textTheme.labelLarge),
+                  Text(design.name, textAlign: TextAlign.center, style: t.textTheme.labelLargeStrong),
                 ]))));
   }
 }

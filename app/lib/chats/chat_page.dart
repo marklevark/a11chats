@@ -21,6 +21,7 @@ import '../core/reactions.dart';
 import '../core/schedule.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';
+import '../motion.dart';
 import '../parts.dart';
 import '../planned_page.dart';
 import '../theme.dart';
@@ -976,7 +977,7 @@ class _ChatPageState extends State<ChatPage> {
               Text(widget.rooms.first.title,
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
+                  style: t.textTheme.titleMediumEmphasized ?? t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
               if (sub.isNotEmpty)
                 Text(sub,
                     maxLines: 1,
@@ -1039,8 +1040,9 @@ class _ChatPageState extends State<ChatPage> {
                 child: ValueListenableBuilder(
                     valueListenable: _atEnd,
                     builder: (_, end, _) => AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 160),
-                        switchInCurve: Curves.easeOutCubic,
+                        duration: Motion.of(context, Motion.bouncy, ms: 160).time,
+                        reverseDuration: const Duration(milliseconds: 160),
+                        switchInCurve: Motion.of(context, Motion.bouncy, ms: 160).curve,
                         switchOutCurve: Curves.easeInCubic,
                         transitionBuilder: (child, a) => ScaleTransition(scale: a, child: child),
                         child: end && _found == null
@@ -1231,7 +1233,7 @@ class _ChatPageState extends State<ChatPage> {
                   onReact: _react))),
         ]);
         final built = Arriving(
-            key: found ? _target : ValueKey(id), isNew: () => _fresh.remove(id), child: content);
+            key: found ? _target : ValueKey(id), isNew: () => _fresh.remove(id), own: e.senderId == e.room.client.userID, child: content);
         if (keep) _rows[id] = (from, built);
         return built;
       },
@@ -1262,42 +1264,55 @@ class _ChatPageState extends State<ChatPage> {
 /// Lässt eine neue Zeile einmal von unten hereingleiten. Sind Animationen am
 /// Gerät ausgeschaltet, ist sie sofort da.
 class Arriving extends StatefulWidget {
-  const Arriving({super.key, required this.isNew, required this.child});
+  const Arriving({super.key, required this.isNew, this.own = false, required this.child});
 
   /// Wird einmal gefragt, wenn die Zeile zum ersten Mal erscheint.
   final bool Function() isNew;
+
+  /// Aus welcher Ecke die Blase in Material 3 Expressive aufgeht.
+  final bool own;
   final Widget child;
   @override
   State<Arriving> createState() => _ArrivingState();
 }
 
 class _ArrivingState extends State<Arriving> with SingleTickerProviderStateMixin {
-  late final _shown = AnimationController(vsync: this, duration: const Duration(milliseconds: 200), value: 1);
-  late final _curve = CurvedAnimation(parent: _shown, curve: Curves.easeOutCubic);
+  late final _shown = AnimationController(vsync: this, value: 1);
+  late Animation<double> _size, _fade, _scale;
+  bool _asked = false;
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.isNew() && !WidgetsBinding.instance.platformDispatcher.accessibilityFeatures.disableAnimations) {
-      _shown.forward(from: 0);
-    }
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final spring = DesignParts.of(context).expressive;
+    final move = Motion.of(context, Motion.smooth, ms: 200);
+    Animation<double> along(Curve c, [double from = 0]) => _shown.drive(Tween(begin: from, end: 1.0).chain(CurveTween(curve: c)));
+    _shown.duration = move.time;
+    _size = along(move.curve);
+    _fade = spring ? along(const Interval(0, 0.4)) : _size;
+    _scale = spring ? along(Motion.bouncy.curve, 0.7) : kAlwaysCompleteAnimation;
+    if (_asked) return;
+    _asked = true;
+    if (widget.isNew() && !stillDevice) _shown.forward(from: 0);
   }
 
   @override
   void dispose() {
-    _curve.dispose();
     _shown.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => AnimatedBuilder(
-      animation: _curve,
+      animation: _shown,
       // Nach der Bewegung wird nichts mehr beschnitten, sonst fehlte der Schatten der Blase.
       builder: (_, child) => ClipRect(
           clipBehavior: _shown.isCompleted ? Clip.none : Clip.hardEdge,
-          child: Align(alignment: Alignment.topCenter, heightFactor: _curve.value, child: child)),
-      child: FadeTransition(opacity: _curve, child: widget.child));
+          child: Align(alignment: Alignment.topCenter, heightFactor: _size.value, child: child)),
+      child: FadeTransition(
+          opacity: _fade,
+          child: ScaleTransition(
+              scale: _scale, alignment: widget.own ? Alignment.bottomRight : Alignment.bottomLeft, child: widget.child)));
 }
 
 /// Während einer Auswahl zählt ein Tipp irgendwo in der Zeile, und nichts darin reagiert selbst.
@@ -1375,6 +1390,6 @@ class _DayMark extends StatelessWidget {
             decoration: BoxDecoration(color: t.colorScheme.surface, borderRadius: BorderRadius.circular(8)),
             child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
-                child: Text(text, style: t.textTheme.labelMedium?.copyWith(color: t.colorScheme.onSurfaceVariant)))));
+                child: Text(text, style: t.textTheme.labelMediumStrong?.copyWith(color: t.colorScheme.onSurfaceVariant)))));
   }
 }

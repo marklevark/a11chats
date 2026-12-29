@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/i18n.dart';
 import 'core/server_update.dart';
+import 'parts.dart';
 
 /// Version des Servers, neue Version mit Neuerungen und der Knopf zum Aktualisieren.
 class ServerUpdatePage extends StatelessWidget {
@@ -25,13 +26,13 @@ class ServerUpdatePage extends StatelessWidget {
           child: ListView(padding: const EdgeInsets.fromLTRB(20, 8, 20, 32), children: [
             Text(
                 next != null ? tr('Version {0} is available', [next]) : tr('Version {0}', [u.installed ?? '…']),
-                style: t.textTheme.titleLarge),
+                style: t.textTheme.titleLargeStrong),
             const SizedBox(height: 4),
             if (next != null) Text(tr('Installed: {0}', [u.installed ?? '…']), style: quiet),
             if (next == null && u.finished) Text(tr('The server was updated.'), style: quiet),
             if (next != null && u.notes.isNotEmpty) ...[
               const SizedBox(height: 20),
-              Text(tr('What\'s new'), style: t.textTheme.titleMedium),
+              Text(tr('What\'s new'), style: t.textTheme.titleMediumStrong),
               const SizedBox(height: 4),
               Text(u.notes, style: t.textTheme.bodyLarge),
             ],

@@ -21,6 +21,7 @@ import '../core/outbox.dart';
 import '../core/place.dart' show Point;
 import '../core/schedule.dart';
 import '../core/sticker.dart';
+import '../motion.dart';
 import '../snippets_page.dart';
 import 'avatar.dart';
 import 'camera_page.dart';
@@ -638,6 +639,7 @@ class _ComposerState extends State<Composer> {
           child: Padding(padding: EdgeInsets.all(16), child: Text(tr('You can\'t write here.'), textAlign: TextAlign.center)));
     }
     final quote = widget.edit ?? widget.reply;
+    final size = Motion.of(context, Motion.calm, ms: 160);
     final hasText = widget.input.text.trim().isNotEmpty;
     final recording = _recorder != null;
     final plan = hasText && !recording && widget.edit == null ? _plan : null;
@@ -659,8 +661,8 @@ class _ComposerState extends State<Composer> {
                     clipBehavior: Clip.antiAlias,
                     child: Column(children: [
                       AnimatedSize(
-                        duration: const Duration(milliseconds: 160),
-                        curve: Curves.easeOutCubic,
+                        duration: size.time,
+                        curve: size.curve,
                         alignment: Alignment.topCenter,
                         child: quote == null ? const SizedBox(width: double.infinity) : Container(
                             margin: const EdgeInsets.fromLTRB(8, 8, 8, 0),

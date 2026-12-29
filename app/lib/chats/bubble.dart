@@ -6,6 +6,7 @@ import '../core/networks.dart';
 import '../core/place.dart';
 import '../core/poll.dart';
 import '../core/reactions.dart';
+import '../parts.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'gallery.dart';
@@ -196,7 +197,7 @@ class MessageBubble extends StatelessWidget {
                 child: Padding(
                     padding: const EdgeInsets.only(bottom: 2),
                     child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
-                        style: t.textTheme.labelLarge?.copyWith(color: _nameColor(dark))))))
+                        style: t.textTheme.labelLargeStrong?.copyWith(color: _nameColor(dark))))))
         : null;
     final quoted = quote ? _Quote(event: event, timeline: timeline, color: fg) : null;
 
@@ -511,7 +512,7 @@ class _QuoteState extends State<_Quote> {
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
             decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8)),
             child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(e?.senderFromMemoryOrFallback.calcDisplayname() ?? '…', style: t.labelMedium?.copyWith(color: color)),
+              Text(e?.senderFromMemoryOrFallback.calcDisplayname() ?? '…', style: t.labelMediumStrong?.copyWith(color: color)),
               Text(e == null ? '' : preview(e),
                   maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodySmall?.copyWith(color: color)),
             ]));

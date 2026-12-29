@@ -2,7 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/physics.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../motion.dart';
+import '../parts.dart';
 
 /// Wischgeste für eine Zeile in einer senkrecht scrollenden Liste.
 ///
@@ -53,6 +57,17 @@ class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
   late final _offset = AnimationController(vsync: this, lowerBound: -1, upperBound: 1, value: 0);
   late final _slide = _offset.drive(Tween(begin: Offset.zero, end: const Offset(1, 0)));
   double _width = 1;
+  bool _springs = false;
+
+  /// Zu welcher Seite gezogen war, während die Zeile zurückfedert. Schwingt sie
+  /// über, soll nicht kurz der Hintergrund der anderen Seite aufblitzen.
+  double _side = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _springs = DesignParts.of(context).expressive;
+  }
 
   @override
   void dispose() {
@@ -64,6 +79,7 @@ class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
 
   void _start(DragStartDetails _) {
     _offset.stop();
+    _side = 0;
     _width = math.max(1, context.size?.width ?? 1);
   }
 
@@ -74,15 +90,25 @@ class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
     _offset.value = allowed ? v : 0;
   }
 
-  void _end(DragEndDetails _) {
+  void _end(DragEndDetails d) {
     final v = _offset.value;
-    _back();
+    final rtl = Directionality.of(context) == TextDirection.rtl;
+    _back((rtl ? -1 : 1) * (d.primaryVelocity ?? 0) / _width);
     if (v.abs() >= widget.threshold) {
       unawaited(widget.onSwipe(v > 0 ? DismissDirection.startToEnd : DismissDirection.endToStart));
     }
   }
 
-  void _back() => _offset.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+  /// [velocity] in Zeilenbreiten pro Sekunde. Die Feder nimmt den Schwung des Fingers mit.
+  void _back([double velocity = 0]) {
+    if (!_springs || stillDevice) {
+      _offset.animateTo(0, duration: const Duration(milliseconds: 200), curve: Curves.easeOut);
+      return;
+    }
+    _side = _offset.value.sign;
+    _offset.animateWith(
+        SpringSimulation(Springs.expressiveFastSpatial, _offset.value, 0, velocity.clamp(-4, 4), snapToEnd: true));
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -97,7 +123,7 @@ class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
             ..onStart = _start
             ..onUpdate = _update
             ..onEnd = _end
-            ..onCancel = _back,
+            ..onCancel = () => _back(),
         ),
       },
       // Die Zeile bekommt dieselben Vorgaben wie ohne Wischen.
@@ -105,8 +131,8 @@ class _SwipeState extends State<Swipe> with SingleTickerProviderStateMixin {
         AnimatedBuilder(
             animation: _offset,
             builder: (_, _) => switch (_offset.value) {
-                  > 0 => Positioned.fill(child: widget.background ?? const SizedBox()),
-                  < 0 => Positioned.fill(child: widget.secondaryBackground ?? widget.background ?? const SizedBox()),
+                  > 0 when _side >= 0 => Positioned.fill(child: widget.background ?? const SizedBox()),
+                  < 0 when _side <= 0 => Positioned.fill(child: widget.secondaryBackground ?? widget.background ?? const SizedBox()),
                   _ => const SizedBox.shrink(),
                 }),
         SlideTransition(position: _slide, textDirection: Directionality.of(context), child: widget.child),

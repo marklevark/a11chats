@@ -28,6 +28,17 @@ List<Widget> section(BuildContext context, List<Widget> children, {Widget? divid
   ];
 }
 
+/// Die betonten Schriftstile von Material 3 Expressive. Das Standard-Theme hat
+/// keine, dort bleibt es beim normalen Stil.
+extension Emphasis on TextTheme {
+  TextStyle? get titleLargeStrong => titleLargeEmphasized ?? titleLarge;
+  TextStyle? get titleMediumStrong => titleMediumEmphasized ?? titleMedium;
+  TextStyle? get titleSmallStrong => titleSmallEmphasized ?? titleSmall;
+  TextStyle? get labelLargeStrong => labelLargeEmphasized ?? labelLarge;
+  TextStyle? get labelMediumStrong => labelMediumEmphasized ?? labelMedium;
+  TextStyle? get bodySmallStrong => bodySmallEmphasized ?? bodySmall;
+}
+
 /// Zeigt, dass etwas lädt.
 class Busy extends StatelessWidget {
   const Busy({super.key});
