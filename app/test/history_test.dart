@@ -123,6 +123,42 @@ void main() {
     s.dispose();
   });
 
+  test('Geteilte Beiträge zählen bei Instagram und Facebook nicht als Fotos und Videos', () async {
+    const reel = 'https://www.instagram.com/reel/Abc/';
+    Map<String, Object?> media(String type, [String? external]) =>
+        {'msgtype': type, 'body': external ?? 'a', 'filename': 'a', 'url': 'mxc://example.org/a', 'external_url': ?external};
+    for (final (net, shared) in [('instagram', false), ('facebook', false), ('telegram', true)]) {
+      final room = c.room('!$net:example.org');
+      // ignore: invalid_use_of_internal_member
+      room.setState(StrippedStateEvent(
+          type: 'm.bridge',
+          content: {'bridgebot': '@${net}bot:example.org'},
+          senderId: UserId('@${net}bot:example.org'),
+          stateKey: 'x'));
+      c.server[room.id] = c.local[room.id] = [
+        c.event(room, '\$$net-foto', EventTypes.Message, media('m.image')),
+        c.event(room, '\$$net-video', EventTypes.Message, media('m.video')),
+        c.event(room, '\$$net-beitrag', EventTypes.Message, media('m.image', reel)),
+        c.event(room, '\$$net-reel', EventTypes.Message, media('m.video', reel)),
+        // Ohne Ziel lässt die Bridge die Adresse leer.
+        c.event(room, '\$$net-leer', EventTypes.Message, media('m.image', '')),
+      ];
+      final sent = ['\$$net-foto', '\$$net-video'];
+      final all = [...sent, '\$$net-beitrag', '\$$net-reel', '\$$net-leer'];
+      Future<List<String>> found(History h, Kind kind) async {
+        final s = MessageSearch(h, [room], '', kind: kind);
+        await s.run();
+        final ids = [for (final x in s.hits) x.id];
+        s.dispose();
+        return ids;
+      }
+
+      expect(await found(open(), Kind.media), unorderedEquals(shared ? all : sent), reason: net);
+      expect(await found(open(), Kind.media), unorderedEquals(shared ? all : sent), reason: '$net aus der Datei');
+      expect(await found(open(), Kind.any), unorderedEquals(all), reason: 'die Suche findet sie weiterhin');
+    }
+  });
+
   test('Ein Zeitraum kommt aus dem Index, sobald er vollständig ist', () async {
     c.fill(r, 100, local: 100);
     c.stand(r, null);
