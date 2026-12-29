@@ -1,9 +1,11 @@
 import 'dart:async';
 
+import 'package:matrix/matrix.dart' show Membership, Room;
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 import 'connect_page.dart';
+import 'core/accounts.dart';
 import 'core/health.dart';
 import 'core/i18n.dart';
 import 'core/imports.dart';
@@ -11,14 +13,24 @@ import 'core/networks.dart';
 import 'parts.dart';
 import 'servers_page.dart';
 
+/// Chats eines Netzwerks, deren Konto nicht mehr verbunden ist. Nennt die Bridge zu einem Chat
+/// keines, zählt er erst dazu, wenn gar kein Konto mehr da ist.
+int chatsWithout(Iterable<Room> rooms, String network, List<Account> accounts) {
+  final logins = {for (final a in accounts) a.id};
+  return rooms.where((r) {
+    if (r.membership != Membership.join || r.isBridgeControl || r.network?.id != network) return false;
+    return logins.isEmpty || !logins.contains(r.login ?? logins.first);
+  }).length;
+}
+
 class NetworksPage extends StatefulWidget {
   const NetworksPage(
       {super.key, required this.api, required this.onLogout, required this.chatsLeft, required this.changes, this.imports, this.health, this.active = true});
   final Api api;
   final VoidCallback onLogout;
 
-  /// Wie viele Chats eines Netzwerks noch da sind, und wann sich das geändert haben kann.
-  final int Function(String network) chatsLeft;
+  /// Wie viele Chats eines Netzwerks zu keinem dieser Konten gehören, und wann sich das geändert haben kann.
+  final int Function(String network, List<Account> accounts) chatsLeft;
   final Stream<void> changes;
 
   /// Welche Netzwerke gerade alte Nachrichten laden.
@@ -40,7 +52,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
   /// Netzwerke, die der Server noch nicht kennt oder nicht eingeschaltet hat, mit dem, was zu tun ist.
   final _off = <String, String>{};
 
-  /// Übrige Chats getrennter Netzwerke. Wer zu früh neu verbindet, bekommt für diese Chats
+  /// Übrige Chats getrennter Konten. Wer zu früh neu verbindet, bekommt für diese Chats
   /// keinen alten Verlauf. Geht es zwei Minuten nicht voran, ist das Verbinden trotzdem möglich.
   final _left = <String, int>{};
   final _stalled = <String>{};
@@ -110,7 +122,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     for (final id in networkStyles.keys) {
       final accounts = _accounts[id];
       if (accounts == null) continue;
-      final left = accounts.isEmpty ? widget.chatsLeft(id) : 0;
+      final left = widget.chatsLeft(id, accounts);
       if (left == (_left[id] ?? 0)) continue;
       _timers.remove(id)?.cancel();
       setState(() {
@@ -140,7 +152,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
           final off = switch (e.status) {
             404 => tr('Your server doesn\'t know this network yet. Update it first.'),
             // Eine laufende Bridge mit Chats ist eher ausgefallen als ausgeschaltet.
-            502 when n.optional && widget.chatsLeft(n.id) == 0 =>
+            502 when n.optional && widget.chatsLeft(n.id, const []) == 0 =>
               tr('Turned off. To turn it on, run this on the server: {0}', ['scripts/network.sh on ${n.id}']),
             _ => null,
           };
@@ -153,6 +165,14 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
         }
       }));
 
+  /// Ohne getrennte Chats landeten gemeinsame Gruppen beider Konten in einem Chat, und Antworten
+  /// gingen von einem beliebigen Konto aus.
+  Future<void> _add(NetworkStyle n) async {
+    if (widget.imports?.separate != false) return _connect(n);
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(tr('Your server can\'t separate several accounts yet. Update it first.'))));
+  }
+
   Future<void> _connect(NetworkStyle n) async {
     final done = await Navigator.of(context)
         .push<bool>(MaterialPageRoute(builder: (_) => ConnectPage(api: widget.api, network: n)));
@@ -164,13 +184,17 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     await _refresh();
   }
 
+  bool _several(NetworkStyle n) => (_accounts[n.id]?.length ?? 0) > 1;
+
   Future<void> _disconnect(NetworkStyle n, Account a) async {
+    final several = _several(n);
     final yes = await showDialog<bool>(
         context: context,
         builder: (c) => AlertDialog(
-              title: Text(tr('Disconnect {0}?', [n.name])),
-              content: Text(tr(
-                  'New messages will no longer arrive in A11Chats. Chats from this network are removed here. They stay on your phone.')),
+              title: Text(tr('Disconnect {0}?', [withAccount(n.name, several ? a.label : null)])),
+              content: Text(tr(several
+                  ? 'New messages to this account will no longer arrive in A11Chats. Its chats are removed here. They stay on your phone.'
+                  : 'New messages will no longer arrive in A11Chats. Chats from this network are removed here. They stay on your phone.')),
               actions: [
                 TextButton(onPressed: () => Navigator.pop(c, false), child: Text(tr('Cancel'))),
                 TextButton(onPressed: () => Navigator.pop(c, true), child: Text(tr('Disconnect'))),
@@ -185,76 +209,99 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     await _refresh();
   }
 
+  String _status(NetworkStyle n, Account a) {
+    final blocked = a.blocked;
+    if (a.ok && !a.waiting) return a.name.isEmpty ? tr('Connected') : tr('Connected as {0}', [a.name]);
+    final text = a.phoneSilent
+        ? tr('Your phone isn\'t responding. Is it on and online?')
+        : a.waiting
+            ? tr('Connecting …')
+            : blocked != null
+                ? n.todo(blocked)
+                : tr('Connection lost. Please connect again.');
+    return _several(n) ? '${a.label}: $text' : text;
+  }
+
   Widget _tile(NetworkStyle n) {
-    final t = Theme.of(context);
+    final t = Theme.of(context), quiet = t.colorScheme.onSurfaceVariant;
     final accounts = _accounts[n.id];
-    final account = accounts?.firstOrNull;
-    final blocked = account?.blocked;
     final error = _errors[n.id];
     final left = _stalled.contains(n.id) ? 0 : _left[n.id] ?? 0;
-    final off = _off[n.id];
-    final status = error ?? off ??
-        (accounts == null
-            ? tr('Checking …')
-            : account == null
-                ? left > 0
-                    ? tr('Removing old chats, {0} left. You can connect again after that.', [left])
-                    : n.hint
-                : account.phoneSilent
-                    ? tr('Your phone isn\'t responding. Is it on and online?')
-                : account.waiting
-                    ? tr('Connecting …')
-                : account.ok
-                    ? (account.name.isEmpty ? tr('Connected') : tr('Connected as {0}', [account.name]))
-                : blocked != null
-                    ? n.todo(blocked)
-                    : tr('Connection lost. Please connect again.'));
-    final loading = account != null && account.ok ? widget.imports?.active[n.id] : null;
-    final bad = error != null || (account != null && !account.ok);
+    final removing = tr('Removing old chats, {0} left. You can connect again after that.', [left]);
+    final anyOk = accounts?.any((a) => a.ok) ?? false;
+    final loading = anyOk ? widget.imports?.active[n.id] : null;
+
+    // Ein Eintrag je Konto, ohne Konto einer für das Netzwerk.
+    Widget entry(Account? a, {required bool first}) {
+      final status = a != null
+          ? _status(n, a)
+          : error ?? _off[n.id] ?? (accounts == null ? tr('Checking …') : left > 0 ? removing : n.hint);
+      final bad = a != null ? !a.ok : error != null;
+      return Padding(
+        padding: EdgeInsets.only(top: first ? 0 : 8),
+        child: Row(children: [
+          if (first)
+            Container(
+                width: 44,
+                height: 44,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                    color: t.colorScheme.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(DesignParts.of(context).expressive ? 16 : 12),
+                    border: Border.all(color: t.colorScheme.outlineVariant)),
+                child: NetworkLogo(n, size: 26))
+          else
+            const SizedBox(width: 44),
+          const SizedBox(width: 16),
+          Expanded(
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            if (first) Text(n.name, style: t.textTheme.titleMedium),
+            Text(status, style: t.textTheme.bodyMedium?.copyWith(color: bad ? t.colorScheme.error : quiet)),
+            if (n.id == 'discord' && a != null && a.ok && !a.waiting)
+              _link(Icons.dns_outlined, tr('Choose servers'), () => Navigator.of(context)
+                  .push(MaterialPageRoute<void>(builder: (_) => ServersPage(api: widget.api, login: a.id)))),
+          ])),
+          const SizedBox(width: 12),
+          if (accounts != null && (a == null || !a.ok && a.blocked == null))
+            FilledButton.tonal(onPressed: left > 0 ? null : () => _connect(n), child: Text(tr('Connect')))
+          else if (a != null)
+            TextButton(onPressed: () => _disconnect(n, a), child: Text(tr('Disconnect')))
+          else if (error != null)
+            IconButton(tooltip: tr('Retry'), onPressed: _refresh, icon: const Icon(Icons.refresh)),
+        ]),
+      );
+    }
+
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-      child: Row(children: [
-        Container(
-            width: 44,
-            height: 44,
-            alignment: Alignment.center,
-            decoration: BoxDecoration(
-                color: t.colorScheme.surfaceContainerHigh,
-                borderRadius: BorderRadius.circular(DesignParts.of(context).expressive ? 16 : 12),
-                border: Border.all(color: t.colorScheme.outlineVariant)),
-            child: NetworkLogo(n, size: 26)),
-        const SizedBox(width: 16),
-        Expanded(
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text(n.name, style: t.textTheme.titleMedium),
-          Text(status,
-              style: t.textTheme.bodyMedium?.copyWith(color: bad ? t.colorScheme.error : t.colorScheme.onSurfaceVariant)),
-          if (loading != null) ...[
-            const SizedBox(height: 8),
-            LinearProgressIndicator(value: loading.fraction, borderRadius: BorderRadius.circular(4)),
-            const SizedBox(height: 4),
-            Text(loading.long, style: t.textTheme.bodySmall?.copyWith(color: t.colorScheme.onSurfaceVariant)),
-          ],
-          if (n.id == 'discord' && account != null && account.ok && !account.waiting)
-            Align(
-                alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
-                    onPressed: () => Navigator.of(context)
-                        .push(MaterialPageRoute<void>(builder: (_) => ServersPage(api: widget.api))),
-                    icon: const Icon(Icons.dns_outlined),
-                    label: Text(tr('Choose servers')))),
-        ])),
-        const SizedBox(width: 12),
-        if (accounts != null && (account == null || !account.ok && blocked == null))
-          FilledButton.tonal(onPressed: left > 0 ? null : () => _connect(n), child: Text(tr('Connect')))
-        else if (account != null)
-          TextButton(onPressed: () => _disconnect(n, account), child: Text(tr('Disconnect')))
-        else if (error != null)
-          IconButton(tooltip: tr('Retry'), onPressed: _refresh, icon: const Icon(Icons.refresh)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        if (accounts == null || accounts.isEmpty)
+          entry(null, first: true)
+        else
+          for (final (i, a) in accounts.indexed) entry(a, first: i == 0),
+        if (loading != null || anyOk)
+          Padding(
+              padding: const EdgeInsetsDirectional.only(start: 60),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                if (loading != null) ...[
+                  const SizedBox(height: 8),
+                  LinearProgressIndicator(value: loading.fraction, borderRadius: BorderRadius.circular(4)),
+                  const SizedBox(height: 4),
+                  Text(loading.long, style: t.textTheme.bodySmall?.copyWith(color: quiet)),
+                ],
+                if (left > 0)
+                  Text(removing, style: t.textTheme.bodyMedium?.copyWith(color: quiet))
+                else
+                  _link(Icons.add, tr('Add another account'), () => _add(n)),
+              ])),
       ]),
     );
   }
+
+  Widget _link(IconData icon, String label, VoidCallback tap) => Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton.icon(
+          style: TextButton.styleFrom(padding: EdgeInsets.zero), onPressed: tap, icon: Icon(icon), label: Text(label)));
 
   @override
   Widget build(BuildContext context) => Scaffold(

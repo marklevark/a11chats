@@ -74,11 +74,12 @@ bool canWritePrivately(Room group, String user) {
   return net != null && user != group.client.userID && user.startsWith('@${net}_');
 }
 
-/// Öffnet den Direktchat mit jemandem aus einer Gruppe. Gibt es noch keinen, legt die Bridge ihn an.
+/// Öffnet den Direktchat mit jemandem aus einer Gruppe. Er läuft über dasselbe
+/// eigene Konto wie die Gruppe. Gibt es noch keinen, legt die Bridge ihn an.
 Future<void> writePrivately(AccountService account, Room group, String user) async {
   if (!canWritePrivately(group, user)) return;
-  final known = group.client.getDirectChatFromUserId(UserId(user));
-  Device.instance.openChat(known ?? await account.api.createDm(group.network!.id, user));
+  final known = group.directWith(user)?.id;
+  Device.instance.openChat(known ?? await account.api.createDm(group.network!.id, user, login: group.login));
 }
 
 /// Ruft in der Original-App an. Kennt das Netzwerk dort keine Anrufe, öffnet sich nur der Chat.
@@ -239,7 +240,7 @@ class _PickRoomState extends State<_PickRoom> {
                     contentPadding: EdgeInsets.zero,
                     leading: A11Avatar(client: widget.client, name: r.title, uri: r.avatar, network: r.network, size: 40),
                     title: Text(r.title),
-                    subtitle: Text(widget.suggested.contains(r) ? tr('Same phone number') : r.network?.name ?? ''),
+                    subtitle: Text(widget.suggested.contains(r) ? [tr('Same phone number'), ?r.accountName].join(', ') : r.networkName ?? ''),
                     onTap: () => Navigator.pop(context, r)),
             ])),
           ])),

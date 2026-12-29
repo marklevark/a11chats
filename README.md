@@ -21,6 +21,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 
 **One inbox**
 - Chats from all networks in one list, with filters you can combine, labels, archive, pin, mute and snooze
+- Connect several accounts per network, such as a private and a work number. Each account keeps its own chats
 - Merge chats with the same person across networks and choose which one to reply on
 - Search all messages, even with typos, by date or only in photos, files and links. The search index is stored encrypted on your device
 - Select several chats at once, and use keyboard shortcuts and right-click on the web

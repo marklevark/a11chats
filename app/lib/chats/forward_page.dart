@@ -89,7 +89,7 @@ class _ForwardPageState extends State<ForwardPage> {
                     onChanged: (v) => setState(() => v! ? _chosen.add(r) : _chosen.remove(r)),
                     secondary: A11Avatar(client: widget.client, name: r.title, uri: r.avatar, network: r.network, size: 42),
                     title: Text(r.title, maxLines: 1, overflow: TextOverflow.ellipsis),
-                    subtitle: switch (r.network) { final n? => Text(n.name), null => null });
+                    subtitle: switch (r.networkName) { final n? => Text(n), null => null });
               }),
       floatingActionButton: _chosen.isEmpty
           ? null

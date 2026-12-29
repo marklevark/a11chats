@@ -127,7 +127,7 @@ void main() {
         home: NetworksPage(
             api: Api(session, client),
             onLogout: () {},
-            chatsLeft: (id) => id == 'whatsapp' ? left : 0,
+            chatsLeft: (id, accounts) => id == 'whatsapp' && accounts.isEmpty ? left : 0,
             changes: changes.stream)));
     await tester.pumpAndSettle();
     VoidCallback? connect() => tester.widgetList<FilledButton>(find.byType(FilledButton)).first.onPressed;
@@ -173,7 +173,7 @@ void main() {
         home: NetworksPage(
             api: Api(session, client),
             onLogout: () {},
-            chatsLeft: (_) => 0,
+            chatsLeft: (_, _) => 0,
             changes: const Stream.empty(),
             imports: imports)));
     for (var i = 0; i < 5; i++) {
@@ -241,7 +241,7 @@ void main() {
         }),
         200));
     await tester.pumpWidget(MaterialApp(
-        home: NetworksPage(api: Api(session, client), onLogout: () {}, chatsLeft: (_) => 0, changes: const Stream.empty())));
+        home: NetworksPage(api: Api(session, client), onLogout: () {}, chatsLeft: (_, _) => 0, changes: const Stream.empty())));
     Future<void> next(int seconds) async {
       await tester.pump(Duration(seconds: seconds));
       await tester.pump();

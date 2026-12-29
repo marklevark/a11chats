@@ -29,7 +29,7 @@ The script asks for an address, a username and a password (at least 12 character
 
 The proxy listens on `HTTP_BIND`. Point your tunnel or reverse proxy there, or use `compose.tunnel.yml` if it runs in Docker itself. All settings are in `.env`, see [.env.example](../.env.example).
 
-After that, connect WhatsApp and the other networks in the app. Telegram and Discord have to be turned on first.
+After that, connect WhatsApp and the other networks in the app. Telegram and Discord have to be turned on first. You can add several accounts per network, each one keeps its own chats.
 
 ## Telegram and Discord
 
@@ -57,7 +57,7 @@ The networks only deliver older messages while you connect them. For WhatsApp, A
 
 Telegram, Messenger and Instagram deliver the last 200 messages of each chat, Discord the last 100. For encrypted Messenger chats, the app asks for your secure storage PIN while connecting.
 
-When you disconnect a network, its chats are removed from A11Chats.
+When you disconnect an account, its chats are removed from A11Chats.
 
 ## Encryption
 

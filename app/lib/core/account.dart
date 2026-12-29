@@ -13,6 +13,7 @@ import 'package:vodozemac/vodozemac.dart' show CryptoUtils;
 import 'package:vodozemac/vodozemac.dart' as vod show isInitialized;
 
 import '../api.dart';
+import 'accounts.dart';
 import 'background.dart';
 import 'backup.dart';
 import 'contacts.dart';
@@ -62,7 +63,9 @@ class AccountService extends ChangeNotifier {
   AccountService(this.client, this._prefs)
       : store = Store(client, _prefs),
         usage = Usage(_prefs),
-        drafts = Drafts(_prefs);
+        drafts = Drafts(_prefs) {
+    Accounts.of[client] = _accounts;
+  }
   final Client client;
   final SharedPreferences _prefs;
 
@@ -73,6 +76,7 @@ class AccountService extends ChangeNotifier {
   final Store store;
   final Usage usage;
   final Drafts drafts;
+  late final _accounts = Accounts(_prefs);
 
   /// Alte Nachrichten zum Durchsuchen, verschlüsselt auf dem Gerät.
   late final history = History(client, () => store.derive('search'));
@@ -91,7 +95,7 @@ class AccountService extends ChangeNotifier {
   ServerUpdate? _serverUpdate;
   ServerUpdate get serverUpdate => _serverUpdate ??= ServerUpdate(api);
   Health? _health;
-  Health get health => _health ??= Health(api, _prefs);
+  Health get health => _health ??= Health(api, _prefs, accounts: _accounts);
   BackupState? _backup;
   BackupState get backup => _backup ??= BackupState(api);
   Imports? _imports;
@@ -294,6 +298,7 @@ class AccountService extends ChangeNotifier {
     _backup = null;
     await _health?.clear();
     _health = null;
+    await _accounts.clear();
     await drafts.clear();
     planned.clear();
     await history.clear();

@@ -45,6 +45,9 @@ namespaces:
       exclusive: false
 Y
 
+# split_portals: Mit mehreren Konten in einem Netzwerk hat jedes seine eigenen Chats. Sonst teilten sie
+# sich gemeinsame Gruppen, und Antworten gingen von einem beliebigen Konto aus. Die Bridge stellt
+# vorhandene Chats beim nächsten Start einmal um, danach lässt es sich nicht mehr abschalten.
 for b in "${BRIDGES[@]}"; do
   dir=$(realpath "$DATA_DIR/$b")
   image=$(docker compose config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"][sys.argv[1]]["image"])' "$b")
@@ -64,6 +67,7 @@ for b in "${BRIDGES[@]}"; do
     .appservice.address = "http://" + strenv(A_NAME) + ":" + (.appservice.port | tostring) |
     .appservice.hostname = "0.0.0.0" |
     .bridge.permissions = {strenv(A_OWNER): "admin"} |
+    .bridge.split_portals = true |
     .database.type = "postgres" |
     .database.uri = strenv(A_DB) |
     .matrix.federate_rooms = false |

@@ -138,14 +138,14 @@ class PollCounter {
     if (net == null || !poll.status.isSynced || poll.room.features?['poll_results_api'] != true) return null;
     final old = _known[poll.eventId];
     if (!refresh && old != null && DateTime.now().difference(old.$1) < _fresh) return old.$2;
-    final asked = _ask(net.id, poll.eventId);
+    final asked = _ask(net.id, poll.eventId, poll.room.login);
     _known[poll.eventId] = (DateTime.now(), asked);
     return asked;
   }
 
-  Future<PollCounts?> _ask(String network, String event) async {
+  Future<PollCounts?> _ask(String network, String event, String? login) async {
     try {
-      return await _api.pollCounts(network, event);
+      return await _api.pollCounts(network, event, login: login);
     } on ApiException catch (e) {
       Logs().w('Poll results not available', e);
       return null;

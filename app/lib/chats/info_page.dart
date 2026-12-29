@@ -219,7 +219,7 @@ class _InfoPageState extends State<InfoPage> {
                     Text(tr('{0} members', [r.summary.mJoinedMemberCount ?? 0]), style: t.textTheme.bodyLarge)
                   else if (phone != null && phone != r.title)
                     SelectableText(phone, style: t.textTheme.bodyLarge),
-                  Text([net?.name, status].nonNulls.join(', '),
+                  Text([r.networkName, status].nonNulls.join(', '),
                       textAlign: TextAlign.center,
                       style: t.textTheme.bodyMedium?.copyWith(color: s.onSurfaceVariant)),
                 ])),

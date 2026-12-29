@@ -217,7 +217,8 @@ class Background {
         picture: s.picture,
         text: e.type == EventTypes.Encrypted || account.store.obscured.contains(r.id) ? tr('New message') : preview(e),
         at: at,
-        group: r.isGroup);
+        group: r.isGroup,
+        account: r.accountName);
   }
 
   void _clear(SyncUpdate _) => _clearRead();

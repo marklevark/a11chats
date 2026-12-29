@@ -22,8 +22,9 @@ SELECT (SELECT count(*) FROM message),
 # WhatsApp schickt alles auf einmal, deshalb ist nur hier bekannt, wie viel noch kommt
 WAITING = """
 SELECT coalesce(sum(greatest(least(w.n, %s) - coalesce(m.n, 0), 0)), 0)
-  FROM (SELECT chat_jid, count(*) n FROM whatsapp_history_sync_message GROUP BY chat_jid) w
-  LEFT JOIN (SELECT room_id, count(*) n FROM message GROUP BY room_id) m ON m.room_id = w.chat_jid
+  FROM (SELECT user_login_id, chat_jid, count(*) n FROM whatsapp_history_sync_message GROUP BY user_login_id, chat_jid) w
+  LEFT JOIN (SELECT room_receiver, room_id, count(*) n FROM message GROUP BY room_receiver, room_id) m
+    ON m.room_id = w.chat_jid AND m.room_receiver IN (w.user_login_id, '')
 """
 
 
@@ -102,7 +103,8 @@ class ImportStatusServlet(RestServlet):
         if time.time() - self.cached[0] > 4:
             self.cached = (time.time(), self.cached[1])
             self.cached = (time.time(), await self.api.defer_to_thread(self.collect))
-        return 200, {"networks": self.cached[1]}
+        # accounts: Jedes Konto hat eigene Chats (split_portals), die App darf mehrere je Netzwerk verbinden
+        return 200, {"networks": self.cached[1], "accounts": True}
 
 
 class ImportStatus:

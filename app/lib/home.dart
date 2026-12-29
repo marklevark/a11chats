@@ -1,12 +1,10 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
-import 'package:matrix/matrix.dart' show Membership;
 
 import 'chats/chats_page.dart';
 import 'core/account.dart';
 import 'core/device.dart';
-import 'core/networks.dart';
 import 'core/updates.dart';
 import 'networks_page.dart';
 import 'permissions_page.dart';
@@ -94,9 +92,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       NetworksPage(
           api: _api,
           onLogout: widget.account.logout,
-          chatsLeft: (id) => widget.account.client.rooms
-              .where((r) => r.membership == Membership.join && !r.isBridgeControl && r.network?.id == id)
-              .length,
+          chatsLeft: (id, accounts) => chatsWithout(widget.account.client.rooms, id, accounts),
           changes: widget.account.client.onSync.stream,
           imports: widget.account.imports,
           health: widget.account.health,

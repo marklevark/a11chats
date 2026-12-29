@@ -724,7 +724,7 @@ class _ComposerState extends State<Composer> {
                                       textCapitalization: TextCapitalization.sentences,
                                       decoration: InputDecoration(
                                           hintText: widget.merged && _room.network != null
-                                              ? tr('Message via {0}', [_room.network!.name])
+                                              ? tr('Message via {0}', [_room.networkName])
                                               : tr('Message'),
                                           border: InputBorder.none,
                                           contentPadding: EdgeInsets.symmetric(horizontal: 8, vertical: 14)))))),

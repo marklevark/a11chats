@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
 import '../core/account.dart';
+import '../core/accounts.dart';
 import '../core/device.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
@@ -29,8 +30,8 @@ import 'share_page.dart';
 import 'swipe.dart';
 import '../core/i18n.dart';
 
-/// Auswahl und Reihenfolge der Chatliste, getrennt von der Anzeige. Netzwerke und Labels
-/// ergänzen sich untereinander, alles andere schränkt weiter ein.
+/// Auswahl und Reihenfolge der Chatliste, getrennt von der Anzeige. Netzwerke, einzelne
+/// Konten darin und Labels ergänzen sich untereinander, alles andere schränkt weiter ein.
 List<Room> filterRooms(Iterable<Room> rooms,
     {Set<String> filters = const {}, String query = '', Set<String> snoozed = const {}}) {
   final find = Fuzzy(query);
@@ -46,7 +47,10 @@ List<Room> filterRooms(Iterable<Room> rooms,
       return false;
     }
     if (filters.contains('unread') && !r.isUnread || filters.contains('groups') && !r.isGroup) return false;
-    if (nets.isNotEmpty && !nets.contains(r.network?.id)) return false;
+    if (nets.isNotEmpty) {
+      final net = r.network?.id;
+      if (!nets.contains(net) && !nets.contains('$net/${r.login}')) return false;
+    }
     if (labels.isNotEmpty && !r.labels.any(labels.contains)) return false;
     if (find.isEmpty) return true;
     final n = find.score(r.title);
@@ -441,12 +445,19 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
     _order = shown;
     final archived = filterRooms(all, filters: {'archive'}).length;
     final later = filterRooms(all, filters: {'snoozed'}, snoozed: snoozed).length;
-    final nets = {for (final r in active) ?r.network}.toList();
+    // Gibt es in einem Netzwerk mehrere Konten, lässt sich jedes für sich wählen.
+    final nets = <String, String>{};
+    for (final r in active) {
+      final n = r.network, own = r.accountName;
+      if (n == null) continue;
+      if (own == null || _on.contains('net:${n.id}')) nets['net:${n.id}'] = n.name;
+      if (own != null) nets['net:${n.id}/${r.login}'] = '${n.name} ${shortAccount(own)}';
+    }
     final labels = {for (final r in active) ...r.labels}.toList()..sort();
     final chips = <(String, String)>[
       ('unread', tr('Unread')),
       ('groups', tr('Groups')),
-      for (final n in nets) ('net:${n.id}', n.name),
+      for (final MapEntry(:key, :value) in nets.entries) (key, value),
       for (final l in labels) ('label:$l', l),
       if (later > 0 || _on.contains('snoozed')) ('snoozed', tr('Snoozed ({0})', [later])),
       if (archived > 0 || _on.contains('archive')) ('archive', tr('Archive ({0})', [archived])),
@@ -508,7 +519,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                     border: OutlineInputBorder(borderRadius: BorderRadius.circular(26), borderSide: BorderSide.none)))),
         const UpdateLine(),
         _ImportLine(widget.account.imports, onTap: widget.onOpenNetworks),
-        for (final n in _health.down) _Warning(_health.describe(n), onTap: widget.onOpenNetworks),
+        for (final key in _health.down) _Warning(_health.describe(key), onTap: widget.onOpenNetworks),
         if (_backup.problem)
           _Warning(tr('There is no recent backup of your server.'),
               onTap: () => showText(context, tr('Backup'), '${_backup.summary}\n\n${_backup.advice}')),
@@ -613,10 +624,21 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
                 label: tr('Preview of {0}', [r.title]),
                 child: A11Avatar(
                     client: _client, name: r.title, uri: r.avatar, network: r.network, size: widget.theme.dense ? 42 : 52)),
-        title: Text(r.title,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontWeight: unread ? FontWeight.w700 : FontWeight.w500)),
+        title: Row(spacing: 6, children: [
+          Flexible(
+              child: Text(r.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontWeight: unread ? FontWeight.w700 : FontWeight.w500))),
+          // Zusammengefasste Personen laufen über mehrere Konten.
+          if (r.accountName case final own? when person.length == 1)
+            ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 96),
+                child: Text(shortAccount(own),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: t.textTheme.bodySmall?.copyWith(color: s.onSurfaceVariant))),
+        ]),
         subtitle: Text(text,
             maxLines: 1, overflow: TextOverflow.ellipsis, style: TextStyle(color: typing ? s.primary : s.onSurfaceVariant)),
         trailing: Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.end, children: [

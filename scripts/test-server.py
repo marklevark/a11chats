@@ -39,6 +39,7 @@ SETTINGS = {
     "matrix.message_status_events": True,
     "backfill.enabled": True,
     "provisioning.allow_matrix_auth": True,
+    "bridge.split_portals": True,
     "bridge.cleanup_on_logout.enabled": True,
     "bridge.cleanup_on_logout.manual.private": "delete",
     "bridge.cleanup_on_logout.manual.shared_no_users": "delete",
@@ -224,7 +225,7 @@ def check_extensions(token):
     assert ok("GET", "/_synapse/client/a11chats/backup", token)["on"] is False
     assert ok("GET", "/_synapse/client/a11chats/update", token)["installed"] == "1.2.3"
     assert ok("GET", "/_synapse/client/a11chats/push", token)["project"] == "test"
-    assert ok("GET", "/_matrix/client/unstable/org.a11chats/import", token) == {"networks": {}}
+    assert ok("GET", "/_matrix/client/unstable/org.a11chats/import", token) == {"networks": {}, "accounts": True}
 
 
 def check_push(token, room):
