@@ -4,7 +4,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../core/i18n.dart';
 import '../core/networks.dart';
-import '../core/search.dart' show linkPattern;
+import '../core/search.dart' show linkOf, linkPattern;
 
 /// Text, in dem sich Links antippen lassen.
 List<InlineSpan> linkSpans(String text, TextStyle? style) {
@@ -12,14 +12,14 @@ List<InlineSpan> linkSpans(String text, TextStyle? style) {
   var pos = 0;
   for (final m in linkPattern.allMatches(text)) {
     spans.add(TextSpan(text: text.substring(pos, m.start)));
-    final url = m[0]!;
+    final url = linkOf(m);
     spans.add(WidgetSpan(
         alignment: PlaceholderAlignment.baseline,
         baseline: TextBaseline.alphabetic,
         child: InkWell(
             onTap: () => launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication),
             child: Text(url, style: style?.copyWith(decoration: TextDecoration.underline)))));
-    pos = m.end;
+    pos = m.start + url.length;
   }
   return spans..add(TextSpan(text: text.substring(pos)));
 }

@@ -135,7 +135,8 @@ class PlannedList extends ChangeNotifier {
     // Ist die nächste hinausgegangen, verschwindet sie hier. Längere Wartezeiten kann der Browser nicht.
     final wait = list.firstOrNull?.at.difference(DateTime.now());
     if (wait != null && wait < const Duration(days: 20)) {
-      _timer = Timer(wait + const Duration(seconds: 3), () => refresh().catchError((Object e) {
+      // Geht die Uhr des Geräts vor, wäre sie hier längst fällig, obwohl der Server sie noch hat.
+      _timer = Timer(wait.isNegative ? const Duration(seconds: 30) : wait + const Duration(seconds: 3), () => refresh().catchError((Object e) {
             Logs().w('Scheduled messages not available', e);
           }));
     }

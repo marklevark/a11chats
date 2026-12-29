@@ -15,6 +15,9 @@ enum Kind { any, media, files, links }
 final linkPattern =
     RegExp(r'https?://(?:[^\s<>"()\[\]]|\([^\s<>"()\[\]]*\)|\[[^\s<>"()\[\]]*\])+', caseSensitive: false);
 
+/// Der Link eines Treffers. Satzzeichen am Ende gehören zum Satz.
+String linkOf(Match m) => m[0]!.replaceFirst(RegExp(r'''[.,;:!?'*_~]+$'''), '');
+
 bool isKind(Event e, Kind kind) => switch (kind) {
       Kind.any => true,
       Kind.media => e.hasAttachment && !isStickerImage(e) && (e.messageType == MessageTypes.Image || e.messageType == MessageTypes.Video),

@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:a11chats/chats/composer.dart';
 import 'package:a11chats/chats/link_preview.dart';
+import 'package:a11chats/chats/links.dart';
 import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/link_draft.dart';
 import 'package:flutter/foundation.dart';
@@ -45,6 +46,15 @@ void main() {
       expect(p.text, '${'x' * 300}…');
       expect(p.images, isEmpty);
       expect(readPage('<title>kaputt', base).title, isEmpty);
+    });
+
+    test('Satzzeichen am Ende gehören nicht zum antippbaren Link', () {
+      String all(List<InlineSpan> spans) => [
+            for (final s in spans)
+              s is WidgetSpan ? '[${((s.child as InkWell).child! as Text).data}]' : (s as TextSpan).text,
+          ].join();
+      expect(all(linkSpans('Siehe https://example.org/a. Oder (https://example.org/b), https://example.org/c?', null)),
+          'Siehe [https://example.org/a]. Oder ([https://example.org/b]), [https://example.org/c]?');
     });
 
     test('Adressen im eigenen Netz bleiben tabu', () {

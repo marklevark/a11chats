@@ -153,8 +153,15 @@ class Background {
     }
   }
 
-  /// Gerade sichtbare Chats, sie brauchen keine Benachrichtigung.
-  static final visible = <String>{};
+  /// Gerade sichtbare Chats, sie brauchen keine Benachrichtigung. Gezählt, weil dieselbe
+  /// Unterhaltung kurz zweimal offen sein kann, wenn eine Seite die andere ablöst.
+  static final _visible = <String, int>{};
+  static bool isVisible(String room) => _visible.containsKey(room);
+  static void enter(String room) => _visible.update(room, (n) => n + 1, ifAbsent: () => 1);
+  static void leave(String room) {
+    final n = _visible[room] ?? 0;
+    n > 1 ? _visible[room] = n - 1 : _visible.remove(room);
+  }
 
   static bool get _inFront => switch (WidgetsBinding.instance.lifecycleState) {
         null || AppLifecycleState.resumed => true,
@@ -170,7 +177,7 @@ class Background {
     final r = e.room;
     if (r.isBridgeControl || r.archived || !isFresh(e, since: _since)) return;
     if (e.relationshipType == RelationshipTypes.edit || preview(e).isEmpty) return;
-    if (_inFront && visible.contains(r.id) || account.store.isSnoozed(r.id)) return;
+    if (_inFront && isVisible(r.id) || account.store.isSnoozed(r.id)) return;
     if (r.isGroup && account.store.mentionsOnly.contains(r.id) && !mentionsMe(e)) return;
     await _show(r, e, e.originServerTs);
   }
@@ -217,7 +224,8 @@ class Background {
 
   void _clearRead() {
     for (final id in [..._shown]) {
-      if ((account.client.getRoomById(RoomId(id))?.notificationCount ?? 0) > 0) continue;
+      // Zurückgeholte Chats sind nur als ungelesen markiert, ohne neue Nachrichten.
+      if (account.client.getRoomById(RoomId(id))?.isUnread ?? false) continue;
       _shown.remove(id);
       Device.instance.cancelNotification(id).ignore();
     }
@@ -301,6 +309,7 @@ class Background {
   Future<void> _markRead(Room r) async {
     final last = r.lastEvent;
     if (last != null) await r.setReadMarker(EventId(last.eventId), mRead: last.eventId);
+    if (r.markedUnread) await r.markUnread(false);
   }
 
   Future<void> _incoming(Event e) async {

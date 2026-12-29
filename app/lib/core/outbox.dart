@@ -220,9 +220,21 @@ class Outbox {
   }
 }
 
-/// Breite und Höhe, ohne das ganze Bild zu entpacken. Leer, wenn es sich nicht lesen lässt.
+/// Breite und Höhe, möglichst ohne das ganze Bild zu entpacken. Leer, wenn es sich nicht lesen lässt.
 Future<Map<String, int>> imageSize(Uint8List bytes) async {
   try {
+    if (kIsWeb) {
+      // Der Browser nennt die Maße erst beim Entpacken.
+      final codec = await ui.instantiateImageCodec(bytes);
+      try {
+        final image = (await codec.getNextFrame()).image;
+        final size = {'w': image.width, 'h': image.height};
+        image.dispose();
+        return size;
+      } finally {
+        codec.dispose();
+      }
+    }
     final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
     try {
       final image = await ui.ImageDescriptor.encoded(buffer);

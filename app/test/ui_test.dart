@@ -1,8 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:a11chats/api.dart';
 import 'package:a11chats/chats/avatar.dart';
 import 'package:a11chats/chats/avatar_preview.dart';
+import 'package:a11chats/chats/bookmarks_page.dart';
 import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/chats_page.dart';
@@ -25,6 +28,8 @@ import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' hide Device, Visibility;
+// ignore: depend_on_referenced_packages
+import 'package:record_platform_interface/record_platform_interface.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 // ignore: implementation_imports
 import 'package:vodozemac/src/generated/frb_generated.dart' show RustLib, RustLibApi;
@@ -683,6 +688,171 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Ein zurückgeholter Chat bleibt gemeldet, bis er gelesen ist', (t) async {
+    const channel = MethodChannel('a11chats/device');
+    final told = <String>[];
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
+      if (const {'notify', 'cancel'}.contains(call.method)) told.add(call.method);
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+    await t.runAsync(() => account.store.setSnooze(rooms[0].id, DateTime.now().subtract(const Duration(minutes: 1))));
+    final background = Background(account, prefs);
+    await t.pump(const Duration(seconds: 31));
+    for (var i = 0; i < 20 && told.isEmpty; i++) {
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+      await t.pump(const Duration(milliseconds: 100));
+    }
+    expect(told, ['notify']);
+    c.onSync.add(SyncUpdate(nextBatch: 'a'));
+    await settle(t);
+    expect(told, ['notify'], reason: 'neue Nachrichten hat er nicht, gelesen ist er trotzdem nicht');
+    await rooms[0].markUnread(false);
+    c.onSync.add(SyncUpdate(nextBatch: 'b'));
+    await settle(t);
+    expect(told, ['notify', 'cancel']);
+    background.dispose();
+    await close(t);
+  });
+
+  testWidgets('Was im Hintergrund ankam, gilt beim Zurückkommen als gelesen, notfalls im zweiten Anlauf', (t) async {
+    await chat(t);
+    void go(List<AppLifecycleState> states) => states.forEach(t.binding.handleAppLifecycleStateChanged);
+    const away = [AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused];
+    const back = [AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed];
+    go(away);
+    rooms[0].read.clear();
+    c.onTimelineEvent.add(text(rooms[0], r'$neu', 'Neu', 40));
+    await settle(t);
+    expect(rooms[0].read, isEmpty);
+    rooms[0].offline = true;
+    go(back);
+    await settle(t);
+    rooms[0].offline = false;
+    go(away);
+    go(back);
+    await settle(t);
+    expect(rooms[0].read, [r'$neu']);
+    await close(t);
+  });
+
+  testWidgets('Löst eine Seite desselben Chats die andere ab, gilt er weiter als sichtbar', (t) async {
+    await chat(t);
+    await chat(t);
+    expect(Background.isVisible(rooms[0].id), isTrue);
+    await close(t);
+    expect(Background.isVisible(rooms[0].id), isFalse);
+  });
+
+  testWidgets('Lässt sich eine Fundstelle nicht laden, stehen die neuesten Nachrichten da', (t) async {
+    rooms[0].offline = true;
+    await t.pumpWidget(MaterialApp(
+        home: ChatPage(
+            rooms: [rooms[0]],
+            account: account,
+            theme: ThemeSettings(prefs),
+            focus: text(rooms[0], r'$alt', 'Alt', 0))));
+    await settle(t);
+    expect(find.text('This part of the chat couldn\'t be loaded.'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsNothing);
+    expect(bubble(r'$0-b'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Ein Lesezeichen ohne Verbindung ist nicht weg und lädt auf Tippen', (t) async {
+    await t.runAsync(() => account.store.setBookmark(rooms[0].id, r'$0-b', true));
+    rooms[0].offline = true;
+    await t.pumpWidget(MaterialApp(home: BookmarksPage(account: account)));
+    await settle(t);
+    expect(find.text('Message no longer available'), findsNothing);
+    rooms[0].offline = false;
+    await t.tap(find.text('The message couldn\'t be loaded.'));
+    await settle(t);
+    expect(find.text('Zweite 0'), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Wer lange schreibt, bleibt als schreibend sichtbar', (t) async {
+    await chat(t);
+    rooms[0].typing.clear();
+    await t.enterText(field, 'a');
+    await t.enterText(field, 'ab');
+    expect(rooms[0].typing, [true]);
+    await t.pump(const Duration(seconds: 15));
+    await t.enterText(field, 'abc');
+    expect(rooms[0].typing, [true, true]);
+    await t.enterText(field, '');
+    expect(rooms[0].typing, [true, true, false]);
+    await close(t);
+  });
+
+  testWidgets('Zweimal aufs Mikrofon tippen nimmt nur einmal auf, die nächste Antwort bleibt', (t) async {
+    final dir = Directory.systemTemp.createTempSync('a11');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    const paths = MethodChannel('plugins.flutter.io/path_provider');
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, (_) async => dir.path);
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(paths, null));
+    final before = RecordPlatform.instance, mic = RecordPlatform.instance = _Recorder();
+    addTearDown(() => RecordPlatform.instance = before);
+    var done = 0;
+    final input = TextEditingController(), focus = FocusNode();
+    Future<void> show(Event reply) => t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Composer(
+                account: account,
+                room: rooms[0],
+                input: input,
+                focus: focus,
+                reply: reply,
+                edit: null,
+                onDone: () => done++))));
+    Future<void> work() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 20));
+      }
+    }
+
+    final events = c.db.events[rooms[0].id]!;
+    await show(events[1]);
+    final button = find.byTooltip('Record a voice message');
+    await t.tap(button);
+    await t.tap(button);
+    await work();
+    expect(mic.started, hasLength(1));
+    await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 800)));
+    await t.tap(find.byIcon(Icons.send_rounded));
+    await show(events[2]);
+    await work();
+    expect(done, 0, reason: 'inzwischen wird auf etwas anderes geantwortet');
+    final (file, answered, extra) = rooms[0].files.single;
+    expect(file.bytes, [1, 2, 3]);
+    expect((file.mimeType, answered), ('audio/ogg', events[1]));
+    expect(extra, contains('org.matrix.msc3245.voice'));
+    expect(mic.gone, mic.made);
+    expect(dir.listSync(), isEmpty, reason: 'keine Aufnahme bleibt liegen');
+    await close(t);
+  });
+
+  testWidgets('Geht die Uhr des Geräts vor, fragt die Planung nicht ununterbrochen', (t) async {
+    c.delayed.add((
+      id: 'alt',
+      content: {'msgtype': 'm.text', 'body': 'x'},
+      since: DateTime.now().subtract(const Duration(hours: 1)),
+      delay: 60000
+    ));
+    var asked = 0;
+    account.planned.addListener(() => asked++);
+    await t.runAsync(account.planned.refresh);
+    expect(account.planned.all, hasLength(1));
+    for (var i = 0; i < 50; i++) {
+      await t.pump(const Duration(milliseconds: 100));
+      await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 1)));
+    }
+    expect(asked, 1);
+    await close(t);
+  });
+
   test('Geplante Datei: hochgeladen, mit Beschriftung und lesbarer Zeile', () async {
     final r = rooms[0];
     final file = MatrixFile(bytes: Uint8List.fromList([1, 2, 3]), name: 'plan.pdf', mimeType: 'application/pdf');
@@ -741,10 +911,93 @@ class _Room extends Room {
 
   @override
   Future<void> setLowPriority(bool on) async => calls.add('archive $on');
+  final typing = <bool>[], read = <String>[];
+  final files = <(MatrixFile, Event?, Map<String, dynamic>?)>[];
   @override
-  Future<void> setTyping(bool isTyping, {int? timeout}) async {}
+  Future<EventId?> sendFileEvent(MatrixFile file,
+      {String? txid,
+      Event? inReplyTo,
+      EventId? editEventId,
+      int? shrinkImageMaxDimension,
+      MatrixImageFile? thumbnail,
+      Map<String, dynamic>? extraContent,
+      EventId? threadRootEventId,
+      EventId? threadLastEventId,
+      bool displayPendingEvent = true}) async {
+    files.add((file, inReplyTo, extraContent));
+    return EventId(r'$datei');
+  }
+
+  bool offline = false;
   @override
-  Future<void> setReadMarker(EventId? eventId, {String? mRead, bool? public}) async {}
+  Future<void> setTyping(bool isTyping, {int? timeout}) async => typing.add(isTyping);
+  @override
+  Future<void> setReadMarker(EventId? eventId, {String? mRead, bool? public}) async {
+    if (offline) throw StateError('offline');
+    read.add('$eventId');
+  }
+
+  @override
+  Future<void> markUnread(bool unread) async =>
+      roomAccountData['m.marked_unread'] = BasicEvent(type: 'm.marked_unread', content: {'unread': unread});
+  @override
+  Future<Event?> getEventById(EventId eventID) async =>
+      offline ? throw StateError('offline') : (client as _Client).db.events[id]?.where((e) => e.eventId == '$eventID').firstOrNull;
+  @override
+  Future<Timeline> getTimeline(
+          {void Function(int index)? onChange,
+          void Function(int index)? onRemove,
+          void Function(int insertID)? onInsert,
+          void Function()? onNewEvent,
+          void Function()? onUpdate,
+          EventId? eventContextId,
+          int? limit = Room.defaultHistoryCount}) =>
+      offline && eventContextId != null
+          ? Future.error(StateError('offline'))
+          : super.getTimeline(
+              onChange: onChange,
+              onRemove: onRemove,
+              onInsert: onInsert,
+              onNewEvent: onNewEvent,
+              onUpdate: onUpdate,
+              eventContextId: eventContextId,
+              limit: limit);
+}
+
+/// Ein Mikrofon, das eine leere Datei aufnimmt.
+class _Recorder extends RecordPlatform {
+  final made = <String>[], started = <String>[], gone = <String>[];
+  String? _path;
+  @override
+  Future<void> create(String recorderId) async => made.add(recorderId);
+  @override
+  Future<bool> hasPermission(String recorderId, {bool request = true}) async => true;
+  @override
+  Future<bool> isEncoderSupported(String recorderId, AudioEncoder encoder) async => true;
+  @override
+  Future<void> start(String recorderId, RecordConfig config, {required String path}) async {
+    File(_path = path).writeAsBytesSync([1, 2, 3]);
+    started.add(recorderId);
+  }
+
+  @override
+  Future<String?> stop(String recorderId) async => _path;
+  @override
+  Future<void> cancel(String recorderId) async {}
+  @override
+  Future<void> dispose(String recorderId) async => gone.add(recorderId);
+  @override
+  Future<bool> isRecording(String recorderId) async => true;
+  @override
+  Future<bool> isPaused(String recorderId) async => false;
+  @override
+  Future<Amplitude> getAmplitude(String recorderId) async => Amplitude(current: -20, max: 0);
+  @override
+  Stream<RecordState> onStateChanged(String recorderId) => const Stream.empty();
+  @override
+  void setOnConfigChanged(String recorderId, void Function(RecordConfig config)? handler) {}
+  @override
+  dynamic noSuchMethod(Invocation i) => null;
 }
 
 typedef _Delayed = ({String id, Map<String, dynamic> content, DateTime since, int delay});
@@ -804,11 +1057,16 @@ class _Database extends Fake implements DatabaseApi {
   @override
   int get maxFileSize => 1 << 20;
   @override
-  Future<Uint8List?> getFile(Uri mxcUri) async => Uint8List(3);
+  Future<Uint8List?> getFile(Uri mxcUri) async => files[mxcUri] ?? Uint8List(3);
+  final files = <Uri, Uint8List>{};
   final events = <String, List<Event>>{};
   @override
   Future<List<Event>> getEventList(Room room, {int start = 0, bool onlySending = false, int? limit}) async =>
       (events[room.id] ?? const []).skip(start).take(limit ?? 30).toList();
+  @override
+  Future<void> storeFile(Uri mxcUri, Uint8List bytes, int time) async => files[mxcUri] = bytes;
+  @override
+  Future<void> transaction(Future<void> Function() action) async {}
   @override
   Future<User?> getUser(UserId userId, Room room) async => null;
   @override
