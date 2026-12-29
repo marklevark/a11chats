@@ -1,0 +1,68 @@
+# Sieht täglich nach neuen Versionen von Synapse und den Bridges, testet sie und meldet sie als Issue.
+name: New versions
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  # Von Hand gestartet testet er auch, was schon gemeldet ist
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: upstream
+
+jobs:
+  check:
+    if: github.repository == 'tp-97/a11chats'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: read
+    outputs:
+      updates: ${{ steps.find.outputs.updates }}
+      test: ${{ steps.find.outputs.test }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: find
+        run: python3 scripts/upstream.py ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  # Führt fremde Programme aus und darf deshalb nur lesen
+  test:
+    needs: check
+    if: needs.check.outputs.test == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/upstream.py apply
+        env:
+          UPDATES: ${{ needs.check.outputs.updates }}
+      - run: python3 scripts/test-server.py
+
+  report:
+    needs: [check, test]
+    if: ${{ !cancelled() && needs.check.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 scripts/upstream.py report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPDATES: ${{ needs.check.outputs.updates }}
+          RESULT: ${{ needs.test.result }}
