@@ -361,6 +361,7 @@ class _ChatPageState extends State<ChatPage> {
   AppBar _markBar() {
     final chosen = _chosen, own = widget.account.client.userID;
     return AppBar(
+        key: const ValueKey('marks'),
         leading: IconButton(
             tooltip: tr('End selection'), icon: const Icon(Icons.close), onPressed: () => setState(_marked.clear)),
         title: Text(tr('{0} selected', [chosen.length])),
@@ -962,8 +963,8 @@ class _ChatPageState extends State<ChatPage> {
     final canCall = _room.isDirectChat && _room.network != null;
     final calls = _room.network?.calls ?? false;
     final auto = store.autoTranscribe.contains(_room.id);
-    final page = Scaffold(
-      appBar: _marked.isNotEmpty ? _markBar() : AppBar(
+    final bar = _marked.isNotEmpty ? _markBar() : AppBar(
+          key: const ValueKey('chat'),
           automaticallyImplyLeading: !widget.embedded,
           titleSpacing: widget.embedded ? 16 : 0,
           bottom: _thinking
@@ -978,11 +979,18 @@ class _ChatPageState extends State<ChatPage> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.textTheme.titleMediumEmphasized ?? t.textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600)),
-              if (sub.isNotEmpty)
-                Text(sub,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: t.textTheme.bodySmall?.copyWith(color: typing ? s.primary : s.onSurfaceVariant)),
+              Unfold(
+                  child: sub.isEmpty
+                      ? null
+                      : Swap(
+                          alignment: AlignmentDirectional.centerStart,
+                          fill: true,
+                          child: Text(
+                              key: ValueKey(typing),
+                              sub,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: t.textTheme.bodySmall?.copyWith(color: typing ? s.primary : s.onSurfaceVariant)))),
             ])),
           ])),
           actions: [
@@ -1025,7 +1033,9 @@ class _ChatPageState extends State<ChatPage> {
                           value: () => _try(() => pickBackground(context, widget.account, widget.theme, widget.rooms.first)),
                           child: Text(tr('Change background'))),
                     ]),
-          ]),
+          ]);
+    final page = Scaffold(
+      appBar: PreferredSize(preferredSize: bar.preferredSize, child: Swap(cover: true, child: bar)),
       body: ChatBackdrop(
         color: widget.theme.chatBackground(s, store.backgrounds[widget.rooms.first.id]),
         pattern: widget.theme.pattern,
@@ -1057,13 +1067,13 @@ class _ChatPageState extends State<ChatPage> {
           ])),
           ListenableBuilder(
               listenable: widget.account.planned,
-              builder: (context, _) => switch (widget.account.planned.of(widget.rooms)) {
-                    [] => const SizedBox.shrink(),
+              builder: (context, _) => Unfold(child: switch (widget.account.planned.of(widget.rooms)) {
+                    [] => null,
                     final list => _PlannedLine(list, onTap: () async {
                         await Navigator.of(context).push(MaterialPageRoute<void>(
                             builder: (_) => PlannedPage(account: widget.account, rooms: widget.rooms)));
                       }),
-                  }),
+                  })),
           Composer(
               account: widget.account,
               room: _room,
@@ -1335,11 +1345,20 @@ class _Choosable extends StatelessWidget {
             child: ColoredBox(
                 color: marked ? s.primary.withValues(alpha: 0.18) : Colors.transparent,
                 child: Row(children: [
-                  if (on)
-                    Padding(
-                        padding: const EdgeInsets.only(left: 12),
-                        child: Icon(marked ? Icons.check_circle : Icons.circle_outlined,
-                            size: 22, color: marked ? s.primary : s.onSurfaceVariant)),
+                  Unfold(
+                      axis: Axis.horizontal,
+                      alignment: Alignment.centerRight,
+                      child: !on
+                          ? null
+                          : Padding(
+                              padding: const EdgeInsets.only(left: 12),
+                              child: Swap(
+                                  scale: 0.5,
+                                  child: Icon(
+                                      key: ValueKey(marked),
+                                      marked ? Icons.check_circle : Icons.circle_outlined,
+                                      size: 22,
+                                      color: marked ? s.primary : s.onSurfaceVariant)))),
                   Expanded(key: const ValueKey('row'), child: AbsorbPointer(absorbing: on, child: child)),
                 ]))));
   }

@@ -10,6 +10,7 @@ import 'core/health.dart';
 import 'core/i18n.dart';
 import 'core/imports.dart';
 import 'core/networks.dart';
+import 'motion.dart';
 import 'parts.dart';
 import 'servers_page.dart';
 
@@ -57,6 +58,9 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
   final _left = <String, int>{};
   final _stalled = <String>{};
   final _timers = <String, Timer>{};
+
+  /// Gerade verbunden. Dann steht kurz ein Haken am Logo.
+  final _joined = <String, Timer>{};
   late final StreamSubscription<void> _changes;
 
   @override
@@ -109,7 +113,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     _again?.cancel();
     _changes.cancel();
-    for (final t in _timers.values) {
+    for (final t in [..._timers.values, ..._joined.values]) {
       t.cancel();
     }
     super.dispose();
@@ -139,7 +143,12 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
         try {
           final a = await widget.api.accounts(n.id);
           if (!mounted) return;
+          final before = _accounts[n.id];
           setState(() {
+            if (before != null && _ready(a).difference(_ready(before)).isNotEmpty) {
+              _joined[n.id]?.cancel();
+              _joined[n.id] = Timer(const Duration(milliseconds: 1800), () => setState(() => _joined.remove(n.id)));
+            }
             _accounts[n.id] = a;
             _errors.remove(n.id);
             _off.remove(n.id);
@@ -183,6 +192,8 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     _quick = 0;
     await _refresh();
   }
+
+  static Set<String> _ready(List<Account> accounts) => {for (final a in accounts) if (a.ok && !a.waiting) a.id};
 
   bool _several(NetworkStyle n) => (_accounts[n.id]?.length ?? 0) > 1;
 
@@ -238,10 +249,13 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
           : error ?? _off[n.id] ?? (accounts == null ? tr('Checking …') : left > 0 ? removing : n.hint);
       final bad = a != null ? !a.ok : error != null;
       return Padding(
+        // Der erste Eintrag bleibt derselbe, auch wenn sich das Konto darin ändert.
+        key: ValueKey(first ? '' : a!.id),
         padding: EdgeInsets.only(top: first ? 0 : 8),
         child: Row(children: [
           if (first)
-            Container(
+            Stack(clipBehavior: Clip.none, children: [
+              Container(
                 width: 44,
                 height: 44,
                 alignment: Alignment.center,
@@ -249,25 +263,56 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
                     color: t.colorScheme.surfaceContainerHigh,
                     borderRadius: BorderRadius.circular(DesignParts.of(context).expressive ? 16 : 12),
                     border: Border.all(color: t.colorScheme.outlineVariant)),
-                child: NetworkLogo(n, size: 26))
+                child: NetworkLogo(n, size: 26)),
+              PositionedDirectional(
+                  end: -5,
+                  bottom: -5,
+                  // Der Text daneben sagt es schon.
+                  child: ExcludeSemantics(
+                      child: Swap(
+                          scale: 0.3,
+                          child: !_joined.containsKey(n.id)
+                              ? const SizedBox.square(dimension: 20)
+                              : DecoratedBox(
+                                  decoration: BoxDecoration(color: t.colorScheme.primary, shape: BoxShape.circle),
+                                  child: SizedBox.square(
+                                      dimension: 20,
+                                      child: Icon(Icons.check_rounded, size: 15, color: t.colorScheme.onPrimary)))))),
+            ])
           else
             const SizedBox(width: 44),
           const SizedBox(width: 16),
           Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             if (first) Text(n.name, style: t.textTheme.titleMediumStrong),
-            Text(status, style: t.textTheme.bodyMedium?.copyWith(color: bad ? t.colorScheme.error : quiet)),
-            if (n.id == 'discord' && a != null && a.ok && !a.waiting)
-              _link(Icons.dns_outlined, tr('Choose servers'), () => Navigator.of(context)
-                  .push(MaterialPageRoute<void>(builder: (_) => ServersPage(api: widget.api, login: a.id)))),
+            Resize(
+                child: Swap(
+                    alignment: AlignmentDirectional.topStart,
+                    fill: true,
+                    // Zählt nur eine Zahl weiter, ist es noch derselbe Text.
+                    child: Text(
+                        key: ValueKey((bad, status.replaceAll(RegExp(r'\d+'), '0'))),
+                        status,
+                        style: t.textTheme.bodyMedium?.copyWith(color: bad ? t.colorScheme.error : quiet)))),
+            if (n.id == 'discord')
+              Unfold(
+                  child: a == null || !a.ok || a.waiting
+                      ? null
+                      : _link(Icons.dns_outlined, tr('Choose servers'), () => Navigator.of(context)
+                          .push(MaterialPageRoute<void>(builder: (_) => ServersPage(api: widget.api, login: a.id))))),
           ])),
           const SizedBox(width: 12),
-          if (accounts != null && (a == null || !a.ok && a.blocked == null))
-            FilledButton.tonal(onPressed: left > 0 ? null : () => _connect(n), child: Text(tr('Connect')))
-          else if (a != null)
-            TextButton(onPressed: () => _disconnect(n, a), child: Text(tr('Disconnect')))
-          else if (error != null)
-            IconButton(tooltip: tr('Retry'), onPressed: _refresh, icon: const Icon(Icons.refresh)),
+          Resize(
+              alignment: AlignmentDirectional.centerEnd,
+              child: Swap(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: accounts != null && (a == null || !a.ok && a.blocked == null)
+                      ? FilledButton.tonal(onPressed: left > 0 ? null : () => _connect(n), child: Text(tr('Connect')))
+                      : a != null
+                          ? TextButton(onPressed: () => _disconnect(n, a), child: Text(tr('Disconnect')))
+                          : error != null
+                              ? IconButton(tooltip: tr('Retry'), onPressed: _refresh, icon: const Icon(Icons.refresh))
+                              : const SizedBox.shrink())),
         ]),
       );
     }
@@ -275,25 +320,34 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        if (accounts == null || accounts.isEmpty)
-          entry(null, first: true)
-        else
-          for (final (i, a) in accounts.indexed) entry(a, first: i == 0),
-        if (loading != null || anyOk)
-          Padding(
-              padding: const EdgeInsetsDirectional.only(start: 60),
-              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                if (loading != null) ...[
-                  const SizedBox(height: 8),
-                  LinearProgressIndicator(value: loading.fraction, borderRadius: BorderRadius.circular(4)),
-                  const SizedBox(height: 4),
-                  Text(loading.long, style: t.textTheme.bodySmall?.copyWith(color: quiet)),
-                ],
-                if (left > 0)
-                  Text(removing, style: t.textTheme.bodyMedium?.copyWith(color: quiet))
-                else
-                  _link(Icons.add, tr('Add another account'), () => _add(n)),
-              ])),
+        FoldList(
+            builder: (list) => Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: list),
+            children: accounts == null || accounts.isEmpty
+                ? [entry(null, first: true)]
+                : [for (final (i, a) in accounts.indexed) entry(a, first: i == 0)]),
+        Unfold(
+            child: loading == null && !anyOk
+                ? null
+                : Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 60),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Unfold(
+                          child: loading == null
+                              ? null
+                              : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                                  const SizedBox(height: 8),
+                                  LinearProgressIndicator(
+                                      value: loading.fraction, borderRadius: BorderRadius.circular(4)),
+                                  const SizedBox(height: 4),
+                                  Text(loading.long, style: t.textTheme.bodySmall?.copyWith(color: quiet)),
+                                ])),
+                      Resize(
+                          child: Swap(
+                              alignment: AlignmentDirectional.centerStart,
+                              child: left > 0
+                                  ? Text(removing, style: t.textTheme.bodyMedium?.copyWith(color: quiet))
+                                  : _link(Icons.add, tr('Add another account'), () => _add(n)))),
+                    ]))),
       ]),
     );
   }

@@ -142,6 +142,30 @@ void main() {
       await close(t);
     });
 
+    testWidgets('zeigen kurz einen Haken, sobald ein Konto verbunden ist, aber nicht beim Öffnen', (t) async {
+      final check = find.byIcon(Icons.check_rounded);
+      logins = [login(home, 'BAD_CREDENTIALS')];
+      await show(t);
+      expect(check, findsNothing);
+      logins = [login(home), login(work)];
+      await t.pump(const Duration(minutes: 1));
+      await t.pump();
+      await t.pump(const Duration(milliseconds: 500));
+      expect(check, findsOneWidget);
+      expect(find.text('Disconnect'), findsNWidgets(2));
+      await t.pump(const Duration(seconds: 2));
+      await t.pumpAndSettle();
+      expect(check, findsNothing);
+
+      // Fällt das erste Konto weg, bleibt der Eintrag mit dem Logo stehen.
+      logins = [login(work)];
+      await t.pump(const Duration(minutes: 1));
+      await t.pumpAndSettle();
+      expect(find.text('Disconnect'), findsOneWidget);
+      expect(find.text('WhatsApp'), findsOneWidget);
+      await close(t);
+    });
+
     testWidgets('bieten ein weiteres Konto erst an, wenn eines verbunden ist', (t) async {
       separate = true;
       logins = [];

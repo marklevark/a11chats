@@ -151,7 +151,7 @@ void main() {
     await chat(t);
     expect(find.byTooltip('Camera'), findsNothing);
     await t.enterText(field, 'Schau mal');
-    await t.pump();
+    await settle(t);
     await t.tap(find.byTooltip('Attach a file'));
     await settle(t);
     await t.tap(find.text('Camera'));
@@ -184,7 +184,7 @@ void main() {
       expect(t.getRect(field).right - t.getRect(editable).right, side * 2 + 8);
       expect(t.getRect(sticker).right, lessThanOrEqualTo(t.getRect(attach).left), reason: 'neben der Büroklammer');
       await t.enterText(field, 'Kurz');
-      await t.pump();
+      await settle(t);
       final state = t.state(editable);
       expect(sticker, findsNothing);
       final place = t.getRect(attach);
@@ -193,7 +193,7 @@ void main() {
       expect(t.getRect(field).right - narrow.right, side + 8);
 
       await t.enterText(field, 'Ein Satz, der neben den Knöpfen nicht mehr in eine Zeile passt');
-      await t.pump();
+      await settle(t);
       final wide = t.getRect(editable);
       expect(wide.width, narrow.width + side - 8);
       expect(t.getRect(attach), place);
@@ -202,12 +202,12 @@ void main() {
       expect(t.widget<TextField>(field).focusNode!.hasFocus, isTrue);
 
       await t.enterText(field, 'Eins\nZwei\nDrei');
-      await t.pump();
+      await settle(t);
       expect(t.getRect(editable).width, narrow.width, reason: 'kurze Zeilen brauchen den Platz nicht');
 
       t.view.physicalSize = const Size(740, 800);
       await t.enterText(field, 'Wort ' * 60);
-      await t.pump();
+      await settle(t);
       expect(t.getRect(field).right - t.getRect(editable).right, side + 8, reason: 'in breiten Fenstern daneben');
 
       await t.tap(attach);
@@ -218,7 +218,7 @@ void main() {
       await t.tapAt(const Offset(10, 10));
       await settle(t);
       await t.enterText(field, '');
-      await t.pump();
+      await settle(t);
       expect(sticker, findsOneWidget);
       await close(t);
     }, variant: TargetPlatformVariant.only(platform));

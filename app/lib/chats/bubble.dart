@@ -6,6 +6,7 @@ import '../core/networks.dart';
 import '../core/place.dart';
 import '../core/poll.dart';
 import '../core/reactions.dart';
+import '../motion.dart';
 import '../parts.dart';
 import '../theme.dart';
 import 'avatar.dart';
@@ -274,26 +275,41 @@ class MessageBubble extends StatelessWidget {
                 ),
               ),
             ),
-            if (reactions.isNotEmpty)
-              Padding(
-                  padding: const EdgeInsets.only(top: 3),
-                  child: Wrap(spacing: 4, children: [
-                    for (final MapEntry(:key, :value) in reactions.entries)
-                      InkWell(
-                          borderRadius: BorderRadius.circular(10),
-                          onTap: () => onReact(value.on, key),
-                          child: Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                              decoration: BoxDecoration(
-                                  color: value.mine ? s.secondaryContainer : s.surface,
-                                  borderRadius: BorderRadius.circular(10)),
-                              child: key.startsWith('mxc://')
-                                  ? Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
-                                      _customEmoji(Uri.parse(key)),
-                                      if (value.count > 1) Text('${value.count}'),
-                                    ])
-                                  : Text(value.count > 1 ? '$key ${value.count}' : key))),
-                  ])),
+            Unfold(
+                pop: true,
+                child: reactions.isEmpty
+                    ? null
+                    : Padding(
+                        padding: const EdgeInsets.only(top: 3),
+                        child: FoldList(
+                            axis: Axis.horizontal,
+                            alignment: Alignment.center,
+                            pop: true,
+                            builder: (list) => Wrap(spacing: 4, children: list),
+                            children: [
+                              for (final MapEntry(:key, :value) in reactions.entries)
+                                InkWell(
+                                    key: ValueKey(key),
+                                    borderRadius: BorderRadius.circular(10),
+                                    onTap: () => onReact(value.on, key),
+                                    child: Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                        decoration: BoxDecoration(
+                                            color: value.mine ? s.secondaryContainer : s.surface,
+                                            borderRadius: BorderRadius.circular(10)),
+                                        child: Row(mainAxisSize: MainAxisSize.min, children: [
+                                          key.startsWith('mxc://') ? _customEmoji(Uri.parse(key)) : Flexible(child: Text(key)),
+                                          Unfold(
+                                              axis: Axis.horizontal,
+                                              child: value.count < 2
+                                                  ? null
+                                                  : Padding(
+                                                      padding: const EdgeInsets.only(left: 4),
+                                                      child: Swap(
+                                                          slide: const Offset(0, 0.6),
+                                                          child: Text(key: ValueKey(value.count), '${value.count}')))),
+                                        ]))),
+                            ]))),
           ]),
         ),
       ),
@@ -339,7 +355,7 @@ class MessageBubble extends StatelessWidget {
             ),
         },
     };
-    return Icon(icon, size: 15, color: color, semanticLabel: label);
+    return Swap(scale: 0.7, child: Icon(key: ValueKey(label), icon, size: 15, color: color, semanticLabel: label));
   }
 
   Widget _content(Event e, ThemeData t, Color fg) {

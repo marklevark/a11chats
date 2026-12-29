@@ -76,6 +76,9 @@ class _ComposerState extends State<Composer> {
   /// Lautstärke der laufenden Aufnahme in Dezibel.
   List<double> _levels = [];
 
+  /// Die letzte davon, von 0 bis 1.
+  final _loud = ValueNotifier<double>(0);
+
   Room get _room => widget.room;
 
   /// Aus der Liste gewählte Personen. Damit ist bei gleichen Namen klar, wer gemeint ist.
@@ -204,6 +207,7 @@ class _ComposerState extends State<Composer> {
     if (_typing) _room.setTyping(false).ignore();
     _tick?.cancel();
     _recorder?.cancel().whenComplete(() => _recorder?.dispose()).ignore();
+    _loud.dispose();
     super.dispose();
   }
 
@@ -590,7 +594,11 @@ class _ComposerState extends State<Composer> {
         }
         final levels = _levels = [];
         // Endet von selbst, wenn der Rekorder aufgeräumt wird.
-        r.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) => levels.add(a.current), onError: (_) {});
+        _loud.value = 0;
+        r.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) {
+          levels.add(a.current);
+          if (mounted) _loud.value = loudness(a.current);
+        }, onError: (_) {});
         setState(() {
           _recorder = r;
           _since = DateTime.now();
@@ -649,6 +657,8 @@ class _ComposerState extends State<Composer> {
     final recording = _recorder != null;
     final plan = hasText && !recording && widget.edit == null ? _plan : null;
     final voice = _room.canSendType('org.matrix.msc3245.voice') || _room.canSendType('m.audio');
+    final speak = !hasText && !recording && voice;
+    final symbol = speak ? Icons.mic : widget.edit != null ? Icons.check : Icons.send_rounded;
     // Nur, solange nichts geschrieben ist, danach gehört der Platz dem Text. Sticker stehen auch unter Anhängen.
     final stickers = !hasText && widget.edit == null && _stickers;
     return SafeArea(
@@ -656,10 +666,13 @@ class _ComposerState extends State<Composer> {
       child: Padding(
         padding: const EdgeInsets.fromLTRB(8, 4, 8, 8),
         child: Column(children: [
-          if (_uploading)
-            const Padding(
-                padding: EdgeInsets.fromLTRB(12, 0, 12, 6), child: LinearProgressIndicator(minHeight: 3)),
-          if (_suggestions case final open?) _suggestionList(open.start, open.items, s),
+          Unfold(
+              child: _uploading
+                  ? const Padding(
+                      padding: EdgeInsets.fromLTRB(12, 0, 12, 6), child: LinearProgressIndicator(minHeight: 3))
+                  : null),
+          Unfold(
+              child: switch (_suggestions) { final open? => _suggestionList(open.start, open.items, s), null => null }),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
             Expanded(
                 child: Material(
@@ -686,96 +699,102 @@ class _ComposerState extends State<Composer> {
                                   onPressed: _cancel),
                             ]))),
                       LinkDraftCard(_link),
-                      if (recording)
-                        SizedBox(
-                            height: 52,
-                            child: Row(children: [
-                              IconButton(
-                                  tooltip: tr('Discard recording'),
-                                  color: s.error,
-                                  onPressed: () => _endVoice(send: false),
-                                  icon: const Icon(Icons.delete_outline)),
-                              Icon(Icons.mic, color: s.error, size: 20),
-                              const SizedBox(width: 8),
-                              Text(duration(DateTime.now().difference(_since!)), style: t.textTheme.titleMedium),
-                              const SizedBox(width: 12),
-                              Expanded(child: Text(tr('Recording'))),
-                            ]))
-                      else
-                        LayoutBuilder(builder: (context, box) {
-                          final side = _sideWidth(t);
-                          final after = (stickers ? side * 2 : side) + 8;
-                          final below = _needsWidth(context, box.maxWidth, 16 + after);
-                          // Die Knöpfe liegen über dem Feld. So bleiben sie an ihrem Platz und das Feld behält
-                          // Fokus und Tastatur, wenn der Text die ganze Breite bekommt.
-                          return Stack(alignment: Alignment.bottomCenter, children: [
-                            CallbackShortcuts(
-                                bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
-                                child: Focus(
-                                    canRequestFocus: false,
-                                    skipTraversal: true,
-                                    onKeyEvent: _onKey,
-                                    child: TextField(
-                                        controller: widget.input,
-                                        focusNode: widget.focus,
-                                        contentInsertionConfiguration: ContentInsertionConfiguration(
-                                            // Der erste Eintrag bringt Tastaturen dazu, Sticker wie für WhatsApp zu liefern.
-                                            allowedMimeTypes: const [
-                                              'image/webp.wasticker',
-                                              'image/webp',
-                                              'image/png',
-                                              'image/gif',
-                                            ],
-                                            onContentInserted: _fromKeyboard),
-                                        minLines: 1,
-                                        maxLines: 6,
-                                        textCapitalization: TextCapitalization.sentences,
-                                        decoration: InputDecoration(
-                                            hintText: widget.merged && _room.network != null
-                                                ? tr('Message via {0}', [_room.networkName])
-                                                : tr('Message'),
-                                            border: InputBorder.none,
-                                            contentPadding: below
-                                                ? EdgeInsetsDirectional.fromSTEB(16, 14, 16, side)
-                                                : EdgeInsetsDirectional.fromSTEB(16, 14, after, 14))))),
-                            Row(children: [
-                              const Spacer(),
-                              if (stickers)
-                                _side(IconButton(
-                                    tooltip: tr('Stickers and GIFs'),
-                                    color: s.onSurfaceVariant,
-                                    onPressed: _sticker,
-                                    icon: const StickerIcon())),
-                              _side(IconButton(
-                                  tooltip: tr('Attach a file'),
-                                  color: s.onSurfaceVariant,
-                                  onPressed: _attach,
-                                  icon: const Icon(Icons.attach_file))),
-                            ]),
-                          ]);
-                        }),
+                      Swap(
+                          // Kommt von dort, wo das Mikrofon war.
+                          slide: const Offset(0.15, 0),
+                          alignment: Alignment.bottomCenter,
+                          child: recording
+                              ? SizedBox(
+                                  key: const ValueKey('recording'),
+                                  height: 52,
+                                  child: Row(children: [
+                                    IconButton(
+                                        tooltip: tr('Discard recording'),
+                                        color: s.error,
+                                        onPressed: () => _endVoice(send: false),
+                                        icon: const Icon(Icons.delete_outline)),
+                                    _Loudness(_loud, color: s.error),
+                                    const SizedBox(width: 8),
+                                    Text(duration(DateTime.now().difference(_since!)), style: t.textTheme.titleMedium),
+                                    const SizedBox(width: 12),
+                                    Expanded(child: Text(tr('Recording'))),
+                                  ]))
+                              : LayoutBuilder(key: const ValueKey('field'), builder: (context, box) {
+                                  final side = _sideWidth(t);
+                                  final after = (stickers ? side * 2 : side) + 8;
+                                  final below = _needsWidth(context, box.maxWidth, 16 + after);
+                                  // Die Knöpfe liegen über dem Feld. So bleiben sie an ihrem Platz und das Feld behält
+                                  // Fokus und Tastatur, wenn der Text die ganze Breite bekommt.
+                                  return Stack(alignment: Alignment.bottomCenter, children: [
+                                    _Gliding(
+                                        child: CallbackShortcuts(
+                                            bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
+                                            child: Focus(
+                                                canRequestFocus: false,
+                                                skipTraversal: true,
+                                                onKeyEvent: _onKey,
+                                                child: TextField(
+                                                    controller: widget.input,
+                                                    focusNode: widget.focus,
+                                                    contentInsertionConfiguration: ContentInsertionConfiguration(
+                                                        // Der erste Eintrag bringt Tastaturen dazu, Sticker wie für WhatsApp zu liefern.
+                                                        allowedMimeTypes: const [
+                                                          'image/webp.wasticker',
+                                                          'image/webp',
+                                                          'image/png',
+                                                          'image/gif',
+                                                        ],
+                                                        onContentInserted: _fromKeyboard),
+                                                    minLines: 1,
+                                                    maxLines: 6,
+                                                    textCapitalization: TextCapitalization.sentences,
+                                                    decoration: InputDecoration(
+                                                        hintText: widget.merged && _room.network != null
+                                                            ? tr('Message via {0}', [_room.networkName])
+                                                            : tr('Message'),
+                                                        border: InputBorder.none,
+                                                        contentPadding: below
+                                                            ? EdgeInsetsDirectional.fromSTEB(16, 14, 16, side)
+                                                            : EdgeInsetsDirectional.fromSTEB(16, 14, after, 14)))))),
+                                    Row(children: [
+                                      const Spacer(),
+                                      _come(stickers, () => IconButton(
+                                            tooltip: tr('Stickers and GIFs'),
+                                            color: s.onSurfaceVariant,
+                                            onPressed: _sticker,
+                                            icon: const StickerIcon())),
+                                      _side(IconButton(
+                                          tooltip: tr('Attach a file'),
+                                          color: s.onSurfaceVariant,
+                                          onPressed: _attach,
+                                          icon: const Icon(Icons.attach_file))),
+                                    ]),
+                                  ]);
+                                })),
                     ]))),
             const SizedBox(width: 6),
             SizedBox.square(
                 dimension: 52,
-                child: hasText || recording || !voice
-                    ? GestureDetector(
-                        onSecondaryTap: plan,
-                        child: IconButton.filled(
-                            tooltip: plan == null
+                child: GestureDetector(
+                    onSecondaryTap: plan,
+                    // Immer derselbe Knopf, nur sein Symbol dreht sich ins nächste.
+                    child: IconButton.filled(
+                        tooltip: speak
+                            ? tr('Record a voice message')
+                            : plan == null
                                 ? tr('Send')
                                 : kIsWeb
                                     ? tr('Send, right-click or long press to schedule')
                                     : tr('Send, long press to schedule'),
-                            onLongPress: plan,
-                            onPressed: recording
+                        onLongPress: plan,
+                        onPressed: speak
+                            ? _startVoice
+                            : recording
                                 ? () => _endVoice(send: true)
                                 : hasText
                                     ? _send
                                     : null,
-                            icon: Icon(widget.edit != null ? Icons.check : Icons.send_rounded)))
-                    : IconButton.filled(
-                        tooltip: tr('Record a voice message'), onPressed: _startVoice, icon: const Icon(Icons.mic))),
+                        icon: Swap(scale: 0.4, turn: -0.12, child: Icon(key: ValueKey(symbol), symbol))))),
           ]),
         ]),
       ),
@@ -830,4 +849,41 @@ class _ComposerState extends State<Composer> {
   double _sideWidth(ThemeData t) => t.materialTapTargetSize == MaterialTapTargetSize.padded ? 52 : 44;
 
   Widget _side(Widget w) => Padding(padding: const EdgeInsets.all(2), child: w);
+
+  /// Ein Knopf neben dem Feld, der beim Schreiben Platz macht.
+  Widget _come(bool on, Widget Function() button) =>
+      Swap(scale: 0.6, child: on ? _side(button()) : const SizedBox.shrink());
+}
+
+/// Das Textfeld. Wechselt seine Höhe, gleitet es dorthin. Der Text ist dabei schon fertig umbrochen.
+class _Gliding extends StatelessWidget {
+  const _Gliding({required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) {
+    final m = Motion.of(context, Motion.calm, ms: 140);
+    return SizedBox(
+        width: double.infinity,
+        child: AnimatedSize(duration: m.time, curve: m.curve, alignment: Alignment.topCenter, child: child));
+  }
+}
+
+/// Mikrofon mit einem Hof, der mit der Lautstärke wächst. Reduziert das Gerät Animationen, bleibt er stehen.
+class _Loudness extends StatelessWidget {
+  const _Loudness(this.level, {required this.color});
+  final ValueListenable<double> level;
+  final Color color;
+  @override
+  Widget build(BuildContext context) => SizedBox.square(
+      dimension: 36,
+      child: Stack(alignment: Alignment.center, children: [
+        ValueListenableBuilder(
+            valueListenable: level,
+            builder: (_, now, child) => AnimatedScale(
+                scale: stillDevice ? 0.7 : 0.55 + 0.45 * now, duration: const Duration(milliseconds: 120), child: child),
+            child: DecoratedBox(
+                decoration: BoxDecoration(shape: BoxShape.circle, color: color.withValues(alpha: 0.18)),
+                child: const SizedBox.expand())),
+        Icon(Icons.mic, color: color, size: 20),
+      ]));
 }
