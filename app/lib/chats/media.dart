@@ -11,20 +11,55 @@ import '../core/outbox.dart';
 import '../core/poll.dart';
 import 'voice.dart';
 
-final _files = <String, Future<MatrixFile>>{};
+/// Zuletzt gebrauchte Dateien. Was am längsten niemand wollte, fällt zuerst heraus,
+/// sobald es zu viele sind oder sie zusammen zu viel Speicher brauchen.
+class RecentFiles {
+  RecentFiles({this.count = 60, this.bytes = 64 << 20});
+  final int count, bytes;
+
+  /// Das zuletzt Gebrauchte steht hinten.
+  final _all = <String, ({Future<MatrixFile> file, int size})>{};
+
+  Iterable<String> get keys => _all.keys;
+
+  Future<MatrixFile> get(String key, Future<MatrixFile> Function() load) {
+    if (_all.remove(key) case final known?) {
+      _all[key] = known;
+      return known.file;
+    }
+    final file = load();
+    _all[key] = (file: file, size: 0);
+    bool current() => identical(_all[key]?.file, file);
+    file.then<void>((f) {
+      if (!current()) return;
+      _all[key] = (file: file, size: f.bytes.length);
+      _trim(key);
+    }, onError: (Object _) {
+      if (current()) _all.remove(key);
+    });
+    _trim(key);
+    return file;
+  }
+
+  void _trim(String keep) {
+    var sum = _all.values.fold<int>(0, (n, x) => n + x.size);
+    for (final MapEntry(:key, :value) in _all.entries.toList()) {
+      if (_all.length <= count && sum <= bytes) return;
+      // Was noch lädt, gibt keinen Speicher frei und würde nur doppelt geladen.
+      if (key == keep || sum > bytes && _all.length <= count && value.size == 0) continue;
+      _all.remove(key);
+      sum -= value.size;
+    }
+  }
+
+  void forget(bool Function(String key) which) => _all.removeWhere((k, _) => which(k));
+}
+
+final _files = RecentFiles();
 
 /// Lädt und entschlüsselt einen Anhang, je Nachricht nur einmal.
-Future<MatrixFile> loadAttachment(Event e, {bool thumbnail = false}) {
-  final key = '${e.eventId}$thumbnail';
-  if (_files.length > 60) _files.remove(_files.keys.first);
-  return _files.putIfAbsent(key, () {
-    final f = e.status.isSent ? e.downloadAndDecryptAttachment(getThumbnail: thumbnail) : _loadPending(e);
-    f.then<void>((_) {}, onError: (Object _) {
-      _files.remove(key);
-    });
-    return f;
-  });
-}
+Future<MatrixFile> loadAttachment(Event e, {bool thumbnail = false}) => _files.get('${e.eventId}$thumbnail',
+    () => e.status.isSent ? e.downloadAndDecryptAttachment(getThumbnail: thumbnail) : _loadPending(e));
 
 /// Was noch nicht verschickt ist, liegt nur auf dem Gerät. Fehlt es dort, würde das SDK
 /// beim Laden gleich die ganze Nachricht löschen.
@@ -56,7 +91,7 @@ bool hasFile(Event e) =>
                 const {MessageTypes.Image, MessageTypes.Video, MessageTypes.Audio, MessageTypes.File}
                     .contains(e.messageType));
 
-void forgetAttachment(Event e) => _files.removeWhere((k, _) => k.startsWith(e.eventId));
+void forgetAttachment(Event e) => _files.forget((k) => k.startsWith(e.eventId));
 
 /// Lädt ein Bild, das nicht selbst eine Nachricht ist. Für das SDK sieht es aus wie eine.
 Future<Uint8List> loadContent(Room room, String id, Map<String, Object?> content) async => (await loadAttachment(Event(

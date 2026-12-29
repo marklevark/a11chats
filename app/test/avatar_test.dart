@@ -73,6 +73,14 @@ void main() {
     expect(client.loaded, 1, reason: 'das Original wird nicht noch einmal geladen');
   });
 
+  test('Was der Server nicht hat, wird nicht bei jedem Aufbau neu angefragt', () async {
+    final client = _Media(small, null)..missing = true, uri = Uri.parse('mxc://example.org/missing');
+    for (var i = 0; i < 5; i++) {
+      expect(await loadAvatar(client, uri), isNull);
+    }
+    expect(client.asked, 1);
+  });
+
   testWidgets('Ohne Profilbild öffnet sich nichts', (t) async {
     await show(t, _Media(small, full), null);
     await t.tap(find.byType(ZoomableAvatar), warnIfMissed: false);
@@ -85,11 +93,16 @@ class _Media extends Client {
   _Media(this.small, this.full) : super('test', database: _NoDatabase());
   final Uint8List small;
   final Uint8List? full;
-  int loaded = 0;
+  int loaded = 0, asked = 0;
+  bool missing = false;
   @override
   Future<FileResponse> getContentThumbnail(String serverName, String mediaId, int width, int height,
-          {Method? method, bool? allowRemote, int? timeoutMs, bool? allowRedirect, bool? animated}) async =>
-      FileResponse(contentType: 'image/png', data: small);
+          {Method? method, bool? allowRemote, int? timeoutMs, bool? allowRedirect, bool? animated}) async {
+    asked++;
+    if (missing) throw MatrixException.fromJson({'errcode': 'M_NOT_FOUND', 'error': 'weg'});
+    return FileResponse(contentType: 'image/png', data: small);
+  }
+
   @override
   Future<FileResponse> getContent(String serverName, String mediaId,
           {bool? allowRemote, int? timeoutMs, bool? allowRedirect}) async {

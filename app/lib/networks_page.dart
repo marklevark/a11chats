@@ -12,7 +12,7 @@ import 'servers_page.dart';
 
 class NetworksPage extends StatefulWidget {
   const NetworksPage(
-      {super.key, required this.api, required this.onLogout, required this.chatsLeft, required this.changes, this.imports, this.health});
+      {super.key, required this.api, required this.onLogout, required this.chatsLeft, required this.changes, this.imports, this.health, this.active = true});
   final Api api;
   final VoidCallback onLogout;
 
@@ -25,6 +25,9 @@ class NetworksPage extends StatefulWidget {
 
   /// Erfährt den Stand gleich mit, für den Hinweis über der Chatliste.
   final Health? health;
+
+  /// Ist die Seite gerade zu sehen? Sonst reicht seltenes Nachsehen, Ausfälle melden die Bridges selbst.
+  final bool active;
   @override
   State<NetworksPage> createState() => _NetworksPageState();
 }
@@ -54,6 +57,20 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
 
   Timer? _again;
 
+  /// So oft wurde schon in kurzem Abstand gefragt.
+  int _quick = 0;
+
+  void _restart() {
+    _quick = 0;
+    _refresh();
+  }
+
+  @override
+  void didUpdateWidget(NetworksPage old) {
+    super.didUpdateWidget(old);
+    if (widget.active && !old.active) _restart();
+  }
+
   /// Hält den Stand aktuell, solange die App vorn ist. Beim Verbinden ändert er sich schnell.
   Future<void> _refresh() async {
     _again?.cancel();
@@ -62,12 +79,15 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     _again?.cancel();
     if (WidgetsBinding.instance.lifecycleState case final s? when s != AppLifecycleState.resumed) return;
     final soon = _accounts.values.any((l) => l.any((a) => a.waiting));
-    _again = Timer(Duration(seconds: soon ? 4 : 60), _refresh);
+    // Antwortet etwa das Handy lange nicht, bringt häufiges Fragen nichts mehr.
+    final wait = !widget.active ? const Duration(minutes: 10) : Duration(seconds: soon ? (_quick++ < 30 ? 4 : 30) : 60);
+    if (!soon) _quick = 0;
+    _again = Timer(wait, _refresh);
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _refresh();
+    if (state == AppLifecycleState.resumed) _restart();
   }
 
   @override
@@ -139,6 +159,7 @@ class _NetworksPageState extends State<NetworksPage> with WidgetsBindingObserver
     if (done == true && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(tr('{0} is connected.', [n.name]))));
     }
+    _quick = 0;
     await _refresh();
   }
 

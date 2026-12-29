@@ -316,6 +316,30 @@ void main() {
     await tester.pumpWidget(const SizedBox());
   });
 
+  testWidgets('Ist die Seite nicht zu sehen, fragt sie die Bridges selten', (tester) async {
+    var asked = 0;
+    final client = MockClient((r) async {
+      asked++;
+      return json({'logins': [if (r.url.pathSegments[2] == 'whatsapp') {'id': '1', 'name': 'a', 'state': {'state_event': 'CONNECTING'}}]});
+    });
+    Future<int> during(Duration time, {required bool active}) async {
+      await tester.pumpWidget(MaterialApp(
+          home: NetworksPage(
+              api: Api(session, client), onLogout: () {}, chatsLeft: (_) => 0, changes: const Stream.empty(), active: active)));
+      asked = 0;
+      for (var t = Duration.zero; t < time; t += const Duration(seconds: 2)) {
+        await tester.pump(const Duration(seconds: 2));
+      }
+      return asked ~/ networkStyles.length;
+    }
+
+    expect(await during(const Duration(minutes: 9), active: false), lessThanOrEqualTo(1));
+    expect(await during(const Duration(minutes: 1), active: true), greaterThan(8), reason: 'beim Verbinden ändert sich der Stand schnell');
+    await during(const Duration(minutes: 5), active: true);
+    expect(await during(const Duration(minutes: 5), active: true), lessThan(15), reason: 'hängt es, wird es seltener');
+    await tester.pumpWidget(const SizedBox());
+  });
+
   testWidgets('Discord: Server lassen sich einzeln dazuholen und wieder entfernen', (tester) async {
     tester.view.physicalSize = const Size(1200, 4000);
     addTearDown(tester.view.reset);
