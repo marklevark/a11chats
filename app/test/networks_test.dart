@@ -67,6 +67,45 @@ Map<String, Object?> input(String step, List<Map<String, Object?>> fields, {Stri
     };
 
 void main() {
+  group('Chatname ohne Angabe der Bridge', () {
+    const bot = '@discordbot:example.org', anna = '@discord_1:example.org', ben = '@discord_2:example.org';
+    _Room room(List<String> heroes, {String? partner}) {
+      final r = _Room('discord')..summary = RoomSummary.fromJson({'m.joined_member_count': 3, 'm.heroes': heroes});
+      for (final (id, name) in [(bot, 'Discord bridge bot'), (anna, 'Anna'), (ben, 'Ben')]) {
+        r.setState(StrippedStateEvent(
+            type: EventTypes.RoomMember,
+            content: {'membership': 'join', 'displayname': name},
+            senderId: UserId(id),
+            stateKey: id));
+      }
+      if (partner != null) {
+        r.client.accountData['m.direct'] = BasicEvent(type: 'm.direct', content: {
+          partner: [r.id.toString()]
+        });
+      }
+      return r;
+    }
+
+    test('nennt im Direktchat nur das Gegenüber', () {
+      expect(room([bot, anna], partner: anna).title, 'Anna');
+      expect(room([anna], partner: anna).title, 'Anna');
+      expect(room([bot], partner: anna).title, 'Anna');
+    });
+
+    test('nennt in Gruppen alle außer dem Bot', () {
+      expect(room([bot, anna, ben]).title, 'Group with Anna, Ben');
+      expect(room([bot]).title, 'Empty chat');
+    });
+
+    test('lässt eigene Namen und den Chat mit dem Bot in Ruhe', () {
+      final named = room([bot, anna], partner: anna)
+        ..setState(StrippedStateEvent(
+            type: EventTypes.RoomName, content: {'name': 'Lerngruppe'}, senderId: UserId(bot), stateKey: ''));
+      expect(named.title, 'Lerngruppe');
+      expect(room([bot], partner: bot).title, 'Discord bridge bot');
+    });
+  });
+
   setUp(() => language = 'en');
   tearDown(() => language = 'en');
 

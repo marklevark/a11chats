@@ -126,6 +126,8 @@ class _Names extends MatrixDefaultLocalizations {
   String groupWith(String displayname) => tr('Group with {0}', [displayname]);
 }
 
+bool _isBridgeBot(String user) => networkStyles.keys.any((id) => user.startsWith('@${id}bot:'));
+
 /// Partner je Direktchat, gültig für den Eintrag, aus dem er stammt.
 final _partners = Expando<(BasicEvent, Map<String, String>)>();
 
@@ -151,7 +153,18 @@ extension A11Room on Room {
     return known.$2[id.toString()];
   }
 
-  String get title => getLocalizedDisplayname(const _Names());
+  /// Name des Chats. Die Discord-Bridge benennt Direktchats nicht, dann setzt das SDK ihn aus
+  /// den Mitgliedern zusammen und zählt dabei den Bot der Bridge mit.
+  String get title {
+    const names = _Names();
+    final heroes = summary.mHeroes ?? const <String>[];
+    if (name.isNotEmpty || isBridgeControl || !heroes.any(_isBridgeBot)) return getLocalizedDisplayname(names);
+    final other = partner;
+    final people = other != null ? [other] : [for (final h in heroes) if (h != client.userID && !_isBridgeBot(h)) h];
+    if (people.isEmpty) return names.emptyChat;
+    final all = people.map((id) => unsafeGetUserFromMemoryOrFallback(UserId(id)).calcDisplayname(i18n: names)).join(', ');
+    return other != null ? all : names.groupWith(all);
+  }
 
   /// Was die Bridge über den Chat sagt.
   Iterable<Map<String, Object?>> get _bridgeInfo => [
@@ -179,7 +192,7 @@ extension A11Room on Room {
   /// Verwaltungschat mit einer Bridge, für die Chatliste uninteressant.
   bool get isBridgeControl {
     final other = partner;
-    return other != null && networkStyles.keys.any((id) => other.startsWith('@${id}bot:'));
+    return other != null && _isBridgeBot(other);
   }
 
   /// Was das Netzwerk in diesem Chat kann. Ohne Angabe der Bridge gilt alles als möglich.
