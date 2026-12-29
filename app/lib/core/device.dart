@@ -73,9 +73,6 @@ class Device {
   static const _channel = MethodChannel('a11chats/device');
   static bool get android => !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
-  /// Handy oder Tablet, auch wenn die App dort im Browser läuft.
-  static bool get handheld => const {TargetPlatform.android, TargetPlatform.iOS}.contains(defaultTargetPlatform);
-
   final _opened = StreamController<String>.broadcast();
 
   /// Chats, die über eine Benachrichtigung oder das Telefonbuch geöffnet werden.
