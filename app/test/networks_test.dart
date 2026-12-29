@@ -156,7 +156,7 @@ void main() {
       of('telegram', '5', ['telegram:WetterBot'], name: 'Wetter'),
       of('telegram', '777000', [], name: 'Telegram'),
       of('discord', '7', ['discord:robot'], name: 'Ben'),
-    ]);
+    ], (r) => [r]);
     expect([for (final p in book) (p['name'], p['network'])], [('Anna', 'Telegram'), ('Ben', 'Discord')]);
   });
 

@@ -43,12 +43,13 @@ object Contacts {
             put(ContactsContract.Settings.ACCOUNT_TYPE, TYPE)
             put(ContactsContract.Settings.UNGROUPED_VISIBLE, 1)
         })
-        // Eine Person mit gleicher Nummer in mehreren Netzwerken wird ein Eintrag mit mehreren Chats.
-        val people = contacts.groupBy { it["phone"] ?: it["room"] }.values
+        // Eine Person mit mehreren Chats wird ein Eintrag, auch mit mehreren Nummern.
+        val people = contacts.groupBy { it["person"] }.values
+        fun phones(person: List<Map<String, String?>>) = person.mapNotNull { it["phone"] }.distinct()
         // Der eigene Bereich wird jedes Mal neu aufgebaut, so verschwinden auch alte Einträge.
         deleteOwn(c)
         // Vor dem Eintragen nachsehen, danach stünden dort auch die eigenen Einträge.
-        val saved = people.mapNotNull { it[0]["phone"] }.associateWith { savedName(c, it) }
+        val saved = people.associate { p -> p[0]["person"] to phones(p).firstNotNullOfOrNull { savedName(c, it) } }
         for (block in people.chunked(50)) {
             val ops = ArrayList<ContentProviderOperation>()
             for (person in block) {
@@ -57,10 +58,10 @@ object Contacts {
                     .withValue(RawContacts.ACCOUNT_NAME, account.name).withValue(RawContacts.ACCOUNT_TYPE, TYPE).build()
                 fun data(mime: String) = ContentProviderOperation.newInsert(own(Data.CONTENT_URI))
                     .withValueBackReference(Data.RAW_CONTACT_ID, row).withValue(Data.MIMETYPE, mime)
-                val name = saved[person[0]["phone"]] ?: person[0]["name"]
+                val name = saved[person[0]["person"]] ?: person[0]["name"]
                 ops += data(StructuredName.CONTENT_ITEM_TYPE).withValue(StructuredName.DISPLAY_NAME, name).build()
-                person[0]["phone"]?.let {
-                    ops += data(Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, it).withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()
+                for (phone in phones(person)) {
+                    ops += data(Phone.CONTENT_ITEM_TYPE).withValue(Phone.NUMBER, phone).withValue(Phone.TYPE, Phone.TYPE_MOBILE).build()
                 }
                 for (chat in person) {
                     ops += data(CHAT).withValue(Data.DATA1, chat["room"]).withValue(Data.DATA2, "A11Chats")
