@@ -192,14 +192,42 @@ void main() {
       expect(narrow.left, t.getRect(field).left + 16);
       expect(t.getRect(field).right - narrow.right, side + 8);
 
-      await t.enterText(field, 'Ein Satz, der neben den Knöpfen nicht mehr in eine Zeile passt');
-      await settle(t);
-      final wide = t.getRect(editable);
-      expect(wide.width, narrow.width + side - 8);
-      expect(t.getRect(attach), place);
-      expect(wide.bottom, lessThanOrEqualTo(place.top + 4), reason: 'die Büroklammer steht unter dem Text');
+      // Wächst Zeichen für Zeichen. Die Büroklammer steht neben der letzten Zeile, nie auf dem Text.
+      double height() => t.getSize(field).height;
+      final line = t.getSize(editable).height, edge = side == 52 ? 14.0 : 10.0;
+      var text = '', last = height(), full = 0, free = 0;
+      for (var i = 0; i < 200; i++) {
+        text += 'Wir treffen uns am Samstag um acht am See, bring bitte warme Sachen mit. '[i % 73];
+        await t.enterText(field, text);
+        await settle(t);
+        final r = t.getRect(editable), lines = (r.height / line).round();
+        expect(t.getRect(attach), place);
+        expect(height(), greaterThanOrEqualTo(last), reason: 'springt nicht zurück: $text');
+        last = height();
+        if (lines == 6) break;
+        if (r.width == narrow.width) continue;
+        full++;
+        expect(r.width, narrow.width + side - 8);
+        final render = t.state<EditableTextState>(editable).renderEditable;
+        final end = render.localToGlobal(render.getLocalRectForCaret(TextPosition(offset: text.length)).topRight);
+        final gap = t.getRect(field).bottom - r.bottom;
+        if (gap > edge + 0.5) {
+          free++;
+          expect(gap, edge + line);
+        } else {
+          expect(end.dx, lessThanOrEqualTo(place.left), reason: text);
+        }
+      }
+      expect(full, greaterThan(20));
+      expect(free, lessThan(full / 2), reason: 'meist bleibt keine Zeile frei');
       expect(t.state(editable), same(state), reason: 'sonst geht die Tastatur zu');
       expect(t.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+
+      await t.enterText(field, 'Wort ' * 100);
+      await settle(t);
+      expect(t.getRect(editable).width, narrow.width, reason: 'gescrollt stünde die Büroklammer im Text');
+      expect(t.getRect(field).bottom - t.getRect(editable).bottom, edge);
+      expect(t.getRect(attach), place);
 
       await t.enterText(field, 'Eins\nZwei\nDrei');
       await settle(t);

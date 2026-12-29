@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' show max;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -722,7 +723,7 @@ class _ComposerState extends State<Composer> {
                               : LayoutBuilder(key: const ValueKey('field'), builder: (context, box) {
                                   final side = _sideWidth(t);
                                   final after = (stickers ? side * 2 : side) + 8;
-                                  final below = _needsWidth(context, box.maxWidth, 16 + after);
+                                  final bottom = _fullWidth(context, box.maxWidth, after);
                                   // Die Knöpfe liegen über dem Feld. So bleiben sie an ihrem Platz und das Feld behält
                                   // Fokus und Tastatur, wenn der Text die ganze Breite bekommt.
                                   return Stack(alignment: Alignment.bottomCenter, children: [
@@ -746,16 +747,16 @@ class _ComposerState extends State<Composer> {
                                                         ],
                                                         onContentInserted: _fromKeyboard),
                                                     minLines: 1,
-                                                    maxLines: 6,
+                                                    maxLines: _mostLines,
                                                     textCapitalization: TextCapitalization.sentences,
                                                     decoration: InputDecoration(
                                                         hintText: widget.merged && _room.network != null
                                                             ? tr('Message via {0}', [_room.networkName])
                                                             : tr('Message'),
                                                         border: InputBorder.none,
-                                                        contentPadding: below
-                                                            ? EdgeInsetsDirectional.fromSTEB(16, 14, 16, side)
-                                                            : EdgeInsetsDirectional.fromSTEB(16, 14, after, 14)))))),
+                                                        contentPadding: bottom == null
+                                                            ? EdgeInsetsDirectional.fromSTEB(16, 14, after, 14)
+                                                            : EdgeInsetsDirectional.fromSTEB(16, 14, 16, bottom)))))),
                                     Row(children: [
                                       const Spacer(),
                                       _come(stickers, () => IconButton(
@@ -824,25 +825,37 @@ class _ComposerState extends State<Composer> {
                       onTap: () => _pick(start, item)),
               ]))));
 
-  /// Ob eine Zeile neben den Knöpfen umbrechen würde. Dann bekommt der Text die ganze Breite und die
-  /// Knöpfe stehen darunter. In breiten Fenstern bringt das kaum etwas und kostet nur Höhe.
-  bool _needsWidth(BuildContext context, double width, double taken) {
+  static const _mostLines = 6;
+
+  /// Der untere Rand des Feldes, wenn der Text die ganze Breite bekommt. Null, wenn er neben den Knöpfen bleibt.
+  ///
+  /// Die Büroklammer steht am Ende der letzten Zeile. Reicht der Text bis dorthin, geht die nächste Zeile schon
+  /// etwas früher auf. Beim Weiterschreiben füllt sie sich, ohne dass das Feld noch einmal springt.
+  /// Wird das Feld gescrollt, stünde sie mitten im Text. Dann und in breiten Fenstern bleibt er daneben.
+  double? _fullWidth(BuildContext context, double width, double after) {
     final text = widget.input.text;
-    if (width > 600 || text.isEmpty) return false;
+    if (width > 600 || text.isEmpty) return null;
+    final style = Theme.of(context)
+        .textTheme
+        .bodyLarge!
+        .copyWith(fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null);
+    // Umbrechen muss er wie das Textfeld, das neben den Rändern noch 3 Punkte für den Cursor abzieht.
     final painter = TextPainter(
-        text: TextSpan(
-            text: text,
-            style: Theme.of(context)
-                .textTheme
-                .bodyLarge
-                ?.copyWith(fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null)),
+        text: TextSpan(text: text, style: style),
+        strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context))
-      ..layout();
-    // Der Cursor braucht am Zeilenende auch etwas Platz.
-    final needed = painter.maxIntrinsicWidth + 4;
+      ..layout(maxWidth: max(0, width - 32 - 3));
+    final lines = painter.computeLineMetrics(), beside = width - 16 - after - 4;
+    final line = painter.preferredLineHeight;
     painter.dispose();
-    return needed > width - taken;
+    if (lines.every((l) => l.width <= beside)) return null;
+    // So viele Zeilen stehen neben dem Symbol. Bei sehr kleiner Schrift sind es mehrere. Unter der Schrift
+    // ist etwas Luft, deshalb zählen von den 24 Punkten nur 18.
+    final near = (18 / line).ceil();
+    final touches = lines.reversed.take(near).any((l) => l.width > beside);
+    if (lines.length + (touches ? 1 : 0) > _mostLines) return null;
+    return touches ? 14 + max(line, 18) : 14;
   }
 
   /// Breite eines Knopfes mit Rand. Am Computer sind die Knöpfe kleiner.
