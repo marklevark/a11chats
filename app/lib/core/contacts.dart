@@ -53,21 +53,43 @@ String? bestName(Iterable<String> names) {
   return null;
 }
 
-/// Zeilen fürs Telefonbuch. Wer mit derselben Nummer in mehreren Netzwerken ist, heißt überall
-/// gleich, und zwar wie in WhatsApp, sofern dort ein Name bekannt ist.
-List<Map<String, Object?>> addressBook(List<Contact> everyone) {
+/// Zeilen fürs Telefonbuch. Chats mit derselben Nummer und vom Nutzer zusammengefasste Chats sind
+/// dieselbe Person. Sie heißt überall gleich, und zwar wie in WhatsApp, sofern dort ein Name bekannt ist.
+List<Map<String, Object?>> addressBook(List<Contact> everyone, List<String> Function(String room) personOf) {
   final list = everyone.where((c) => !c.isService);
   final sorted = [
     for (final c in list) if (c.network == 'whatsapp') c,
     for (final c in list) if (c.network != 'whatsapp') c,
   ];
+  // Jede Nummer und jeder Chat zeigt auf eine andere Kennung derselben Person, die letzte steht für sie.
+  final same = <String, String>{};
+  String person(String key) {
+    while (same[key] != null) {
+      key = same[key]!;
+    }
+    return key;
+  }
+
+  String own(Contact c) => c.room ?? '${c.network}/${c.id}';
+  for (final c in sorted) {
+    for (final key in [...personOf(own(c)), ?c.phone]) {
+      final (a, b) = (person(key), person(own(c)));
+      if (a != b) same[a] = b;
+    }
+  }
   final names = <String, String>{};
   for (final c in sorted) {
-    if ((c.phone, bestName([c.name])) case (final phone?, final name?)) names.putIfAbsent(phone, () => name);
+    if (bestName([c.name]) case final name?) names.putIfAbsent(person(own(c)), () => name);
   }
   return [
     for (final c in sorted)
-      {'room': c.room, 'name': names[c.phone] ?? c.name, 'phone': c.phone, 'network': networkStyles[c.network]!.name},
+      {
+        'person': person(own(c)),
+        'room': c.room,
+        'name': names[person(own(c))] ?? c.name,
+        'phone': c.phone,
+        'network': networkStyles[c.network]!.name,
+      },
   ];
 }
 
