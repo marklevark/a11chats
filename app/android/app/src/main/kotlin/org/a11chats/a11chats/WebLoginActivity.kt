@@ -41,6 +41,9 @@ class WebLoginActivity : Activity() {
     private val clock = Handler(Looper.getMainLooper())
     private var done = false
 
+    /** Ist die Seite fertig geladen? Vorher könnten noch Cookies fehlen. */
+    private var loaded = false
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(state: Bundle?) {
         super.onCreate(state)
@@ -88,6 +91,7 @@ class WebLoginActivity : Activity() {
         if (extract.isNotEmpty()) web.addJavascriptInterface(Receiver(secret), "a11chats")
         web.webViewClient = object : WebViewClient() {
             override fun onPageStarted(view: WebView, url: String, icon: Bitmap?) {
+                loaded = false
                 address.text = android.net.Uri.parse(url).host
                 if (init.isNotEmpty()) view.evaluateJavascript(init, null)
             }
@@ -100,6 +104,7 @@ class WebLoginActivity : Activity() {
                         const r = await ($extract)
                         a11chats.found("$secret", JSON.stringify(r || {}))
                     })()""", null)
+                loaded = true
                 check()
             }
 
@@ -108,7 +113,10 @@ class WebLoginActivity : Activity() {
             override fun shouldInterceptRequest(view: WebView, r: WebResourceRequest): WebResourceResponse? {
                 for (f in fields) {
                     if (f.kind != "request_header" || f.url?.containsMatchIn(r.url.toString()) == false) continue
-                    r.requestHeaders.entries.firstOrNull { it.key.equals(f.name, true) }?.let { headers[f.id] = it.value }
+                    r.requestHeaders.entries.firstOrNull { it.key.equals(f.name, true) }?.let {
+                        // Manche Seiten schicken den Wert erst, wenn sie schon fertig geladen sind.
+                        if (headers.put(f.id, it.value) != it.value) clock.post { if (loaded) check() }
+                    }
                 }
                 return null
             }

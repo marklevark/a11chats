@@ -33,14 +33,21 @@ class SyncService : Service() {
         // Nach einem Neustart des Geräts läuft die App noch nicht.
         Bridge.engine(this)
         // Erst hier beenden: vor startForeground würde Android die App dafür abstürzen lassen.
-        if (!needed(this)) stopSelf()
+        if (!needed(this)) end()
         return if (wanted(this)) START_STICKY else START_NOT_STICKY
+    }
+
+    /** Ab jetzt zählt der Dienst als beendet. Kommt gleich wieder etwas zu tun, startet ein neuer. */
+    private fun end() {
+        running = null
+        stopSelf()
     }
 
     override fun onDestroy() {
         lock?.release()
         lock = null
-        running = null
+        // Ein Nachfolger kann schon laufen.
+        if (running === this) running = null
         super.onDestroy()
     }
 
@@ -77,7 +84,7 @@ class SyncService : Service() {
         }
 
         private fun update(c: Context) {
-            if (!needed(c)) running?.stopSelf()
+            if (!needed(c)) running?.end()
             // Im Hintergrund darf Android den Start ablehnen, dann klappt es beim nächsten Öffnen.
             else if (running == null) runCatching { c.startForegroundService(Intent(c, SyncService::class.java)) }
         }
