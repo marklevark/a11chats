@@ -168,6 +168,13 @@ class _ChatPageState extends State<ChatPage> {
   /// Übersetzungen, solange der Chat offen ist.
   Map<String, String> _translations = const {};
   late final StreamSubscription<SyncUpdate> _sync;
+  late final List<String> _present;
+
+  /// Was im Hintergrund ankam, gilt erst als gelesen, wenn man es wieder sieht.
+  late final AppLifecycleListener _resumed;
+
+  /// Zählt das Laden mit. Beginnt es neu, gehört das Ergebnis des alten nicht mehr dazu.
+  int _loads = 0;
 
   /// Ausgewählte Nachrichten. Leer heißt: keine Auswahl.
   final _marked = <String>{};
@@ -185,8 +192,9 @@ class _ChatPageState extends State<ChatPage> {
     _input.addListener(_saveSoon);
     widget.account.planned.refresh().catchError((Object e) => Logs().w('Scheduled messages not available', e)).ignore();
     if (widget.write) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focusNode.requestFocus() : null);
-    Background.visible.addAll([for (final r in widget.rooms) r.id]);
-    _load();
+    _present = [for (final r in widget.rooms) r.id]..forEach(Background.enter);
+    _resumed = AppLifecycleListener(onResume: _markRead);
+    _load().catchError((Object e, StackTrace s) => Logs().e('Chat could not be loaded', e, s));
     _loadTranscripts();
     if (widget.rooms.first.isDirectChat) {
       widget.account.contacts.forRoom(_room).then((c) => mounted ? setState(() => _contact = c) : null).ignore();
@@ -239,7 +247,8 @@ class _ChatPageState extends State<ChatPage> {
     _atEnd.dispose();
     _saving?.cancel();
     _saveDraft();
-    Background.visible.removeAll([for (final r in widget.rooms) r.id]);
+    _present.forEach(Background.leave);
+    _resumed.dispose();
     widget.account.store.removeListener(_changed);
     _sync.cancel();
     for (final t in _timelines.values) {
@@ -400,16 +409,28 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   Future<void> _load() async {
-    final found = _found;
+    final found = _found, load = ++_loads;
+    bool gone() => !mounted || load != _loads;
     for (final r in found == null ? widget.rooms : [found.room]) {
-      final t = await r.getTimeline(
-          eventContextId: found == null ? null : EventId(found.eventId),
-          onUpdate: () {
-            if (!mounted) return;
-            setState(_follow);
-            _markRead();
-          });
-      if (!mounted) return t.cancelSubscriptions();
+      final Timeline t;
+      try {
+        t = await r.getTimeline(
+            eventContextId: found == null ? null : EventId(found.eventId),
+            onUpdate: () {
+              if (gone()) return;
+              setState(_follow);
+              _markRead();
+            });
+      } catch (e, s) {
+        if (gone()) return;
+        if (found == null) rethrow;
+        // Die Stelle kommt vom Server, die neuesten Nachrichten liegen auf dem Gerät.
+        Logs().w('Message could not be shown in its context', e, s);
+        _say(tr('This part of the chat couldn\'t be loaded.'));
+        setState(() => _found = null);
+        return _load();
+      }
+      if (gone()) return t.cancelSubscriptions();
       setState(() => _timelines[r.id] = t);
       t.requestKeys(onlineKeyBackupOnly: false);
     }
@@ -422,7 +443,7 @@ class _ChatPageState extends State<ChatPage> {
       } catch (_) {
         // Beim Scrollen wird erneut geladen.
       }
-      if (!mounted) return;
+      if (gone()) return;
       setState(() {});
       WidgetsBinding.instance.addPostFrameCallback((_) {
         final c = _target.currentContext;
@@ -543,7 +564,11 @@ class _ChatPageState extends State<ChatPage> {
       final last = t.events.where((e) => e.status.isSynced).firstOrNull;
       if (last == null || last.eventId == _lastRead[id]) continue;
       _lastRead[id] = last.eventId;
-      t.room.setReadMarker(EventId(last.eventId), mRead: last.eventId).ignore();
+      t.room.setReadMarker(EventId(last.eventId), mRead: last.eventId).catchError((Object e) {
+        // Etwa ohne Verbindung. Beim nächsten Anlass wird es noch einmal versucht.
+        Logs().w('Chat could not be marked as read', e);
+        if (_lastRead[id] == last.eventId) _lastRead.remove(id);
+      });
       if (t.room.markedUnread) t.room.markUnread(false).ignore();
     }
   }

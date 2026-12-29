@@ -69,6 +69,40 @@ void main() {
     expect(await find(h, 'untergeschoben'), isEmpty);
   });
 
+  test('Bearbeitet und dann gelöscht: auch die Bearbeitung ist weg, selbst aus älteren Dateien', () async {
+    final log = RoomLog()
+      ..complete = true
+      ..add(c.text(r, r'$x', 'Vorher'))
+      ..add(c.edit(r, r'$b', r'$x', 'Geheimnis'))
+      ..add(c.text(r, r'$y', 'Bleibt'))
+      ..add(c.edit(r, r'$c', r'$y', 'Bleibt auch'));
+    final old = log.toJson();
+    log.add(c.event(r, r'$l', EventTypes.Redaction, {'redacts': r'$x'}));
+    expect(jsonEncode(log.toJson()), allOf(isNot(contains('Geheimnis')), contains('Bleibt auch')));
+    // So sah eine Datei der früheren Version aus.
+    old['list'] = [for (final e in old['list']! as List) if ((e as List).first != r'$x') e];
+    final read = RoomLog.fromJson(jsonDecode(jsonEncode(old)) as Map<String, dynamic>);
+    expect(jsonEncode(read.toJson()), allOf(isNot(contains('Geheimnis')), contains('Bleibt auch')));
+    expect(read.changed, isTrue, reason: 'damit es auch aus der Datei verschwindet');
+  });
+
+  test('Ein großer Index kommt vollständig aus dem eigenen Isolate zurück', () async {
+    c.fill(r, 4000, local: 4000);
+    c.stand(r, null);
+    await open().catchUp(r);
+    expect(files.all.values.single.length, greaterThan(200000));
+    final log = await open().open(r);
+    expect(log.list, hasLength(4000));
+    expect(log.knows(r'$3999'), isTrue);
+  });
+
+  test('Bricht das Einlesen ab, bleibt alles Gelesene', () async {
+    c.fill(r, 9000, local: 10);
+    c.failAfter = 14;
+    await open().build(() async => true, pause: Duration.zero);
+    expect((await open().open(r)).list, hasLength(14 * 500 + 10));
+  });
+
   test('Eine Lücke nach langer Zeit offline wird vom Server geschlossen', () async {
     c.fill(r, 300, local: 300);
     c.stand(r, null);

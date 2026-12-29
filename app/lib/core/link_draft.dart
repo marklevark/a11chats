@@ -10,7 +10,7 @@ import 'package:matrix/matrix.dart';
 
 import '../chats/image_editor.dart' show decodeLimited, encodeJpeg;
 import 'i18n.dart';
-import 'search.dart' show linkPattern;
+import 'search.dart' show linkOf, linkPattern;
 import 'sticker.dart' show uploadPicture;
 
 /// Unter diesem Namen lesen und schreiben die Bridges Linkvorschauen.
@@ -90,8 +90,8 @@ List<Object?>? keptPreviews(Map<String, Object?> content, String text) {
   return kept.isEmpty ? null : kept;
 }
 
-/// Der erste Link im Text. Satzzeichen am Ende gehören nicht dazu.
-String? firstLink(String text) => linkPattern.firstMatch(text)?[0]!.replaceFirst(RegExp(r'''[.,;:!?'*_~]+$'''), '');
+/// Der erste Link im Text.
+String? firstLink(String text) => switch (linkPattern.firstMatch(text)) { final m? => linkOf(m), null => null };
 
 /// Lädt die Vorschau zu dem, was gerade geschrieben wird.
 class LinkWatcher extends ChangeNotifier {

@@ -99,7 +99,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               .length,
           changes: widget.account.client.onSync.stream,
           imports: widget.account.imports,
-          health: widget.account.health),
+          health: widget.account.health,
+          active: _tab == 1),
       SettingsPage(account: widget.account, theme: widget.theme),
     ]);
     final layout = LayoutBuilder(builder: (context, box) {

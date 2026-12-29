@@ -16,16 +16,27 @@ final _ready = <String, Uint8List>{};
 /// Das kleine Bild, falls es schon geladen ist.
 Uint8List? readyAvatar(Uri mxc) => _ready['$mxc'];
 
+/// Bis wann ein Bild, das nicht zu laden war, nicht noch einmal angefragt wird.
+/// Die Chatliste baut sich mit jeder Nachricht neu auf und fragte sonst jedes Mal.
+final _failed = <String, DateTime>{};
+
 /// Lädt ein kleines Profilbild. Es bleibt auch nach einem Neustart auf dem Gerät.
-Future<Uint8List?> loadAvatar(Client client, Uri mxc) => _cache.putIfAbsent('$mxc', () async {
-      final bytes = await _stored(client, mxc) ?? await _fetch(client, mxc);
-      if (bytes == null) {
-        _cache.remove('$mxc')?.ignore();
-      } else {
-        _ready['$mxc'] = bytes;
-      }
-      return bytes;
-    });
+Future<Uint8List?> loadAvatar(Client client, Uri mxc) {
+  final key = '$mxc';
+  if (_failed[key] case final until?) {
+    if (DateTime.now().isBefore(until)) return Future.value();
+    _failed.remove(key);
+  }
+  return _cache.putIfAbsent(key, () async {
+    final bytes = await _stored(client, mxc) ?? await _fetch(client, mxc);
+    if (bytes == null) {
+      _cache.remove(key)?.ignore();
+    } else {
+      _ready[key] = bytes;
+    }
+    return bytes;
+  });
+}
 
 /// Eigener Name, damit das kleine Bild nie für das Original gehalten wird.
 Uri _smallOf(Uri mxc) => mxc.replace(queryParameters: {'avatar': '128'});
@@ -43,7 +54,10 @@ Future<Uint8List?> _fetch(Client client, Uri mxc) async {
   final Uint8List bytes;
   try {
     bytes = (await client.getContentThumbnail(mxc.host, mxc.pathSegments.first, 128, 128, method: Method.crop)).data;
-  } catch (_) {
+  } catch (e) {
+    // Hat der Server das Bild nicht, hilft Fragen nicht. Ohne Verbindung lohnt es sich bald wieder.
+    final gone = e is MatrixException && e.errcode == 'M_NOT_FOUND';
+    _failed['$mxc'] = DateTime.now().add(gone ? const Duration(minutes: 10) : const Duration(seconds: 20));
     return null;
   }
   try {

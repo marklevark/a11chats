@@ -125,6 +125,29 @@ void main() {
     expect(shown(), ['1.jpg error']);
   });
 
+  test('Anhänge im Speicher: zuletzt Gebrauchtes bleibt, die Größe zählt', () async {
+    final cache = RecentFiles(count: 3, bytes: 100);
+    var loads = 0;
+    Future<MatrixFile> get(String key, int size) => cache.get(key, () async {
+          loads++;
+          return MatrixFile(bytes: Uint8List(size), name: key);
+        });
+    await get('a', 40);
+    await get('b', 40);
+    await get('a', 40);
+    expect(loads, 2);
+    await get('c', 40);
+    expect(cache.keys, ['a', 'c'], reason: 'b wurde am längsten nicht gebraucht');
+    await get('groß', 500);
+    expect(cache.keys, ['groß']);
+    for (final k in ['d', 'e', 'f', 'g']) {
+      await get(k, 1);
+    }
+    expect(cache.keys, ['e', 'f', 'g']);
+    await expectLater(cache.get('kaputt', () async => throw StateError('weg')), throwsStateError);
+    expect(cache.keys, isNot(contains('kaputt')));
+  });
+
   test('Die Größe berücksichtigt, wie die Kamera gehalten wurde', () async {
     expect(await imageSize(photo), {'w': 40, 'h': 20});
     final turned = img.Image(width: 40, height: 20)..exif.imageIfd.orientation = 6;

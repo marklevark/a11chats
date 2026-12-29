@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:matrix/matrix.dart' hide Device;
 import 'package:vodozemac/vodozemac.dart' show CryptoUtils;
 
@@ -67,6 +68,13 @@ class RoomLog {
     for (final e in j['list'] as List) {
       _put(Entry.fromJson(e as List));
     }
+    // Frühere Versionen behielten die Bearbeitungen gelöschter Nachrichten. Ist der Verlauf
+    // vollständig, kommt zu diesen keine Nachricht mehr.
+    if (complete) {
+      final before = edits.length;
+      edits.removeWhere((id, _) => !_byId.containsKey(id) && !locked.contains(id));
+      changed = edits.length != before;
+    }
   }
   Map<String, Object?> toJson() => {
         'head': head,
@@ -106,6 +114,7 @@ class RoomLog {
 
   void _remove(String id) {
     locked.remove(id);
+    edits.remove(id);
     final e = _byId.remove(id);
     if (e == null) return;
     e
@@ -155,6 +164,8 @@ class RoomLog {
     if (e != null && now != null && e.sender == now.by && e.text != now.text) e.edit(now.text);
   }
 }
+
+RoomLog _parse(Uint8List plain) => RoomLog.fromJson(jsonDecode(utf8.decode(plain)) as Map<String, dynamic>);
 
 /// Alte Nachrichten zum Durchsuchen. Der Server kennt nur Verschlüsseltes, deshalb merkt sich
 /// die App den Text auf dem Gerät, verschlüsselt mit einem Schlüssel aus dem Passwort.
@@ -207,7 +218,11 @@ class History {
     if (key == null) return RoomLog();
     try {
       final sealed = await _files.read(_name(key, room.id));
-      if (sealed != null) return RoomLog.fromJson(jsonDecode(utf8.decode(_openSealed(key, sealed))) as Map<String, dynamic>);
+      if (sealed != null) {
+        final plain = _openSealed(key, sealed);
+        // Große Verläufe zu lesen dauert länger als ein Bild, dafür gibt es einen eigenen Isolate.
+        return plain.length < 200000 ? _parse(plain) : await compute(_parse, plain);
+      }
     } catch (e) {
       // Dann entsteht er neu.
       Logs().w('Search index not readable', e);
@@ -384,15 +399,25 @@ class History {
         final held = _logs.containsKey(room.id);
         try {
           await catchUp(room);
-          for (var page = 1; await on() && await extend(room, save: page % 5 == 0); page++) {
-            await Future<void>.delayed(pause);
+          try {
+            // Gespeichert wird immer der ganze Verlauf, deshalb seltener, je länger er schon ist.
+            var next = 5;
+            for (var page = 1; await on(); page++) {
+              final save = page == next;
+              if (save) next += max(5, page ~/ 2);
+              if (!await extend(room, save: save)) break;
+              await Future<void>.delayed(pause);
+            }
+          } finally {
+            if (round == _round) {
+              await _turn(room, () async {
+                final log = await open(room);
+                if (log.complete) _whole.add(room.id);
+                await _save(room, log);
+              });
+            }
           }
           if (round != _round) return;
-          await _turn(room, () async {
-            final log = await open(room);
-            if (log.complete) _whole.add(room.id);
-            await _save(room, log);
-          });
         } catch (e) {
           Logs().w('One chat could not be prepared for the search', e);
         }

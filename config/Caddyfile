@@ -9,6 +9,9 @@
 	redir @plain https://{$SERVER_NAME}{uri} 308
 	header Strict-Transport-Security "max-age=31536000"
 
+	# Text wird unterwegs deutlich kleiner. Bilder und Videos lässt Caddy, wie sie sind.
+	encode zstd gzip
+
 	# TLS endet am vorgelagerten Tunnel oder Reverse Proxy.
 	# Die Verwaltungs-API von Synapse wird bewusst nicht weitergeleitet.
 	# Die Push-Meldungen ruft nur Synapse selbst auf.

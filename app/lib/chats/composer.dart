@@ -59,6 +59,9 @@ class Composer extends StatefulWidget {
 
 class _ComposerState extends State<Composer> {
   bool _typing = false;
+
+  /// Nach 20 Sekunden vergisst der Server, dass man schreibt. Läuft das hier ab, sagt es die App neu.
+  Timer? _typed;
   AudioRecorder? _recorder;
   DateTime? _since;
   Timer? _tick;
@@ -176,8 +179,14 @@ class _ComposerState extends State<Composer> {
     if (old.edit?.eventId != widget.edit?.eventId) _watchLink();
     if (_typing && old.room.id != _room.id) {
       old.room.setTyping(false).ignore();
-      _room.setTyping(true, timeout: 20000).ignore();
+      _tellTyping();
     }
+  }
+
+  void _tellTyping() {
+    _typed?.cancel();
+    if (_typing) _typed = Timer(const Duration(seconds: 12), () {});
+    _room.setTyping(_typing, timeout: 20000).ignore();
   }
 
   @override
@@ -185,6 +194,7 @@ class _ComposerState extends State<Composer> {
     _stopPaste();
     widget.input.removeListener(_onInput);
     _link.dispose();
+    _typed?.cancel();
     if (_typing) _room.setTyping(false).ignore();
     _tick?.cancel();
     _recorder?.cancel().whenComplete(() => _recorder?.dispose()).ignore();
@@ -196,9 +206,9 @@ class _ComposerState extends State<Composer> {
   void _onInput() {
     _watchLink();
     final typing = widget.input.text.trim().isNotEmpty && widget.edit == null;
-    if (typing != _typing) {
+    if (typing != _typing || typing && !(_typed?.isActive ?? false)) {
       _typing = typing;
-      _room.setTyping(typing, timeout: 20000).ignore();
+      _tellTyping();
     }
     // Ist das Zeichen weg, gilt auch das Schließen der Vorschläge nicht mehr.
     final text = widget.input.text;
@@ -492,18 +502,40 @@ class _ComposerState extends State<Composer> {
                 ])));
       });
 
-  Future<void> _startVoice() => _try(() async {
+  /// Bis die Aufnahme läuft, vergeht ein Moment. Ein zweiter Tipp soll keine weitere beginnen.
+  bool _starting = false;
+
+  Future<void> _startVoice() async {
+    if (_starting || _recorder != null) return;
+    _starting = true;
+    try {
+      await _record();
+    } finally {
+      _starting = false;
+    }
+  }
+
+  Future<void> _record() => _try(() async {
         final r = AudioRecorder();
-        if (!await r.hasPermission()) {
+        try {
+          if (!await r.hasPermission()) {
+            await r.dispose();
+            return _say(tr('Please allow access to the microphone.'));
+          }
+          final opus = await r.isEncoderSupported(AudioEncoder.opus);
+          _mime = opus ? (kIsWeb ? 'audio/webm' : 'audio/ogg') : (kIsWeb ? 'audio/wav' : 'audio/mp4');
+          final encoder = opus ? AudioEncoder.opus : (kIsWeb ? AudioEncoder.wav : AudioEncoder.aacLc);
+          await r.start(RecordConfig(encoder: encoder, numChannels: 1, sampleRate: 48000, bitRate: 32000),
+              path: kIsWeb ? '' : await tempPath('aufnahme'));
+        } catch (_) {
           await r.dispose();
-          return _say(tr('Please allow access to the microphone.'));
+          rethrow;
         }
-        final opus = await r.isEncoderSupported(AudioEncoder.opus);
-        _mime = opus ? (kIsWeb ? 'audio/webm' : 'audio/ogg') : (kIsWeb ? 'audio/wav' : 'audio/mp4');
-        final encoder = opus ? AudioEncoder.opus : (kIsWeb ? AudioEncoder.wav : AudioEncoder.aacLc);
-        await r.start(RecordConfig(encoder: encoder, numChannels: 1, sampleRate: 48000, bitRate: 32000),
-            path: kIsWeb ? '' : await tempPath('aufnahme'));
-        if (!mounted) return r.dispose();
+        if (!mounted) {
+          // Auch die Zwischendatei muss weg.
+          await r.cancel();
+          return r.dispose();
+        }
         final levels = _levels = [];
         // Endet von selbst, wenn der Rekorder aufgeräumt wird.
         r.onAmplitudeChanged(const Duration(milliseconds: 100)).listen((a) => levels.add(a.current), onError: (_) {});
@@ -517,28 +549,36 @@ class _ComposerState extends State<Composer> {
   Future<void> _endVoice({required bool send}) async {
     final r = _recorder, since = _since;
     if (r == null || since == null) return;
-    final room = _room, reply = widget.reply;
+    final room = _room, reply = widget.reply, levels = _levels, mime = _mime, outbox = widget.account.outbox;
     final length = DateTime.now().difference(since).inMilliseconds;
     _tick?.cancel();
     setState(() => _recorder = null);
     await _try(() async {
-      try {
-        if (!send || length < 700) return await r.cancel();
-        final path = await r.stop();
-        if (path == null) throw StateError('no recording');
-        final bytes = kIsWeb ? await http.readBytes(Uri.parse(path)) : await takeFile(path);
-        final ext = _mime.split('/').last.replaceFirst('mp4', 'm4a');
-        await room.sendFileEvent(
-            MatrixAudioFile(bytes: bytes, name: 'Sprachnachricht.$ext', mimeType: _mime, duration: length),
-            inReplyTo: reply,
-            extraContent: {
-              'org.matrix.msc3245.voice': <String, Object?>{},
-              'org.matrix.msc1767.audio': {'duration': length, 'waveform': voiceWaveform(_levels)},
-            });
-        widget.onDone();
-      } finally {
-        await r.dispose();
-      }
+      final m = await outbox.during<Outgoing?>(() async {
+        try {
+          if (!send || length < 700) {
+            await r.cancel();
+            return null;
+          }
+          final path = await r.stop();
+          if (path == null) throw StateError('no recording');
+          final bytes = kIsWeb ? await http.readBytes(Uri.parse(path)) : await takeFile(path);
+          final ext = mime.split('/').last.replaceFirst('mp4', 'm4a');
+          return outbox.file(
+              room, MatrixAudioFile(bytes: bytes, name: 'Sprachnachricht.$ext', mimeType: mime, duration: length),
+              inReplyTo: reply,
+              extraContent: {
+                'org.matrix.msc3245.voice': <String, Object?>{},
+                'org.matrix.msc1767.audio': {'duration': length, 'waveform': voiceWaveform(levels)},
+              });
+        } finally {
+          await r.dispose();
+        }
+      });
+      if (m == null) return;
+      // Die Antwort ist mit dabei. Wer schon die nächste begonnen hat, behält sie.
+      if (mounted && reply != null && identical(widget.reply, reply)) widget.onDone();
+      if (!await m.sent) _say(tr('Sending failed. Please try again.'));
     });
   }
 

@@ -642,6 +642,9 @@ class _FullMediaState extends State<_FullMedia> {
   final _view = TransformationController();
   bool get _video => widget.event.messageType == MessageTypes.Video;
 
+  /// Längste Seite in Bildpunkten. Das reicht auch vergrößert für jeden Bildschirm.
+  static const _longest = 4096;
+
   // Bis das Original da ist, steht dort das Bild aus dem Verlauf.
   late final Future<MatrixFile> _preview = loadAttachment(widget.event, thumbnail: useThumbnail(widget.event));
   late Future<MatrixFile> _full = _video ? _preview : loadAttachment(widget.event);
@@ -693,8 +696,13 @@ class _FullMediaState extends State<_FullMedia> {
                           if (bytes == null) {
                             return full.hasError ? _broken() : const Center(child: CircularProgressIndicator());
                           }
-                          return Image.memory(bytes,
-                              fit: BoxFit.contain, gaplessPlayback: true, errorBuilder: (_, _, _) => _broken());
+                          // Kamerabilder mit 50 Megapixeln belegen entpackt 200 MB, und drei Seiten sind zugleich da.
+                          return Image(
+                              image: ResizeImage(MemoryImage(bytes),
+                                  width: _longest, height: _longest, policy: ResizeImagePolicy.fit),
+                              fit: BoxFit.contain,
+                              gaplessPlayback: true,
+                              errorBuilder: (_, _, _) => _broken());
                         })))),
         // Die App spielt Videos nicht selbst ab.
         if (_video)

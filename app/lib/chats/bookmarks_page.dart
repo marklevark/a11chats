@@ -52,6 +52,8 @@ class _BookmarksPageState extends State<BookmarksPage> {
                       builder: (context, d) {
                         final e = d.data;
                         final wait = d.connectionState != ConnectionState.done;
+                        // Nur wenn der Server sie nicht mehr kennt, ist sie wirklich weg.
+                        final failed = !wait && d.hasError;
                         return ListTile(
                             leading: e == null
                                 ? const SizedBox(width: 42)
@@ -63,11 +65,11 @@ class _BookmarksPageState extends State<BookmarksPage> {
                                     size: 42),
                             title: Text(
                                 e == null
-                                    ? (wait ? '' : tr('Message no longer available'))
+                                    ? (wait ? '' : failed ? tr('The message couldn\'t be loaded.') : tr('Message no longer available'))
                                     : '${e.senderId == widget.account.client.userID ? tr('You') : e.senderFromMemoryOrFallback.calcDisplayname()}, ${listTime(e.originServerTs)}',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis),
-                            subtitle: e == null ? null : Text(preview(e), maxLines: 2, overflow: TextOverflow.ellipsis),
+                            subtitle: e == null ? (failed ? Text(tr('Tap to try again.')) : null) : Text(preview(e), maxLines: 2, overflow: TextOverflow.ellipsis),
                             trailing: IconButton(
                                 tooltip: tr('Remove bookmark'),
                                 icon: const Icon(Icons.bookmark_remove_outlined),
@@ -81,7 +83,9 @@ class _BookmarksPageState extends State<BookmarksPage> {
                                   }
                                 }),
                             onTap: e == null
-                                ? null
+                                ? (failed ? () => setState(() {
+                                          _events.remove(list[i].event);
+                                        }) : null)
                                 : () => widget.onOpen == null ? Navigator.pop(context, e) : widget.onOpen!(e));
                       }));
             }),
