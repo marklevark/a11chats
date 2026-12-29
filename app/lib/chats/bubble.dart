@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/poll.dart';
+import '../core/reactions.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'gallery.dart';
@@ -12,8 +13,6 @@ import 'links.dart';
 import 'media.dart';
 import 'swipe.dart';
 import '../core/i18n.dart';
-
-String? reactionKey(Event e) => e.content.tryGetMap<String, Object?>('m.relates_to')?.tryGet<String>('key');
 
 /// Aufsteigend, damit ein Stapel den schlechtesten Stand zeigen kann.
 enum _Progress { failed, sent, delivered, read }

@@ -17,6 +17,7 @@ import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/outbox.dart';
 import '../core/poll.dart';
+import '../core/reactions.dart';
 import '../core/schedule.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';

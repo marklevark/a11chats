@@ -316,6 +316,124 @@ void main() {
     await close(t);
   });
 
+  group('Suche in der Chatliste', () {
+    final search = find.byType(TextField);
+    bool focused(WidgetTester t) => t.widget<TextField>(search).focusNode!.hasFocus;
+
+    Future<int Function()> open(WidgetTester t) async {
+      var left = 0;
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'SystemNavigator.pop') left++;
+        return null;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await list(t);
+      return () => left;
+    }
+
+    testWidgets('Zurück beendet erst die Suche und verlässt dann die App', (t) async {
+      final left = await open(t);
+      await t.tap(search);
+      await settle(t);
+      expect(focused(t), isTrue);
+      await t.enterText(search, 'Arbeit');
+      await settle(t);
+      expect(find.text('Familie'), findsNothing);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect((focused(t), left()), (false, 0));
+      expect(find.text('Familie'), findsOneWidget);
+      await t.binding.handlePopRoute();
+      expect(left(), 1);
+      await close(t);
+      // So lange hält die Suche den Verlauf noch bereit.
+      await t.pump(const Duration(minutes: 3));
+    });
+
+    testWidgets('Ein geöffneter Chat führt nicht in das Suchfeld zurück', (t) async {
+      await open(t);
+      await t.showKeyboard(search);
+      await settle(t);
+      // Ohne Tipp daneben, so wie beim Öffnen über eine Benachrichtigung.
+      Device.instance.openChat(rooms[0].id);
+      await settle(t);
+      expect(find.byType(ChatPage), findsOneWidget);
+      await t.binding.handlePopRoute();
+      await settle(t);
+      expect(find.byType(ChatPage), findsNothing);
+      expect(focused(t), isFalse);
+      await close(t);
+    });
+
+    testWidgets('Tippen in die Liste und das Schließen der Tastatur nehmen den Cursor heraus', (t) async {
+      await open(t);
+      await t.tap(search);
+      await settle(t);
+      await t.drag(find.text('Familie'), const Offset(0, -20));
+      await settle(t);
+      expect(focused(t), isFalse);
+
+      await t.tap(search);
+      t.view.viewInsets = const FakeViewPadding(bottom: 300);
+      await settle(t);
+      expect(focused(t), isTrue);
+      t.view.viewInsets = FakeViewPadding.zero;
+      await settle(t);
+      expect(focused(t), isFalse);
+      await close(t);
+    });
+  });
+
+  testWidgets('Die Chatliste zeigt die neueste Reaktion auf die letzte Nachricht', (t) async {
+    Event reaction(Room r, String id, String emoji, String on, String from) => Event(
+        content: {'m.relates_to': {'rel_type': 'm.annotation', 'event_id': on, 'key': emoji}},
+        type: EventTypes.Reaction,
+        eventId: EventId(id),
+        senderId: UserId(from),
+        status: EventStatus.synced,
+        originServerTs: DateTime(2026, 12, 20, 13),
+        room: r);
+    void arrives(Event e) => c.onSync.add(SyncUpdate(nextBatch: 'x', rooms: RoomsUpdate(join: {
+          e.room.id: JoinedRoomUpdate(timeline: TimelineUpdate(events: [e])),
+        })));
+    final [r, other, _] = rooms;
+    c.db.events[other.id]!.insert(0, reaction(other, r'$alt', '👎', r'$1-a', anna));
+    await list(t);
+    expect(find.text('You: Von mir 0'), findsOneWidget);
+    expect(find.text('You: Von mir 1'), findsOneWidget, reason: 'gilt einer älteren Nachricht');
+
+    final like = reaction(r, r'$like', '👍', r'$0-own', anna);
+    c.db.events[r.id]!.insert(0, like);
+    arrives(like);
+    await settle(t);
+    expect(find.text('Anna Lena reacted 👍 to: Von mir 0'), findsOneWidget);
+
+    final own = reaction(r, r'$own', '❤️', r'$0-own', me);
+    c.db.events[r.id]!.insert(0, own);
+    arrives(own);
+    await settle(t);
+    expect(find.text('You reacted ❤️ to: Von mir 0'), findsOneWidget);
+
+    // Zurückgenommen, dann zählt wieder die davor.
+    c.db.events[r.id]!.remove(own);
+    arrives(Event(
+        content: {'redacts': r'$own'},
+        type: EventTypes.Redaction,
+        eventId: EventId(r'$weg'),
+        senderId: UserId(me),
+        originServerTs: DateTime(2026, 12, 20, 14),
+        room: r));
+    await settle(t);
+    expect(find.text('Anna Lena reacted 👍 to: Von mir 0'), findsOneWidget);
+
+    // ignore: invalid_use_of_internal_member
+    r.lastEvent = text(r, r'$neu', 'Neu', 40);
+    c.onSync.add(SyncUpdate(nextBatch: 'y'));
+    await settle(t);
+    expect(find.text('Anna Lena: Neu'), findsOneWidget);
+    await close(t);
+  });
+
   testWidgets('Geplantes steht im Chat, mit Antwort, und lässt sich ändern', (t) async {
     final r = rooms[0];
     final at = DateTime.now().add(const Duration(hours: 30));
@@ -1066,7 +1184,7 @@ class _Database extends Fake implements DatabaseApi {
   @override
   Future<void> storeFile(Uri mxcUri, Uint8List bytes, int time) async => files[mxcUri] = bytes;
   @override
-  Future<void> transaction(Future<void> Function() action) async {}
+  Future<void> transaction(Future<void> Function() action) => action();
   @override
   Future<User?> getUser(UserId userId, Room room) async => null;
   @override
