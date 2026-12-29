@@ -67,6 +67,7 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
       final ok = await switch (id) {
         'notifications' => d.askNotifications(),
         'contacts' => d.askContacts(),
+        'camera' => d.askCamera(),
         _ => d.askMicrophone(),
       };
       // Nach zwei Absagen fragt Android nicht mehr, dann bleiben nur die Systemeinstellungen.
@@ -107,7 +108,8 @@ class _PermissionsPageState extends State<PermissionsPage> with WidgetsBindingOb
                   tr('A11Chats connects directly to your server, without a push service from Google. Without this, Android cuts the connection and messages arrive late.')),
               ('contacts', Icons.contacts_outlined, tr('Contacts'),
                   tr('To copy your chat contacts to the address book when you tap for it, and to start calls in WhatsApp, Signal or Telegram. Your address book is not uploaded.')),
-              ('microphone', Icons.mic_none_outlined, tr('Microphone'), tr('To record voice messages. It is only on while you record.')),
+              ('microphone', Icons.mic_none_outlined, tr('Microphone'), tr('To record voice messages and videos with sound. It is only on while you record.')),
+              ('camera', Icons.photo_camera_outlined, tr('Camera'), tr('To take photos and videos for a chat. It is only on while you see its picture.')),
             ])
               // Mit Push über Google braucht es keine Ausnahme vom Akkusparen.
               if (id != 'battery' || have == null || have.containsKey(id))

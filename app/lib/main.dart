@@ -6,6 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api.dart';
 import 'core/account.dart';
 import 'core/device.dart';
+import 'core/files.dart';
 import 'home.dart';
 import 'theme.dart';
 import 'core/i18n.dart';
@@ -14,6 +15,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   Device.instance.claimRightClick();
   await initializeDateFormatting();
+  clearCaptures().ignore();
   final prefs = await SharedPreferences.getInstance();
   final account = await AccountService.create(prefs);
   runApp(A11App(theme: ThemeSettings(prefs, account.client), account: account));

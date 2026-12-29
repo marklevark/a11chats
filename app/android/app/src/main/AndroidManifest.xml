@@ -1,6 +1,12 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET"/>
     <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+    <!-- Fotos und Videos im Chat aufnehmen, erst nach Nachfrage -->
+    <uses-permission android:name="android.permission.CAMERA"/>
+    <!-- Das Kamera-Plugin will auf alten Geräten den ganzen Speicher. Die App legt Aufnahmen nur bei sich ab. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" tools:node="remove"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" tools:node="remove"/>
     <!-- Der Suchindex lädt alte Nachrichten nur ohne Datenlimit von selbst -->
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- Verbindung im Hintergrund statt eines fremden Push-Dienstes -->
@@ -17,6 +23,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION"/>
     <uses-feature android:name="android.hardware.microphone" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera" android:required="false"/>
+    <uses-feature android:name="android.hardware.camera.any" android:required="false" tools:replace="android:required"/>
     <application
         android:label="@string/app_name"
         android:allowBackup="false"
