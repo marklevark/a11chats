@@ -906,7 +906,7 @@ void main() {
       await tapPicture(t, 'Familie');
       expect(preview, findsOneWidget);
       expect(find.byType(ChatPage), findsNothing);
-      expect(find.descendant(of: preview, matching: find.text('WhatsApp, 4 members')), findsOneWidget);
+      expect(find.descendant(of: preview, matching: find.text('WhatsApp, 3 members')), findsOneWidget);
       expect(button('Call'), findsNothing);
       expect(button('Video call'), findsNothing);
       await t.tap(button('Message'));

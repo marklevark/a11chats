@@ -225,7 +225,7 @@ class _InfoPageState extends State<InfoPage> {
                       textAlign: TextAlign.center, style: t.textTheme.headlineMediumEmphasized ?? t.textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600)),
                   const SizedBox(height: 4),
                   if (group)
-                    Text(tr('{0} members', [r.summary.mJoinedMemberCount ?? 0]), style: t.textTheme.bodyLarge)
+                    Text(tr('{0} members', [r.memberCount]), style: t.textTheme.bodyLarge)
                   else if (phone != null && phone != r.title)
                     SelectableText(phone, style: t.textTheme.bodyLarge),
                   Text([r.networkName, status].nonNulls.join(', '),
@@ -254,7 +254,7 @@ class _InfoPageState extends State<InfoPage> {
                 row(Icons.group_outlined, tr('Members'),
                     () => Navigator.of(context)
                         .push(MaterialPageRoute<void>(builder: (_) => MembersPage(room: r, account: widget.account, theme: widget.theme))),
-                    sub: '${r.summary.mJoinedMemberCount ?? 0}'),
+                    sub: '${r.memberCount}'),
               row(Icons.photo_library_outlined, tr('Media, files and links'),
                   () => _jump(SearchPage(history: widget.account.history, rooms: widget.rooms, kind: Kind.media))),
               row(Icons.bookmark_outline, tr('Bookmarks'),

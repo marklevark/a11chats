@@ -1160,7 +1160,7 @@ class _ChatPageState extends State<ChatPage> {
     final store = widget.account.store;
     final typing = widget.rooms.any((r) => r.othersTyping);
     final names = {for (final r in widget.rooms) ?r.networkName}.join(', ');
-    final members = _room.isGroup ? tr('{0} members', [_room.summary.mJoinedMemberCount ?? 0]) : '';
+    final members = _room.isGroup ? tr('{0} members', [_room.memberCount]) : '';
     final sub = typing ? tr('typing …') : [names, members].where((x) => x.isNotEmpty).join(', ');
     final canCall = _room.isDirectChat && _room.network != null;
     final calls = _room.network?.calls ?? false;

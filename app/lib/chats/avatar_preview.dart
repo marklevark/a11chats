@@ -194,7 +194,7 @@ class _AvatarPreviewState extends State<AvatarPreview> {
                     style: t.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w600)),
                 const SizedBox(height: 2),
                 if (group)
-                  line([names, tr('{0} members', [room.summary.mJoinedMemberCount ?? 0])].where((x) => x.isNotEmpty).join(', '))
+                  line([names, tr('{0} members', [room.memberCount])].where((x) => x.isNotEmpty).join(', '))
                 else
                   // Die Nummer kommt nach, die Zeile steht schon.
                   FutureBuilder(

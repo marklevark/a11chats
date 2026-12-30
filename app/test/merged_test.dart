@@ -159,6 +159,7 @@ void main() {
     c.rooms.addAll([family, work]);
     expect(family.isGroup, isTrue);
     expect(family.canMergeWith(work), isTrue);
+    expect(family.memberCount, 2, reason: 'the account of the bridge does not count');
     expect(family.canMergeWith(family), isFalse);
     db.events[family.id] = [said(family, 'f1', 2)];
     db.events[work.id] = [said(work, 'k1', 1)];

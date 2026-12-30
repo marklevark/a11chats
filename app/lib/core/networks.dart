@@ -209,6 +209,12 @@ extension A11Room on Room {
   /// Netzwerk des Chats, bei mehreren Konten dort mit dem Konto.
   String? get networkName => switch (network) { final n? => withAccount(n.name, accountName), null => null };
 
+  /// Members as the network counts them: the bridge's own account sits in every one of its chats, see also MembersPage.
+  int get memberCount {
+    final joined = summary.mJoinedMemberCount ?? 0;
+    return network == null || joined == 0 ? joined : joined - 1;
+  }
+
   /// Tells merged chats apart. Two groups can be in the same network, so theirs starts with the name.
   String get mergedName => switch (networkName) {
         null => title,
