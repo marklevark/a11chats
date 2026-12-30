@@ -137,6 +137,48 @@ void main() {
     await settle(t);
   }
 
+  testWidgets('Hintergrund und Umwandeln stehen in der Chat-Info, nicht im Menü, und gelten für alle zusammengeführten Chats', (t) async {
+    await chat(t);
+    await t.tap(find.byTooltip('More'));
+    await settle(t);
+    expect(find.text('Suggest a reply'), findsOneWidget);
+    expect(find.text('Always convert voice messages'), findsNothing);
+    expect(find.text('Change background'), findsNothing);
+
+    t.view
+      ..physicalSize = const Size(420, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+        home: InfoPage(
+            rooms: rooms.sublist(0, 2), account: account, theme: ThemeSettings(prefs), onCall: ({required video}) {})));
+    await settle(t);
+    expect(find.text('Chat background'), findsOneWidget);
+    final convert = find.widgetWithText(SwitchListTile, 'Always convert voice messages');
+    await t.tap(convert);
+    await settle(t);
+    expect(account.store.autoTranscribe, isEmpty);
+    expect(find.text('First add your Groq key in the settings.'), findsOneWidget);
+
+    Future<void> save() async {
+      for (var i = 0; i < 6; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+      await settle(t);
+    }
+
+    await t.runAsync(() => account.store.setGroqKey('key'));
+    await t.tap(convert);
+    await save();
+    expect(account.store.autoTranscribe, {rooms[0].id, rooms[1].id});
+    expect(t.widget<SwitchListTile>(convert).value, isTrue);
+    await t.tap(convert);
+    await save();
+    expect(account.store.autoTranscribe, isEmpty);
+    await close(t);
+  });
+
   testWidgets('Kamera: nur unter Anhängen, der Text geht als Beschriftung mit', (t) async {
     final folder = Directory.systemTemp.createTempSync('a11-camera');
     addTearDown(() => folder.deleteSync(recursive: true));
