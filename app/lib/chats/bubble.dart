@@ -257,7 +257,7 @@ class MessageBubble extends StatelessWidget {
                       if (transcript != null)
                         ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 280),
-                            child: Text(transcript!, style: t.textTheme.bodyMedium?.copyWith(color: fg))),
+                            child: _linked(transcript!, t.textTheme.bodyMedium?.copyWith(color: fg))),
                       if (transcript != null && onWording != null)
                         Semantics(
                             button: true,
@@ -387,12 +387,12 @@ class MessageBubble extends StatelessWidget {
           Icon(Icons.hide_image_outlined, size: 20, color: soft?.color),
           Flexible(child: Text(lost, style: soft)),
         ]),
-        if (caption.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: Text(caption, style: style)),
+        if (caption.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _linked(caption, style)),
       ]);
     }
     if (Poll.of(e) case final poll?) return PollContent(event: event, poll: poll, timeline: timeline, color: fg);
     if (Place.of(e) case final place?) return PlaceCard(event: event, place: place, color: fg, onLive: onLive);
-    return Text(e.text, style: style);
+    return _linked(e.text, style);
   }
 
   bool _isText(Event e) =>
@@ -478,6 +478,9 @@ class MessageBubble extends StatelessWidget {
           spacing: 12,
           overflowSpacing: 4,
           children: [PostButton(post, color: fg), info]));
+
+  static Widget _linked(String text, TextStyle? style) =>
+      Text.rich(TextSpan(children: linkSpans(text, style)), style: style);
 
   /// Mit [info] bleibt am Ende Platz für die Uhrzeit, die unten rechts darüberliegt.
   Widget _text(String text, ThemeData t, Color fg, [Widget? info]) {

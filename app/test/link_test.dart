@@ -10,6 +10,7 @@ import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/link_draft.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -55,6 +56,84 @@ void main() {
           ].join();
       expect(all(linkSpans('Siehe https://example.org/a. Oder (https://example.org/b), https://example.org/c?', null)),
           'Siehe [https://example.org/a]. Oder ([https://example.org/b]), [https://example.org/c]?');
+    });
+
+    List<String> found(String s) => [for (final l in tappable(s)) '${l.shown} > ${l.uri}'];
+
+    test('Links ohne https:// sind antippbar, ähnliche Texte nicht', () {
+      expect(found('Schau auf www.example.org. Oder example.com/a?b=1, (example.de)! Und youtu.be/abc'), [
+        'www.example.org > https://www.example.org',
+        'example.com/a?b=1 > https://example.com/a?b=1',
+        'example.de > https://example.de',
+        'youtu.be/abc > https://youtu.be/abc',
+      ]);
+      expect(found('https://example.org/www.example.com/0170-0000000'), hasLength(1));
+      for (final s in [
+        'anna@example.org', 'max.muster@mail.example.org', 'max.de@example.org', 'foto.jpg', 'z.B. so', 'Ja.so ist es',
+        'Bin da.es regnet', 'example.deutsch', 'ftp://example.org/a', 'main.dart', 'max_example.com',
+      ]) {
+        expect(found(s), isEmpty, reason: s);
+      }
+    });
+
+    test('Telefonnummern in üblichen Schreibweisen', () {
+      for (final (s, uri) in [
+        ('+491700000000', '+491700000000'),
+        ('+49 170 0000000', '+491700000000'),
+        ('+49 (0)170 / 000 00-00', '+491700000000'),
+        ('+49 (0) 170 0000000', '+491700000000'),
+        ('0049 170 0000000', '00491700000000'),
+        ('0170 0000000', '01700000000'),
+        ('0170/0000000', '01700000000'),
+        ('0170 - 0000000', '01700000000'),
+        ('(030) 000000-12', '03000000012'),
+        ('030 00 00 00 00', '03000000000'),
+        ('+33 1.00.00.00.00', '+33100000000'),
+        ('+1 (202) 555-0123', '+12025550123'),
+        ('(202) 555-0123', '2025550123'),
+        ('202-555-0123', '2025550123'),
+      ]) {
+        for (final (before, after) in [('', ''), ('Tel.:', '.'), ('Ruf an: ', ', danke'), ('(', ')'), ('Neu\n', '\n5 Leute'), ('', ' Anna')]) {
+          expect(found('$before$s$after'), ['$s > tel:$uri'], reason: '$before$s$after');
+        }
+      }
+      expect(found('0170 0000000 5 Leute'), ['0170 0000000 > tel:01700000000']);
+      expect(found('0170 0000000, 0171 0000000'), hasLength(2));
+    });
+
+    test('Andere Zahlen sind keine Telefonnummern', () {
+      for (final s in [
+        '01.02.2026', '01.02.2026 14:30', '01/02/2026 14:30', '01-02-2026 1400', '2026-01-02', '08:00-09:30', '0800-1700',
+        '3.0123456789', 'DE02 0123 0456 0789 0123 00', 'DE02012304560789012300', '00340434161094042557', '4111 0111 0111 0111',
+        '1.000.000.000', 'Code 012345', '302-1234567-1234567', 'AB-0123456789', '1735560000000', '192.168.001.001',
+      ]) {
+        expect(found(s), isEmpty, reason: s);
+      }
+    });
+
+    test('Lange Texte ohne Leerzeichen halten den Chat nicht auf', () {
+      final time = Stopwatch()..start();
+      for (final part in ['a', 'a.', '0', '01', '0-', '1-', '+1', 'www.', '(0', '030 ', 'a-']) {
+        tappable(part * (20000 ~/ part.length)).length;
+      }
+      expect(time.elapsedMilliseconds, lessThan(3000));
+      expect(found('${'あ' * 100}https://example.org/a'), ['https://example.org/a > https://example.org/a']);
+    });
+
+    testWidgets('Antippen öffnet die Telefon-App mit der Nummer', (t) async {
+      final opened = <Object?>[];
+      const channel = MethodChannel('plugins.flutter.io/url_launcher');
+      t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
+        opened.add((c.arguments as Map)['url']);
+        return true;
+      });
+      addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
+      await t.pumpWidget(MaterialApp(
+          home: Material(child: Text.rich(TextSpan(children: linkSpans('Ruf +49 (0)170 0000000 an, sonst example.org', null))))));
+      await t.tap(find.text('+49 (0)170 0000000'));
+      await t.tap(find.text('example.org'));
+      await t.pump();
+      expect(opened, ['tel:+491700000000', 'https://example.org']);
     });
 
     test('Adressen im eigenen Netz bleiben tabu', () {
