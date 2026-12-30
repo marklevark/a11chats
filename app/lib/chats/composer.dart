@@ -23,6 +23,7 @@ import '../core/place.dart' show Point;
 import '../core/schedule.dart';
 import '../core/sticker.dart';
 import '../motion.dart';
+import '../sheet.dart';
 import '../snippets_page.dart';
 import 'avatar.dart';
 import 'camera_page.dart';
@@ -280,9 +281,7 @@ class _ComposerState extends State<Composer> {
   }
 
   /// Was später gesendet werden soll. Fotos und Dateien nehmen den Text im Feld als Beschriftung mit.
-  Future<void> _later() => showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
+  Future<void> _later() => showSheet<void>(context,
       builder: (c) {
         Widget item(IconData icon, String label, Future<void> Function() action) => ListTile(
             leading: Icon(icon),
@@ -356,9 +355,7 @@ class _ComposerState extends State<Composer> {
       await Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => SnippetsPage(account: widget.account)));
       return;
     }
-    final pick = await showModalBottomSheet<String>(
-        context: context,
-        showDragHandle: true,
+    final pick = await showSheet<String>(context,
         isScrollControlled: true,
         builder: (c) => SafeArea(
                 child: SingleChildScrollView(
@@ -412,9 +409,7 @@ class _ComposerState extends State<Composer> {
 
   Future<void> _place() async {
     final room = _room, reply = widget.reply, outbox = widget.account.outbox;
-    final here = await showModalBottomSheet<Point>(
-        context: context,
-        showDragHandle: true,
+    final here = await showSheet<Point>(context,
         isScrollControlled: true,
         builder: (_) => PlaceSheet(client: room.client, to: room.title));
     if (here == null) return;
@@ -472,8 +467,7 @@ class _ComposerState extends State<Composer> {
 
   Future<void> _sticker() async {
     final room = _room, reply = widget.reply;
-    final content = await showModalBottomSheet<Map<String, dynamic>>(
-        context: context, showDragHandle: true, builder: (_) => StickerSheet(account: widget.account));
+    final content = await showSheet<Map<String, dynamic>>(context, builder: (_) => StickerSheet(account: widget.account));
     if (content == null) return;
     if (mounted && reply != null) widget.onDone();
     await _try(() => sendStored(room, content, inReplyTo: reply));
@@ -523,9 +517,7 @@ class _ComposerState extends State<Composer> {
                   )) ==
           true;
 
-  Future<void> _attach() => showModalBottomSheet<void>(
-      context: context,
-      showDragHandle: true,
+  Future<void> _attach() => showSheet<void>(context,
       builder: (c) {
         final s = Theme.of(context).colorScheme;
         Widget item(Widget icon, String label, Color color, Future<void> Function() action) => InkWell(
