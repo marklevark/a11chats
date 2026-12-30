@@ -85,7 +85,7 @@ void main() {
 
   final list = find.byType(CustomScrollView), arrow = find.byIcon(Icons.keyboard_arrow_down);
   Finder bubble(String id) => find.byWidgetPredicate((w) => w is MessageBubble && w.event.eventId.toString() == id);
-  Finder banner(String n) => find.text('$n new message${n == '1' ? '' : 's'}');
+  Finder banner(String n) => find.text('$n new messages');
   ScrollPosition position(WidgetTester t) =>
       t.state<ScrollableState>(find.descendant(of: list, matching: find.byType(Scrollable)).first).position;
   void atEnd(WidgetTester t, String id) {
@@ -123,12 +123,23 @@ void main() {
   });
 
   testWidgets('Passt alles Ungelesene ins Bild, steht das Ende unten', (t) async {
+    fill(rooms[0], 60, 2);
+    await open(t);
+    atEnd(t, 'm59');
+    expect(t.getRect(banner('2')).bottom, lessThanOrEqualTo(t.getRect(bubble('m58')).top));
+    await receive(t, text(rooms[0], 'neu', 70));
+    atEnd(t, 'neu');
+    await close(t);
+  });
+
+  testWidgets('Eine einzelne neue Nachricht bekommt kein Banner', (t) async {
     fill(rooms[0], 60, 1);
     await open(t);
     atEnd(t, 'm59');
-    expect(t.getRect(banner('1')).bottom, lessThanOrEqualTo(t.getRect(bubble('m59')).top));
+    expect(find.textContaining('new message'), findsNothing);
     await receive(t, text(rooms[0], 'neu', 70));
     atEnd(t, 'neu');
+    expect(find.textContaining('new message'), findsNothing);
     await close(t);
   });
 

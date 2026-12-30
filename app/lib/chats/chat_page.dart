@@ -1341,6 +1341,8 @@ class _ChatPageState extends State<ChatPage> {
     if (!all) WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(rows.length));
     final unread = _unread;
     final border = unread == null ? -1 : rows.indexWhere((r) => r.last.eventId == unread.event);
+    // Eine einzelne neue Nachricht braucht keinen Hinweis, der Chat öffnet trotzdem dort.
+    final marker = unread != null && (unread.count > 1 || unread.more) ? border : -1;
     // So viele Zeilen wachsen von der Grenze aus nach unten.
     final below = _split ? border + 1 : 0;
     final extra = _loadingMore || _moreFailed ? 1 : 0;
@@ -1364,11 +1366,11 @@ class _ChatPageState extends State<ChatPage> {
         final read = receipts[e.room.id] ??= ReadReceipts(timeline);
         final id = _rowId(row), hit = id == _hit;
         final day = newDay ? dayLabel(e.originServerTs) : null;
-        final banner = i == border ? unread : null;
+        final banner = i == marker ? unread : null;
         final first = newDay || banner != null || older.senderId != e.senderId;
         // Nur wo Blasen zusammenrücken, hängt die Zeile auch an der nächsten.
         final newer = widget.theme.joined && i > 0 ? rows[i - 1].last : null;
-        final last = newer == null || i - 1 == border ||
+        final last = newer == null || i - 1 == marker ||
             newer.senderId != e.senderId || dayOf(newer.originServerTs) != dayOf(e.originServerTs);
         final showNetwork = newDay || older.room.id != e.room.id;
         final bookmarked = row.any((x) => marks.contains(x.eventId));
@@ -1670,13 +1672,14 @@ class _UnreadMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context), s = t.colorScheme;
-    return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        color: s.secondaryContainer,
-        child: Text(count == 1 && !more ? tr('1 new message') : tr('{0} new messages', ['$count${more ? '+' : ''}']),
-            textAlign: TextAlign.center,
-            style: t.textTheme.labelMediumStrong?.copyWith(color: s.onSecondaryContainer)));
+    return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: DecoratedBox(
+            decoration: ShapeDecoration(color: s.surface, shape: const StadiumBorder()),
+            child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Text(tr('{0} new messages', ['$count${more ? '+' : ''}']),
+                    textAlign: TextAlign.center,
+                    style: t.textTheme.labelMediumStrong?.copyWith(color: s.primary)))));
   }
 }
