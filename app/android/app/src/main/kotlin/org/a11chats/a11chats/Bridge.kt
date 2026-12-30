@@ -186,6 +186,7 @@ object Bridge {
                     result.error("fehler", it.javaClass.simpleName, null)
                 }
             }
+            "keepFile" -> work(result) { SavedFiles.keep(app, Uri.parse(call.argument<String>("uri")!!)) }
             "fileExists" -> work(result) { SavedFiles.exists(app, Uri.parse(call.argument<String>("uri")!!)) }
             "openFile" -> {
                 val a = activity ?: return result.success(null)

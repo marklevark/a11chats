@@ -12,6 +12,7 @@ import java.io.OutputStream
 
 /**
  * Speichert Dateien aus Chats dort, wo der Nutzer es will, und öffnet sie später wieder.
+ * Selbst verschickte öffnet sie am alten Ort, solange Android das erlaubt.
  * Dafür merkt sich Android je Datei eine Freigabe, eine Berechtigung für den Speicher braucht es nicht.
  */
 object SavedFiles {
@@ -34,7 +35,7 @@ object SavedFiles {
     /** Schreibt die Datei und liefert ihre Adresse. Mit [keep] lässt sie sich auch nach einem Neustart noch öffnen. */
     fun write(c: Context, target: Uri, bytes: ByteArray, keep: Boolean): String {
         output(c, target).use { it.write(bytes) }
-        if (keep) runCatching { remember(c, target) }
+        if (keep) SavedFiles.keep(c, target)
         return target.toString()
     }
 
@@ -46,7 +47,8 @@ object SavedFiles {
         return out
     }
 
-    private fun remember(c: Context, file: Uri) {
+    /** Hebt den Zugriff über einen Neustart hinaus auf. False, wenn die App, aus der die Datei kommt, das nicht zulässt. */
+    fun keep(c: Context, file: Uri): Boolean = runCatching {
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         c.contentResolver.takePersistableUriPermission(file, read)
         c.contentResolver.persistedUriPermissions
@@ -54,7 +56,7 @@ object SavedFiles {
             .sortedByDescending { it.persistedTime }
             .drop(MOST)
             .forEach { c.contentResolver.releasePersistableUriPermission(it.uri, read) }
-    }
+    }.isSuccess
 
     /** False, wenn sie gelöscht oder verschoben wurde oder die Freigabe fehlt. */
     fun exists(c: Context, file: Uri): Boolean = runCatching {

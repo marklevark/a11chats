@@ -9,6 +9,7 @@ import 'i18n.dart';
 import 'link_draft.dart';
 import 'networks.dart';
 import 'place.dart';
+import 'saved_files.dart';
 import 'sticker.dart';
 
 /// Unter dieser Adresse hebt das SDK eine Datei auf, bis sie verschickt ist.
@@ -61,8 +62,9 @@ class Outbox {
       _waiting[e.transactionId]?.add(const Duration(days: 3650)) ?? e.originServerTs;
 
   /// [thumbnail] ist das Standbild eines Videos. Für Bilder macht das SDK selbst eines.
+  /// [origin] ist die Adresse der Datei auf dem Gerät, falls sie sich später dort öffnen lässt.
   Outgoing file(Room room, MatrixFile file,
-      {Event? inReplyTo, Map<String, dynamic>? extraContent, MatrixImageFile? thumbnail}) {
+      {Event? inReplyTo, Map<String, dynamic>? extraContent, MatrixImageFile? thumbnail, String? origin}) {
     final MatrixFile(:name, :mimeType, :msgType) = file;
     var info = file.info;
     Map<String, dynamic> content() =>
@@ -75,6 +77,7 @@ class Outbox {
     // In der Schlange bleibt nur die Ablage auf dem Gerät, sonst liegen viele Videos zugleich im Speicher.
     Uint8List? bytes = file.bytes;
     return _add(room, content, extra, prepare: (txid) async {
+      if (origin != null) SavedFiles.of[_client]?.link(txid, origin);
       final data = bytes!;
       if (msgType == MessageTypes.Image && info['w'] == null) info = {...info, ...await imageSize(data)};
       await _client.database.storeFile(pendingFile(txid), data, DateTime.now().millisecondsSinceEpoch);
@@ -82,8 +85,10 @@ class Outbox {
     }, send: (txid) async {
       final data = bytes ?? await _client.database.getFile(pendingFile(txid));
       if (data == null) throw StateError('File is gone');
-      return room.sendFileEvent(_restore(msgType, name, mimeType, info, data),
+      final id = await room.sendFileEvent(_restore(msgType, name, mimeType, info, data),
           txid: txid, inReplyTo: inReplyTo, extraContent: extraContent, thumbnail: thumbnail);
+      if (id != null) SavedFiles.of[_client]?.sent(txid, id);
+      return id;
     });
   }
 
@@ -107,7 +112,8 @@ class Outbox {
   /// Sendet etwas Gescheitertes noch einmal. Das SDK allein machte aus einem Sticker eine leere Nachricht.
   Future<void> retry(Event e) async {
     if (e.type != EventTypes.Sticker) {
-      await e.sendAgain();
+      final id = await e.sendAgain();
+      if (id != null) SavedFiles.of[_client]?.sent(e.transactionId ?? e.eventId, id);
       return;
     }
     final txid = e.transactionId ?? e.eventId;

@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math' show max;
 
+import 'package:android_file_picker/android_file_picker.dart' show AndroidPlatformFile, FilePickerAndroidOptions;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
@@ -388,7 +389,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     final room = _room, reply = widget.reply, done = widget.onDone;
     final outbox = widget.account.outbox, messenger = ScaffoldMessenger.of(context);
     void say(String text) => messenger.mounted ? messenger.showSnackBar(SnackBar(content: Text(text))) : null;
-    final picked = await FilePicker.pickFiles(type: type);
+    final picked = await FilePicker.pickFiles(type: type, androidOptions: const FilePickerAndroidOptions());
     if (picked.isEmpty) return;
     done();
     final sent = <Future<bool>>[];
@@ -400,7 +401,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
             continue;
           }
           final file = MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name);
-          final m = outbox.file(room, file, inReplyTo: sent.isEmpty ? reply : null);
+          final m = outbox.file(room, file, inReplyTo: sent.isEmpty ? reply : null, origin: await _origin(f, file.msgType));
           sent.add(m.sent);
           await m.shown;
         } catch (e, s) {
@@ -411,6 +412,19 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     });
     if ((await Future.wait(sent)).contains(false)) {
       say(notAllSent);
+    }
+  }
+
+  /// Wo eine ausgewählte Datei auf dem Gerät liegt. Dort öffnet sie sich später, statt noch einmal gespeichert
+  /// zu werden. Bilder und Töne zeigt die App selbst.
+  static Future<String?> _origin(PlatformFile f, String type) async {
+    if (f is! AndroidPlatformFile || type != MessageTypes.File && type != MessageTypes.Video) return null;
+    final uri = f.safHandle?.uri.toString();
+    try {
+      return uri != null && await Device.instance.keepFile(uri) ? uri : null;
+    } catch (e, s) {
+      Logs().w('Picked file can\'t be kept', e, s);
+      return null;
     }
   }
 

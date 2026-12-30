@@ -7,6 +7,7 @@ environment:
   sdk: ^3.14.4
 
 dependencies:
+  android_file_picker: ^2.4.1
   camera: ^0.12.2
   file_picker: ^13.6.3
   flutter:

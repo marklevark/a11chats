@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/gallery.dart';
 import 'package:a11chats/chats/media.dart';
 import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/outbox.dart';
+import 'package:a11chats/core/saved_files.dart';
 import 'package:a11chats/theme.dart';
+import 'package:android_file_picker/android_file_picker.dart' show AndroidPlatformFile, FilePickerAndroidOptions;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -65,6 +70,32 @@ void main() {
     expect(shown(), ['1.jpg sent', '2.jpg sent', '3.jpg sent', 'Dazu sent']);
     expect(outbox.busy, isFalse);
     expect(room.sendingQueueEventsByTxId, isEmpty);
+  });
+
+  test('Wo eine verschickte Datei liegt, bleibt auch nach erneutem Senden bekannt', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    await start();
+    final files = SavedFiles.of[client] = SavedFiles(prefs);
+    MatrixFile pdf(String name) => MatrixFile(bytes: photo, name: name, mimeType: 'application/pdf');
+    server.refuse = '2.pdf';
+    final all = [
+      outbox.file(room, pdf('1.pdf'), origin: 'content://docs/plan'),
+      outbox.file(room, pdf('2.pdf'), origin: 'content://docs/plan'),
+    ];
+    await Future.wait([for (final m in all) m.shown]);
+    expect([for (final e in timeline.events) files.has(e.eventId)], [true, true], reason: 'schon beim Senden');
+    expect(await Future.wait([for (final m in all) m.sent]), [true, false]);
+    expect(files.has(r'$1'), isTrue, reason: 'dieselbe Datei darf mehrmals verschickt werden');
+
+    server.refuse = null;
+    await outbox.retry(timeline.events.firstWhere((e) => e.status.isError));
+    expect(files.has(r'$2'), isTrue);
+    final again = SavedFiles(prefs);
+    expect(again.has(r'$1') && again.has(r'$2'), isTrue);
+    // Wird die Datei überschrieben, ist sie für beide Nachrichten weg.
+    files.add('neu', 'content://docs/plan');
+    expect(files.has(r'$1') || files.has(r'$2'), isFalse);
   });
 
   test('Ein anderer Chat wartet nicht mit', () async {
@@ -189,6 +220,93 @@ void main() {
     account.imports.dispose();
     await t.pump(const Duration(minutes: 1));
   });
+
+  testWidgets('Eine verschickte Datei öffnet sich dort, wo sie auf dem Gerät liegt', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final m = t.binding.defaultBinaryMessenger, calls = <String>[];
+    const channel = MethodChannel('a11chats/device');
+    m.setMockMethodCallHandler(channel, (c) async {
+      if (!const {'keepFile', 'fileExists', 'openFile', 'saveFile'}.contains(c.method)) return null;
+      final uri = (c.arguments as Map)['uri'];
+      if (c.method != 'fileExists') calls.add('${c.method} $uri');
+      return switch (c.method) { 'keepFile' => uri != 'content://docs/fremd', 'openFile' => 'opened', 'fileExists' => true, _ => null };
+    });
+    addTearDown(() => m.setMockMethodCallHandler(channel, null));
+    final dir = Directory.systemTemp.createTempSync('a11chats');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    PlatformFile picked(String name, String id) {
+      // Das SDK erkennt die Art am Inhalt.
+      final bytes = name.endsWith('.pdf') ? utf8.encode('%PDF-1.4') : photo;
+      final f = File('${dir.path}/$name')..writeAsBytesSync(bytes);
+      return AndroidPlatformFile.fromMap({
+        'path': f.path,
+        'name': name,
+        'size': bytes.length,
+        'safHandle': {'uri': 'content://docs/$id', 'access': 'readOnly'}
+      });
+    }
+
+    final before = FilePickerPlatform.instance;
+    addTearDown(() => FilePickerPlatform.instance = before);
+    FilePickerPlatform.instance = _Picker([picked('plan.pdf', 'plan'), picked('fremd.pdf', 'fremd'), picked('bild.jpg', 'bild')]);
+    late AccountService account;
+    Future<void> wait() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await t.runAsync(() async {
+      await start();
+      account = AccountService(client, prefs);
+    });
+    await t.pumpWidget(MaterialApp(home: ChatPage(rooms: [room], account: account, theme: ThemeSettings(prefs))));
+    await wait();
+    await t.tap(find.byTooltip('Attach a file'));
+    await wait();
+    await t.tap(find.text('File'));
+    for (var i = 0; i < 20 && (server.sent.length < 3 || account.outbox.busy); i++) {
+      await wait();
+    }
+    expect(server.sent, ['plan.pdf', 'fremd.pdf', 'bild.jpg']);
+    expect(calls, ['keepFile content://docs/plan', 'keepFile content://docs/fremd'], reason: 'Bilder zeigt die App selbst');
+    expect(find.textContaining('tap to open'), findsOneWidget);
+    expect(find.textContaining('tap to save'), findsOneWidget);
+
+    calls.clear();
+    await t.tap(find.text('plan.pdf'));
+    await wait();
+    expect(calls, ['openFile content://docs/plan']);
+    account.imports.dispose();
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
+  });
+}
+
+/// Liefert, was in der Dateiauswahl angetippt wurde.
+class _Picker extends FilePickerPlatform {
+  _Picker(this.picked);
+  final List<PlatformFile> picked;
+  @override
+  Future<List<PlatformFile>> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    int compressionQuality = 0,
+    AndroidOptions androidOptions = const AndroidOptions(),
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    // Nur damit nennt das Plugin die Adresse des Originals.
+    expect(androidOptions, isA<FilePickerAndroidOptions>());
+    return picked;
+  }
 }
 
 class _Server {

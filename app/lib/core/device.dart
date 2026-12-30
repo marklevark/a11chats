@@ -184,6 +184,10 @@ class Device {
   Future<String?> saveFile(String name, String mime, Uint8List bytes, {required bool keep}) =>
       _call('saveFile', {'name': name, 'mime': mime, 'bytes': bytes, 'keep': keep});
 
+  /// Damit sich eine gerade ausgewählte Datei auch später noch mit [openFile] öffnen lässt.
+  /// Liefert false, wenn Android das für diese Datei nicht erlaubt.
+  Future<bool> keepFile(String uri) async => await _call<bool>('keepFile', {'uri': uri}) ?? false;
+
   Future<bool> fileExists(String uri) async => await _call<bool>('fileExists', {'uri': uri}) ?? false;
 
   /// Zeigt eine gespeicherte Datei in der passenden App.
