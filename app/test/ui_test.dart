@@ -137,6 +137,48 @@ void main() {
     await settle(t);
   }
 
+  testWidgets('Hintergrund und Umwandeln stehen in der Chat-Info, nicht im Menü, und gelten für alle zusammengeführten Chats', (t) async {
+    await chat(t);
+    await t.tap(find.byTooltip('More'));
+    await settle(t);
+    expect(find.text('Suggest a reply'), findsOneWidget);
+    expect(find.text('Always convert voice messages'), findsNothing);
+    expect(find.text('Change background'), findsNothing);
+
+    t.view
+      ..physicalSize = const Size(420, 2400)
+      ..devicePixelRatio = 1;
+    addTearDown(t.view.reset);
+    await t.pumpWidget(MaterialApp(
+        home: InfoPage(
+            rooms: rooms.sublist(0, 2), account: account, theme: ThemeSettings(prefs), onCall: ({required video}) {})));
+    await settle(t);
+    expect(find.text('Chat background'), findsOneWidget);
+    final convert = find.widgetWithText(SwitchListTile, 'Always convert voice messages');
+    await t.tap(convert);
+    await settle(t);
+    expect(account.store.autoTranscribe, isEmpty);
+    expect(find.text('First add your Groq key in the settings.'), findsOneWidget);
+
+    Future<void> save() async {
+      for (var i = 0; i < 6; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+      await settle(t);
+    }
+
+    await t.runAsync(() => account.store.setGroqKey('key'));
+    await t.tap(convert);
+    await save();
+    expect(account.store.autoTranscribe, {rooms[0].id, rooms[1].id});
+    expect(t.widget<SwitchListTile>(convert).value, isTrue);
+    await t.tap(convert);
+    await save();
+    expect(account.store.autoTranscribe, isEmpty);
+    await close(t);
+  });
+
   testWidgets('Kamera: nur unter Anhängen, der Text geht als Beschriftung mit', (t) async {
     final folder = Directory.systemTemp.createTempSync('a11-camera');
     addTearDown(() => folder.deleteSync(recursive: true));
@@ -665,7 +707,26 @@ void main() {
     // ignore: invalid_use_of_internal_member
     r.prev_batch = 'weiter';
     await arrives([for (var i = 0; i < 3; i++) text(r, '\$l$i', 'Danach $i', 180 + i)]);
-    expect(find.descendant(of: badge, matching: find.text('3+')), findsOneWidget);
+    expect(find.descendant(of: badge, matching: find.text('3')), findsOneWidget, reason: 'der Server ist nicht erreichbar');
+    // Der Server kennt das Stück bis zur gelesenen Nachricht.
+    c.older = [text(r, r'$m1', 'Davor', 170), text(r, r'$m0', 'Davor', 169), text(r, r'$n4', 'Gelesen', 41), text(r, r'$n1', 'Alt', 40)];
+    await arrives([text(r, r'$l3', 'Danach 3', 183)]);
+    expect(find.descendant(of: badge, matching: find.text('6')), findsOneWidget);
+    c.older = [for (var i = 40; i > 0; i--) text(r, '\$k$i', 'Davor', 130 + i)];
+    await arrives([text(r, r'$l4', 'Danach 4', 184)]);
+    expect(find.descendant(of: badge, matching: find.text('9+')), findsOneWidget);
+    await close(t);
+  });
+
+  testWidgets('Ab zehn ungelesenen Nachrichten steht überall 9+', (t) async {
+    for (final (i, n) in [9, 10, 120].indexed) {
+      // ignore: invalid_use_of_internal_member
+      rooms[i].notificationCount = n;
+    }
+    await list(t);
+    final badge = find.byType(Badge);
+    expect(find.descendant(of: badge, matching: find.text('9')), findsOneWidget);
+    expect(find.descendant(of: badge, matching: find.text('9+')), findsNWidgets(2));
     await close(t);
   });
 
@@ -1112,6 +1173,65 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Ein Tipp auf das Zitat springt zur zitierten Nachricht, eine angefangene Antwort bleibt', (t) async {
+    final r = rooms[0];
+    Event answer(String id, String to, int minute) => Event.fromJson({
+          ...text(r, id, 'Antwort', minute).toJson(),
+          'content': {
+            'msgtype': 'm.text',
+            'body': 'Antwort',
+            'm.relates_to': {'m.in_reply_to': {'event_id': to}}
+          }
+        }, r);
+    c.db.events[r.id] = [
+      answer(r'$weg', r'$fehlt', 103),
+      answer(r'$fern', r'$m3', 102),
+      answer(r'$nah', r'$m75', 101),
+      for (var i = 99; i >= 0; i--) text(r, '\$m$i', 'Nachricht $i\n\n\n\n\n', i),
+    ];
+    Finder quote(String id) => find.descendant(
+        of: bubble(id), matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.hintOverrides?.onTapHint == 'go to this message'));
+    bool lit(String id) => t
+        .widgetList<ColoredBox>(find.ancestor(of: bubble(id), matching: find.byType(ColoredBox)))
+        .any((b) => b.key is GlobalKey && b.color != Colors.transparent);
+    void inView(String id) {
+      final list = t.getRect(find.byType(CustomScrollView)), at = t.getRect(bubble(id));
+      expect(at.top >= list.top && at.bottom <= list.bottom, isTrue, reason: '$id: $at in $list');
+    }
+
+    await chat(t);
+    expect(bubble(r'$m75'), findsNothing, reason: 'noch nicht aufgebaut');
+    t.widget<MessageBubble>(bubble(r'$nah')).onReply!();
+    await settle(t);
+    Event? replying() => t.widget<Composer>(find.byType(Composer)).reply;
+
+    await t.tap(quote(r'$nah'));
+    await settle(t);
+    inView(r'$m75');
+    expect(lit(r'$m75'), isTrue);
+    await t.pump(const Duration(seconds: 2));
+    expect(lit(r'$m75'), isFalse);
+    expect(replying()?.eventId, r'$nah');
+
+    // Weiter zurück, als geladen ist: der Server liefert die Stelle.
+    await t.tap(find.byTooltip('To the latest messages'));
+    await settle(t);
+    await t.tap(quote(r'$fern'));
+    await settle(t);
+    inView(r'$m3');
+    expect(lit(r'$m3'), isTrue);
+    expect(replying()?.eventId, r'$nah');
+
+    // Gibt es sie nicht mehr, bleibt der Verlauf stehen.
+    await t.tap(find.byTooltip('To the latest messages'));
+    await settle(t);
+    await t.tap(quote(r'$weg'));
+    await settle(t);
+    expect(find.text('The message couldn\'t be loaded.'), findsOneWidget);
+    inView(r'$weg');
+    await close(t);
+  });
+
   testWidgets('Ein Lesezeichen ohne Verbindung ist nicht weg und lädt auf Tippen', (t) async {
     await t.runAsync(() => account.store.setBookmark(rooms[0].id, r'$0-b', true));
     rooms[0].offline = true;
@@ -1392,6 +1512,14 @@ class _Client extends Client {
   final List<_Delayed> delayed;
   static int _next = 0;
 
+  /// Was vor dem liegt, was auf dem Gerät ist. Ohne Liste ist der Server nicht erreichbar.
+  List<Event>? older;
+  @override
+  Future<GetRoomEventsResponse> getRoomEvents(RoomId roomId, Direction dir,
+          {String? from, String? to, int? limit, String? filter}) async =>
+      GetRoomEventsResponse(
+          chunk: [for (final e in older ?? (throw StateError('offline'))) MatrixEvent.fromJson(e.toJson())], start: from!);
+
   /// Was zuletzt in den Kontodaten gelandet ist.
   static final saved = <String, String>{};
 
@@ -1432,6 +1560,17 @@ class _Client extends Client {
       return json({'delayed_events': list, 'scheduled': list});
     }
     return json({'errcode': 'M_NOT_FOUND', 'error': 'nein'}, 404);
+  }
+
+  @override
+  Future<EventContext> getEventContext(RoomId roomId, EventId eventId, {int? limit, String? filter}) async {
+    final all = db.events['$roomId'] ?? const <Event>[], at = all.indexWhere((e) => e.eventId == '$eventId');
+    if (at < 0) throw StateError('unknown');
+    List<MatrixEvent> raw(Iterable<Event> events) => [for (final e in events) MatrixEvent.fromJson(e.toJson())];
+    return EventContext(
+        event: raw([all[at]]).single,
+        eventsAfter: raw(all.take(at).toList().reversed.take(5)),
+        eventsBefore: raw(all.skip(at + 1).take(5)));
   }
 }
 

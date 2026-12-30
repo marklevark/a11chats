@@ -18,6 +18,7 @@ import '../core/networks.dart';
 import '../core/outbox.dart';
 import '../core/poll.dart';
 import '../core/reactions.dart';
+import '../core/read_up_to.dart';
 import '../core/schedule.dart';
 import '../core/search.dart';
 import '../core/shortcuts.dart';
@@ -29,6 +30,7 @@ import 'avatar.dart';
 import 'avatar_preview.dart';
 import 'bubble.dart';
 import 'chat_actions.dart';
+import 'chat_scroll.dart';
 import 'composer.dart';
 import 'dialogs.dart';
 import 'forward_page.dart';
@@ -75,10 +77,10 @@ List<T> mergeTimelines<T>(List<({List<T> events, bool complete})> parts, DateTim
 /// Medien haben keine eigene Zeile und können in großen Chats Hunderte Einträge
 /// am Stück füllen. Nach einem Neustart kommt zudem erst schon Bekanntes noch einmal.
 Future<void> loadOlder(Iterable<Timeline> Function() shown, int Function() visible,
-    {int want = 20, bool Function()? stopped}) async {
+    {int want = 20, int page = 50, bool Function()? stopped}) async {
   final target = visible() + want;
   final stuck = <Timeline>{};
-  var count = 50;
+  var count = page;
   while (visible() < target && !(stopped?.call() ?? false)) {
     final open = shown().where((t) => t.canRequestHistory && !stuck.contains(t)).toList();
     if (open.isEmpty) return;
@@ -90,7 +92,7 @@ Future<void> loadOlder(Iterable<Timeline> Function() shown, int Function() visib
     final before = (t.events.length, t.room.prev_batch, visible());
     await t.requestHistory(historyCount: count);
     if (t.events.length == before.$1 && t.room.prev_batch == before.$2) stuck.add(t);
-    count = visible() == before.$3 ? 200 : 50;
+    count = visible() == before.$3 ? 200 : page;
   }
 }
 
@@ -126,8 +128,15 @@ class ChatPage extends StatefulWidget {
 class _ChatPageState extends State<ChatPage> {
   final _input = TextEditingController();
   final _focusNode = FocusNode();
-  final _scroll = ScrollController();
+  final _scroll = ChatScroll();
   final _target = GlobalKey();
+
+  /// Findet jede aufgebaute Zeile wieder, damit ein Zitat zu ihr springen kann.
+  final _spots = <String, GlobalKey>{};
+
+  /// Zeile, zu der zuletzt ein Zitat gesprungen ist. Sie ist nur kurz hervorgehoben.
+  String? _hit;
+  Timer? _hitEnd;
   final _timelines = <String, Timeline>{};
   final _lastRead = <String, String>{};
 
@@ -149,6 +158,18 @@ class _ChatPageState extends State<ChatPage> {
   /// Neueste Zeile beim letzten Aufbau und Zeilen, die gerade erst dazukamen.
   Event? _newest;
   final _fresh = <String>{};
+
+  /// Älteste ungelesene Nachricht beim Öffnen und wie viele es waren. [more] heißt: mindestens.
+  ({String event, int count, bool more})? _unread;
+
+  /// Der Verlauf wächst von [_unread] aus nach oben und unten, statt vom Ende aus nur nach oben.
+  bool _split = false;
+
+  /// Noch ist nicht klar, wo das Ungelesene beginnt.
+  bool _finding = false;
+
+  /// Mehr Ungelesenes lädt die App beim Öffnen nicht.
+  static const _mostUnread = 1000;
 
   /// Der Übergang in den Chat ist fertig.
   bool _entered = false;
@@ -175,6 +196,7 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Was im Hintergrund ankam, gilt erst als gelesen, wenn man es wieder sieht.
   late final AppLifecycleListener _resumed;
+  bool _away = false;
 
   /// Zählt das Laden mit. Beginnt es neu, gehört das Ergebnis des alten nicht mehr dazu.
   int _loads = 0;
@@ -196,16 +218,16 @@ class _ChatPageState extends State<ChatPage> {
     widget.account.planned.refresh().catchError((Object e) => Logs().w('Scheduled messages not available', e)).ignore();
     if (widget.write) WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _focusNode.requestFocus() : null);
     _present = [for (final r in widget.rooms) r.id]..forEach(Background.enter);
-    _resumed = AppLifecycleListener(onResume: _markRead);
-    _load().catchError((Object e, StackTrace s) => Logs().e('Chat could not be loaded', e, s));
+    _resumed = AppLifecycleListener(onHide: () => _away = true, onResume: _back);
+    _load(opening: true).catchError((Object e, StackTrace s) => Logs().e('Chat could not be loaded', e, s));
     _loadTranscripts();
     if (widget.rooms.first.isDirectChat) {
       widget.account.contacts.forRoom(_room).then((c) => mounted ? setState(() => _contact = c) : null).ignore();
     }
     _scroll.addListener(() {
-      if (_scroll.position.pixels > _scroll.position.maxScrollExtent - 600) _more();
+      _moreIfNear();
       if (_found != null && _scroll.position.pixels < 400) _newer();
-      _atEnd.value = _scroll.position.pixels < 300;
+      _checkEnd();
     });
     widget.account.store.addListener(_changed);
     // Nur was diese Chats betrifft: sonst baut jede Nachricht, Lesebestätigung
@@ -249,6 +271,7 @@ class _ChatPageState extends State<ChatPage> {
     _entering?.removeStatusListener(_onEntering);
     _atEnd.dispose();
     _saving?.cancel();
+    _hitEnd?.cancel();
     _saveDraft();
     _present.forEach(Background.leave);
     _resumed.dispose();
@@ -412,9 +435,72 @@ class _ChatPageState extends State<ChatPage> {
     if (mounted) setState(() => _transcripts = all);
   }
 
-  Future<void> _load() async {
+  /// Liegt unten noch Ungelesenes, zeigt sich der Pfeil schon bei einem kurzen Stück.
+  void _checkEnd() {
+    if (_scroll.hasClients) _atEnd.value = _scroll.fromEnd < (_split ? 40 : 300);
+  }
+
+  void _moreIfNear() {
+    if (_scroll.hasClients && _scroll.position.pixels > _scroll.position.maxScrollExtent - 600) _more();
+  }
+
+  /// Zurück in der App. Kam im Hintergrund etwas an, geht es dort weiter wie beim Öffnen.
+  void _back() {
+    final away = _away, load = _loads;
+    _away = false;
+    final unread = [if (away && _found == null && !_finding && _atEnd.value) for (final r in widget.rooms) ?ReadUpTo.of(r)];
+    _markRead();
+    if (unread.isNotEmpty) _findUnread(unread, () => !mounted || load != _loads).ignore();
+  }
+
+  /// Sucht die älteste ungelesene Nachricht und lädt dafür so weit zurück wie nötig.
+  Future<void> _findUnread(List<ReadUpTo> unread, bool Function() gone) async {
+    var late = false;
+    ({Set<String> ids, bool complete}) look() {
+      final ids = <String>{};
+      var complete = true;
+      for (final u in unread) {
+        final t = _timelines[u.room.id];
+        if (t == null) continue;
+        final part = u.after(t.events, isVisible);
+        ids.addAll([for (final e in part.unread) e.eventId]);
+        if (!part.reached && t.canRequestHistory) complete = false;
+      }
+      return (ids: ids, complete: complete);
+    }
+
+    // Bei mehreren Chats muss auch der Verlauf der anderen so weit zurückreichen.
+    bool done() {
+      final now = look();
+      return now.complete && _events.where((e) => now.ids.contains(e.eventId)).length == now.ids.length;
+    }
+
+    try {
+      await Future.wait([for (final u in unread) u.locate()]);
+      if (!done()) {
+        await loadOlder(() => _timelines.values, () => _events.length,
+            want: _mostUnread, page: 100, stopped: () => late || gone() || done()).timeout(const Duration(seconds: 8));
+      }
+    } catch (e) {
+      // Etwa ohne Verbindung. Dann geht es so weit zurück, wie der Verlauf schon da ist.
+      Logs().w('Unread messages could not all be loaded', e);
+    }
+    late = true;
+    if (gone()) return;
+    final now = look(), fresh = _events.where((e) => now.ids.contains(e.eventId)).toList();
+    if (fresh.isEmpty) return;
+    setState(() {
+      _unread = (event: fresh.last.eventId, count: fresh.length, more: !now.complete || fresh.length < now.ids.length);
+      _split = _scroll.opening = true;
+    });
+  }
+
+  Future<void> _load({bool opening = false}) async {
     final found = _found, load = ++_loads;
     bool gone() => !mounted || load != _loads;
+    // Festhalten, bevor gleich alles als gelesen gilt.
+    final unread = [if (opening && found == null) for (final r in widget.rooms) ?ReadUpTo.of(r)];
+    _finding = unread.isNotEmpty;
     for (final r in found == null ? widget.rooms : [found.room]) {
       final Timeline t;
       try {
@@ -427,7 +513,10 @@ class _ChatPageState extends State<ChatPage> {
             });
       } catch (e, s) {
         if (gone()) return;
-        if (found == null) rethrow;
+        if (found == null) {
+          setState(() => _finding = false);
+          rethrow;
+        }
         // Die Stelle kommt vom Server, die neuesten Nachrichten liegen auf dem Gerät.
         Logs().w('Message could not be shown in its context', e, s);
         _say(tr('This part of the chat couldn\'t be loaded.'));
@@ -455,6 +544,11 @@ class _ChatPageState extends State<ChatPage> {
       });
       return;
     }
+    if (_finding) {
+      await _findUnread(unread, gone);
+      if (gone()) return;
+      _finding = false;
+    }
     setState(_follow);
     _markRead();
     if (_events.length < 20) await _more();
@@ -477,6 +571,7 @@ class _ChatPageState extends State<ChatPage> {
     setState(() {
       _only = r?.id;
       _newest = null;
+      _split = _scroll.opening = false;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
     if (_found != null) {
@@ -497,9 +592,16 @@ class _ChatPageState extends State<ChatPage> {
       setState(() => _found = null);
       await _load();
     }
-    if (_scroll.hasClients) {
-      await _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+    if (!_scroll.hasClients) return;
+    if (_split && _scroll.fromEnd > 3 * _scroll.position.viewportDimension) {
+      // Alles dazwischen aufzubauen, würde stocken. Der Verlauf beginnt neu am Ende und gleitet nur das letzte Stück.
+      setState(() => _split = _scroll.opening = false);
+      _scroll.jumpTo(_scroll.position.viewportDimension);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients) return;
     }
+    await _scroll.animateTo(_scroll.position.minScrollExtent,
+        duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
   }
 
   List<Event> get _events => _merge(_shown);
@@ -509,7 +611,7 @@ class _ChatPageState extends State<ChatPage> {
       ], widget.account.outbox.order);
 
   Future<void> _more() async {
-    if (_loadingMore || !_shown.any((t) => t.canRequestHistory)) return;
+    if (_loadingMore || _finding || !_shown.any((t) => t.canRequestHistory)) return;
     setState(() {
       _loadingMore = true;
       _moreFailed = false;
@@ -560,7 +662,7 @@ class _ChatPageState extends State<ChatPage> {
   }
 
   void _markRead() {
-    if (_found != null) return;
+    if (_found != null || _finding) return;
     if (WidgetsBinding.instance.lifecycleState case final s? when s != AppLifecycleState.resumed) return;
     for (final MapEntry(key: id, value: t) in _timelines.entries) {
       // Was gerade ausgeblendet ist, hat niemand gelesen.
@@ -890,13 +992,53 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
-  /// Zeigt den Verlauf rund um eine Nachricht.
-  Future<void> _goTo(Event e) async {
+  /// Von einem Zitat zur zitierten Nachricht. Ist sie schon geladen, bleibt der Verlauf, wie er ist.
+  Future<void> _toQuoted(Event from) => _try(() async {
+        final id = from.inReplyToEventId(), t = _timelines[from.room.id];
+        if (id == null || t == null) return;
+        final rows = _rowsOf(_events);
+        int at(EventId id) => rows.indexWhere((r) => r.any((e) => e.eventId == id));
+        final to = at(id);
+        if (to < 0) {
+          final e = await t.getEventById(id).catchError((Object e) {
+            Logs().w('Quoted message could not be loaded', e);
+            return null;
+          });
+          if (!mounted) return;
+          if (e == null) return _say(tr('The message couldn\'t be loaded.'));
+          return _goTo(e, keep: true);
+        }
+        final row = _rowId(rows[to]), up = to > at(EventId(from.eventId));
+        _hitEnd?.cancel();
+        setState(() => _hit = row);
+        // Weit entfernte Zeilen gibt es noch nicht. Die Liste rückt vor, bis die gesuchte aufgebaut ist.
+        while (_spots[row]?.currentContext == null) {
+          final p = _scroll.position;
+          final next = (p.pixels + (up ? 1000 : -1000)).clamp(p.minScrollExtent, p.maxScrollExtent);
+          if (next == p.pixels) break;
+          _scroll.jumpTo(next);
+          await WidgetsBinding.instance.endOfFrame;
+          if (!mounted || _hit != row || !_scroll.hasClients) return;
+        }
+        if (_spots[row]?.currentContext case final c? when c.mounted) {
+          await Scrollable.ensureVisible(c,
+              alignment: 0.5,
+              duration: stillDevice ? Duration.zero : const Duration(milliseconds: 250),
+              curve: Curves.easeOut);
+        }
+        if (!mounted || _hit != row) return;
+        _hitEnd?.cancel();
+        _hitEnd = Timer(const Duration(milliseconds: 1500), () => setState(() => _hit = null));
+      });
+
+  /// Zeigt den Verlauf rund um eine Nachricht. Mit [keep] bleibt stehen, worauf gerade geantwortet
+  /// oder was gerade bearbeitet wird.
+  Future<void> _goTo(Event e, {bool keep = false}) async {
     _drop();
-    if (_edit != null) _done();
+    if (_edit != null && !keep) _done();
     setState(() {
       _found = e;
-      _reply = null;
+      if (!keep) _reply = null;
       // Sonst bliebe eine Fundstelle aus einem ausgeblendeten Chat unsichtbar.
       if (_only != e.room.id) _only = null;
     });
@@ -909,9 +1051,13 @@ class _ChatPageState extends State<ChatPage> {
     }
     _timelines.clear();
     _rows.clear();
+    _spots.clear();
+    _hitEnd?.cancel();
+    _hit = null;
     _marked.clear();
     _fresh.clear();
     _newest = null;
+    _split = _scroll.opening = false;
   }
 
   Future<void> _info() async {
@@ -962,7 +1108,6 @@ class _ChatPageState extends State<ChatPage> {
     final sub = typing ? tr('typing …') : [names, members].where((x) => x.isNotEmpty).join(', ');
     final canCall = _room.isDirectChat && _room.network != null;
     final calls = _room.network?.calls ?? false;
-    final auto = store.autoTranscribe.contains(_room.id);
     final bar = _marked.isNotEmpty ? _markBar() : AppBar(
           key: const ValueKey('chat'),
           automaticallyImplyLeading: !widget.embedded,
@@ -1022,16 +1167,6 @@ class _ChatPageState extends State<ChatPage> {
                                 if (mounted) _input.text = text.trim();
                               }),
                           child: Text(tr('Suggest a reply'))),
-                      CheckedPopupMenuItem(
-                          checked: auto,
-                          value: () => _try(() async {
-                                _needKey();
-                                await store.setAutoTranscribe(_room.id, !auto);
-                              }),
-                          child: Text(tr('Always convert voice messages'))),
-                      PopupMenuItem(
-                          value: () => _try(() => pickBackground(context, widget.account, widget.theme, widget.rooms.first)),
-                          child: Text(tr('Change background'))),
                     ]),
           ]);
     final page = Scaffold(
@@ -1125,7 +1260,7 @@ class _ChatPageState extends State<ChatPage> {
       ]);
 
   Widget _messages() {
-    if (_timelines.isEmpty) return const Center(child: Busy());
+    if (_timelines.isEmpty || _finding) return const Center(child: Busy());
     final events = _events;
     // Bei einem Datum kann die Stelle unsichtbar sein, dann gilt die nächste sichtbare Nachricht.
     final focus = switch (_found) {
@@ -1146,25 +1281,20 @@ class _ChatPageState extends State<ChatPage> {
     final marks = {for (final b in store.bookmarks) b.event};
     final small = store.collapsed;
     final receipts = <String, ReadReceipts>{};
-    final rows = groupMedia(events, _display);
+    final rows = _rowsOf(events);
     _notice(rows);
     final all = _entered || _found != null || _revealed >= rows.length;
     if (!all) WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(rows.length));
+    final unread = _unread;
+    final border = unread == null ? -1 : rows.indexWhere((r) => r.last.eventId == unread.event);
+    // So viele Zeilen wachsen von der Grenze aus nach unten.
+    final below = _split ? border + 1 : 0;
+    final extra = _loadingMore || _moreFailed ? 1 : 0;
+    final shown = all ? rows.length + extra : _revealed;
+    if (all && _scroll.opening) WidgetsBinding.instance.addPostFrameCallback((_) => _opened());
     Map<Key, int>? places;
-    return ListView.builder(
-      // Kommt unten eine Nachricht dazu, wandern die Zeilen mit, statt alle neu
-      // aufgebaut zu werden und ihre Bilder neu zu laden.
-      findChildIndexCallback: (k) => (places ??= {for (final (i, r) in rows.indexed) ValueKey(_rowId(r)): i})[k],
-      controller: _scroll,
-      reverse: true,
-      padding: const EdgeInsets.symmetric(vertical: 8),
-      // Rund um eine Fundstelle wird alles aufgebaut, damit sie anspringbar ist.
-      // Sonst etwas mehr als üblich im Voraus, damit Bilder schon geladen sind,
-      // wenn sie ins Bild kommen. Während der Chat hereinkommt, erst nur das
-      // Sichtbare, damit der Übergang nicht stockt.
-      scrollCacheExtent: ScrollCacheExtent.pixels(_found != null ? 20000 : _entered ? 1000 : 0),
-      itemCount: !all ? _revealed : rows.length + (_loadingMore || _moreFailed ? 1 : 0),
-      itemBuilder: (context, i) {
+    int? place(Key k) => (places ??= {for (final (i, r) in rows.indexed) ValueKey(_rowId(r)): i})[k];
+    Widget line(int i) {
         if (i == rows.length) {
           return Padding(
               padding: const EdgeInsets.all(16),
@@ -1178,13 +1308,14 @@ class _ChatPageState extends State<ChatPage> {
         final found = focus != null && row.any((x) => x.eventId == focus);
         final timeline = _timelines[e.room.id]!;
         final read = receipts[e.room.id] ??= ReadReceipts(timeline);
-        final id = _rowId(row);
+        final id = _rowId(row), hit = id == _hit;
         final day = newDay ? dayLabel(e.originServerTs) : null;
-        final first = newDay || older.senderId != e.senderId;
+        final banner = i == border ? unread : null;
+        final first = newDay || banner != null || older.senderId != e.senderId;
         // Nur wo Blasen zusammenrücken, hängt die Zeile auch an der nächsten.
         final newer = widget.theme.joined && i > 0 ? rows[i - 1].last : null;
-        final last =
-            newer == null || newer.senderId != e.senderId || dayOf(newer.originServerTs) != dayOf(e.originServerTs);
+        final last = newer == null || i - 1 == border ||
+            newer.senderId != e.senderId || dayOf(newer.originServerTs) != dayOf(e.originServerTs);
         final showNetwork = newDay || older.room.id != e.room.id;
         final bookmarked = row.any((x) => marks.contains(x.eventId));
         final marked = row.any((x) => _marked.contains(x.eventId)), choosing = _marked.isNotEmpty;
@@ -1198,9 +1329,9 @@ class _ChatPageState extends State<ChatPage> {
               for (final y in value) ...[y, y.status, y.redacted],
             ],
           ],
-          timeline, day, first, many, showNetwork, bookmarked, private, canReply, //
+          timeline, day, banner, first, many, showNetwork, bookmarked, private, canReply, //
           e.room.isGroup, e.senderFromMemoryOrFallback.calcDisplayname(), _transcripts[e.eventId], _wording.contains(e.eventId),
-          _translations[e.eventId], marked, choosing, //
+          _translations[e.eventId], marked, choosing, hit, //
           small.contains(e.room.id), last, widget.theme.design, widget.theme.radius, widget.theme.bubble, widget.theme.accent, language,
         ];
         // Ein Zitat hängt auch an der zitierten Nachricht, die Fundstelle an den Farben der Liste.
@@ -1210,12 +1341,14 @@ class _ChatPageState extends State<ChatPage> {
         }
         final content = Column(children: [
           if (day != null) _DayMark(day),
+          if (banner != null) _UnreadMark(banner.count, more: banner.more),
           _Choosable(
               on: choosing,
               marked: marked,
               onTap: () => _mark(row),
               child: ColoredBox(
-              color: found ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.18) : Colors.transparent,
+              key: _spots[id] ??= GlobalKey(),
+              color: found || hit ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.18) : Colors.transparent,
               child: MessageBubble(
                   event: e,
                   stack: row.length > 1 ? row.reversed.toList() : const [],
@@ -1237,6 +1370,7 @@ class _ChatPageState extends State<ChatPage> {
                   bookmarked: bookmarked,
                   onName: private ? () => _sender(e) : null,
                   onLive: Device.android ? () => _showLive(e) : null,
+                  onQuote: e.inReplyToEventId() == null ? null : () => _toQuoted(e),
                   onReply: canReply ? () => _startReply(e) : null,
                   onActions: () => _actions(e, row),
                   onOpen: () => _open(e),
@@ -1246,14 +1380,67 @@ class _ChatPageState extends State<ChatPage> {
             key: found ? _target : ValueKey(id), isNew: () => _fresh.remove(id), own: e.senderId == e.room.client.userID, child: content);
         if (keep) _rows[id] = (from, built);
         return built;
-      },
-    );
+    }
+
+    return NotificationListener<ScrollMetricsNotification>(
+        // Kommt unten etwas dazu, ändert sich der Abstand zum Ende auch ohne Scrollen.
+        onNotification: (n) {
+          if (n.depth == 0) _checkEnd();
+          return false;
+        },
+        child: Opacity(
+            // Bis die Stelle erreicht ist, würden die Zeilen nur springen.
+            opacity: below > 0 && !all ? 0 : 1,
+            child: CustomScrollView(
+                controller: _scroll,
+                reverse: true,
+                center: _scroll.older,
+                semanticChildCount: shown,
+                // Rund um eine Fundstelle wird alles aufgebaut, damit sie anspringbar ist.
+                // Sonst etwas mehr als üblich im Voraus, damit Bilder schon geladen sind,
+                // wenn sie ins Bild kommen. Während der Chat hereinkommt, erst nur das
+                // Sichtbare, damit der Übergang nicht stockt.
+                scrollCacheExtent: ScrollCacheExtent.pixels(_found != null ? 20000 : _entered ? 1000 : 0),
+                slivers: [
+                  SliverPadding(
+                      padding: EdgeInsets.only(bottom: below > 0 ? 8 : 0),
+                      sliver: SliverList.builder(
+                          itemCount: math.min(below, shown),
+                          // Kommt eine Nachricht dazu, wandern die Zeilen mit, statt alle neu
+                          // aufgebaut zu werden und ihre Bilder neu zu laden.
+                          findChildIndexCallback: (k) =>
+                              switch (place(k)) { final i? when i < below => below - 1 - i, _ => null },
+                          itemBuilder: (_, i) => line(below - 1 - i))),
+                  SliverPadding(
+                      key: _scroll.older,
+                      padding: EdgeInsets.only(top: 8, bottom: below > 0 ? 0 : 8),
+                      sliver: SliverList.builder(
+                          itemCount: math.max(0, shown - below),
+                          findChildIndexCallback: (k) =>
+                              switch (place(k)) { final i? when i >= below => i - below, _ => null },
+                          itemBuilder: (_, i) => line(below + i))),
+                ])));
+  }
+
+  /// Die Zeilen des Verlaufs, neueste zuerst. Ein Stapel endet an der Grenze zum Ungelesenen.
+  List<List<Event>> _rowsOf(List<Event> events) {
+    final at = _unread == null ? -1 : events.indexWhere((e) => e.eventId == _unread!.event);
+    if (at < 0) return groupMedia(events, _display);
+    return [...groupMedia(events.sublist(0, at + 1), _display), ...groupMedia(events.sublist(at + 1), _display)];
+  }
+
+  /// Die Stelle zum Weiterlesen ist erreicht, ab jetzt bestimmt der Nutzer.
+  void _opened() {
+    if (!mounted || !_scroll.opening) return;
+    _scroll.opening = false;
+    _checkEnd();
+    _moreIfNear();
   }
 
   void _reveal(int rows) {
     if (!mounted || _entered || _revealed >= rows) return;
     // Ist der Bildschirm voll, baut die Liste von selbst nichts weiter auf.
-    final full = _scroll.hasClients && _scroll.position.maxScrollExtent > 0;
+    final full = _scroll.hasClients && _scroll.position.maxScrollExtent > _scroll.position.minScrollExtent;
     setState(() => _revealed = full ? rows : math.min(rows, _revealed + _step));
   }
 
@@ -1265,7 +1452,15 @@ class _ChatPageState extends State<ChatPage> {
   void _notice(List<List<Event>> rows) {
     final before = _newest;
     _newest = rows.first.first;
-    if (before == null || _found != null || !_atEnd.value) return;
+    if (before == null || _found != null) return;
+    if (!_atEnd.value) {
+      // Wer mitten im Ungelesenen antwortet, will die eigene Nachricht auch sehen.
+      final sent = _newest!;
+      if (sent.status.isSending && _rowId([sent]) != _rowId([before])) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => mounted ? _toEnd() : null);
+      }
+      return;
+    }
     final added = rows.takeWhile((r) => r.last.originServerTs.isAfter(before.originServerTs)).map(_rowId).toList();
     if (added.length <= 3) _fresh.addAll(added.where((id) => !_rows.containsKey(id)));
   }
@@ -1410,5 +1605,24 @@ class _DayMark extends StatelessWidget {
             child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
                 child: Text(text, style: t.textTheme.labelMediumStrong?.copyWith(color: t.colorScheme.onSurfaceVariant)))));
+  }
+}
+
+/// Steht zwischen der letzten gelesenen und der ersten ungelesenen Nachricht.
+class _UnreadMark extends StatelessWidget {
+  const _UnreadMark(this.count, {required this.more});
+  final int count;
+  final bool more;
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context), s = t.colorScheme;
+    return Container(
+        width: double.infinity,
+        margin: const EdgeInsets.symmetric(vertical: 8),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        color: s.secondaryContainer,
+        child: Text(count == 1 && !more ? tr('1 new message') : tr('{0} new messages', ['$count${more ? '+' : ''}']),
+            textAlign: TextAlign.center,
+            style: t.textTheme.labelMediumStrong?.copyWith(color: s.onSecondaryContainer)));
   }
 }
