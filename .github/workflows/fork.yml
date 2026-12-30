@@ -73,6 +73,8 @@ jobs:
           BUILD: ${{ steps.merge.outputs.build }}
           RUN: ${{ github.run_number }}
         run: |
+          # The Android lint needs Java 21, 17 crashes in it.
+          export JAVA_HOME="$JAVA_HOME_21_X64"
           flutter pub get --enforce-lockfile
           flutter analyze
           flutter test
