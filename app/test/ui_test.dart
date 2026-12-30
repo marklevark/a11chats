@@ -1301,6 +1301,54 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Uhrzeit und Häkchen stehen rechts, auch wenn etwas anderes breiter ist als der Text', (t) async {
+    const long = 'Eine deutlich längere Nachricht';
+    final r = rooms[0];
+    Event ok({bool own = false, String? to}) => Event.fromJson({
+          ...text(r, r'$ok', 'Ok', 22, own: own).toJson(),
+          'content': {
+            'msgtype': 'm.text',
+            'body': 'Ok',
+            if (to != null) 'm.relates_to': {'m.in_reply_to': {'event_id': to}}
+          }
+        }, r);
+    c.db.events[r.id] = [text(r, r'$lang', long, 1)];
+    final timeline = await r.getTimeline();
+    Future<void> right(String reason, Event e, {bool name = false, String? translation}) async {
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: MessageBubble(
+                  key: UniqueKey(),
+                  event: e,
+                  timeline: timeline,
+                  receipts: ReadReceipts(timeline),
+                  theme: ThemeSettings(prefs),
+                  first: true,
+                  showName: name,
+                  translation: translation,
+                  onReply: null,
+                  onActions: () {},
+                  onOpen: () {},
+                  onReact: (_, _) {}))));
+      await settle(t);
+      const padding = EdgeInsets.fromLTRB(10, 6, 10, 5);
+      final box = t.getRect(find.byWidgetPredicate((w) => w is Container && w.padding == padding));
+      // Dieselbe Uhrzeit hält unsichtbar im Text den Platz frei, die sichtbare kommt danach.
+      final info = t.getRect(find.ancestor(of: find.text('12:22'), matching: find.byType(Row)).last);
+      expect(info.right, moreOrLessEquals(box.right - padding.right), reason: reason);
+      expect(info.bottom, moreOrLessEquals(box.bottom - padding.bottom), reason: reason);
+    }
+
+    await right('ohne alles', ok());
+    await right('Zitat', ok(to: r'$lang'));
+    await right('Zitat, eigene', ok(own: true, to: r'$lang'));
+    await right('Name', ok(), name: true);
+    await right('kurze Übersetzung', text(r, r'$ok', long, 22), translation: 'Ok');
+    await right('Zitat und Übersetzung', ok(to: r'$lang'), translation: 'Ja');
+    timeline.cancelSubscriptions();
+    await close(t);
+  });
+
   testWidgets('Ein Tipp auf das Zitat springt zur zitierten Nachricht, eine angefangene Antwort bleibt', (t) async {
     final r = rooms[0];
     Event answer(String id, String to, int minute) => Event.fromJson({
