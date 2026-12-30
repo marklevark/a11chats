@@ -466,6 +466,21 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Eine Liste geht im Feld weiter, der leere letzte Punkt wird nicht gesendet', (t) async {
+    await chat(t);
+    await t.enterText(field, '1. Milch');
+    await t.enterText(field, '1. Milch\n');
+    expect(typed(t), '1. Milch\n2. ');
+    await t.enterText(field, '1. Milch\n2. Brot');
+    await t.enterText(field, '1. Milch\n2. Brot\n');
+    expect(typed(t), '1. Milch\n2. Brot\n3. ');
+    await t.sendKeyEvent(LogicalKeyboardKey.enter);
+    await settle(t);
+    expect(rooms[0].sent.single['body'], '1. Milch\n2. Brot');
+    expect(typed(t), '');
+    await close(t);
+  });
+
   testWidgets('/ am Anfang fügt einen Textbaustein ein', (t) async {
     await t.runAsync(() async {
       await account.store.setSnippet(null, 'Melde mich später');

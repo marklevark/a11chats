@@ -16,6 +16,7 @@ import '../core/files.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/link_draft.dart';
+import '../core/lists.dart';
 import '../core/mentions.dart';
 import '../core/networks.dart';
 import '../core/outbox.dart';
@@ -251,7 +252,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   }
 
   Future<void> _send() async {
-    final text = widget.input.text.trim();
+    final text = finishedText(widget.input.text);
     if (text.isEmpty) return;
     final reply = widget.reply, edit = widget.edit;
     final room = _room, content = textContent(room, text, picked: _named, inReplyTo: reply);
@@ -264,7 +265,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   }
 
   Future<void> _plan() async {
-    final text = widget.input.text.trim();
+    final text = finishedText(widget.input.text);
     if (text.isEmpty) return _say(tr('Write the message first, then pick a time.'));
     final room = _room, reply = widget.reply;
     final at = await pickMoment(context);
@@ -311,7 +312,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
       });
 
   Future<void> _planFiles(FileType type) async {
-    final room = _room, reply = widget.reply, text = widget.input.text.trim();
+    final room = _room, reply = widget.reply, text = finishedText(widget.input.text);
     final picked = await FilePicker.pickFiles(type: type);
     if (picked.isEmpty || !mounted) return;
     final at = await pickMoment(context);
@@ -438,7 +439,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
             title: room.title,
             photos: room.canSendType(MessageTypes.Image),
             videos: _films(room),
-            caption: typed.trim(),
+            caption: finishedText(typed),
             onGallery: () => _files(FileType.media)));
     widget.focus.unfocus();
     final shots = await Navigator.of(context).push(page);
@@ -735,6 +736,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                                                 child: TextField(
                                                     controller: widget.input,
                                                     focusNode: widget.focus,
+                                                    inputFormatters: const [ListFormatter()],
                                                     contentInsertionConfiguration: ContentInsertionConfiguration(
                                                         // Der erste Eintrag bringt Tastaturen dazu, Sticker wie für WhatsApp zu liefern.
                                                         allowedMimeTypes: const [
