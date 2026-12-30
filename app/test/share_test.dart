@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/share_page.dart';
 import 'package:a11chats/core/device.dart';
+import 'package:a11chats/core/files.dart';
 import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/core/link_draft.dart';
 import 'package:a11chats/core/outbox.dart';
@@ -210,6 +211,27 @@ void main() {
       expect(a.sent, ['foto.jpg m.image Schau mal']);
       expect(result, isTrue);
       expect(File(copies.values.single!).existsSync(), isFalse, reason: 'die Zwischendatei ist weg');
+    });
+
+    testWidgets('Im Browser Geteiltes liegt schon bereit, zu Großes bleibt weg', (t) async {
+      final a = room('a', 'Anna', 'whatsapp');
+      LocalFile local(String name, String mime, {int size = 3}) =>
+          LocalFile(name, mime: mime, length: () async => size, read: () async => picture);
+      await open(
+          t,
+          Shared(files: [
+            SharedFile.local(local('foto.png', 'image/png')),
+            SharedFile.local(local('film.mp4', 'video/mp4', size: uploadLimit + 1)),
+            SharedFile.local(local('notiz', '')),
+          ]),
+          [a]);
+      expect(find.byType(Image), findsOneWidget);
+      await t.tap(find.byTooltip('Send'));
+      await settle(t);
+      expect(a.sent, hasLength(2));
+      expect(a.sent.first, 'foto.png m.image null');
+      expect(copies, isEmpty);
+      expect(find.textContaining('film.mp4 is too large'), findsOneWidget);
     });
 
     testWidgets('Mehrere Dateien an mehrere Chats, der Text folgt einmal', (t) async {

@@ -27,6 +27,24 @@ final _shown = <String, Notification>{};
 
 void Function(String tag, String action, String text) _onClick = (_, _, _) {};
 
+/// Was eine andere App geteilt hat und noch niemand abgeholt hat.
+({String text, List<LocalFile> files})? _shared;
+void Function() _onShared = () {};
+
+/// Meldet, dass über das Teilen-Menü etwas ankam, abzuholen mit [takeShared]. Gehört vor [onNotification].
+void onShared(void Function() arrived) => _onShared = arrived;
+
+({String text, List<LocalFile> files})? takeShared() {
+  final shared = _shared;
+  _shared = null;
+  return shared;
+}
+
+LocalFile _local(File f) => LocalFile(f.name,
+    mime: f.type,
+    length: () async => f.size,
+    read: () async => (await f.arrayBuffer().toDart).toDart.asUint8List());
+
 /// Meldet Klicks auf Benachrichtigungen. [action] ist reply, read oder leer, [text] die Antwort.
 void onNotification(void Function(String tag, String action, String text) clicked) {
   _onClick = clicked;
@@ -36,6 +54,10 @@ void onNotification(void Function(String tag, String action, String text) clicke
       ((MessageEvent e) {
         final d = e.data as JSObject;
         String text(String key) => (d[key] as JSString?)?.toDart ?? '';
+        if (d.has('shared')) {
+          _shared = (text: text('shared'), files: [for (final f in (d['files'] as JSArray<File>).toDart) _local(f)]);
+          return _onShared();
+        }
         clicked(text('tag'), text('action'), text('text'));
       }).toJS);
   _worker.ignore();
@@ -94,6 +116,43 @@ Future<void> closeAll() async {
 }
 
 void reload() => window.location.reload();
+
+int? _badge;
+
+/// Zeigt am Symbol der installierten App und im Titel des Tabs, wie viele Chats ungelesen sind.
+void badge(int count) {
+  // Flutter setzt den Titel bei jedem Aufbau der App zurück, deshalb jedes Mal.
+  final title = count == 0 ? 'A11Chats' : '($count) A11Chats';
+  if (document.title != title) document.title = title;
+  if (count == _badge || !window.navigator.has('setAppBadge')) return;
+  _badge = count;
+  (count == 0 ? window.navigator.clearAppBadge() : window.navigator.setAppBadge(count)).toDart.ignore();
+}
+
+/// Kann der Browser diese Art Datei selbst anzeigen? Nur PDF: Eine fremde Webseite oder SVG liefe mit den Rechten
+/// der App und käme an alle Nachrichten.
+bool canView(String mime) => mime == 'application/pdf' && window.navigator.pdfViewerEnabled;
+
+/// Zeigt ein PDF in einem neuen Tab. Der geht sofort auf, nach dem Laden hielte ihn der Browser für Werbung.
+/// Liefert false, wenn er ihn trotzdem sperrt.
+Future<bool> viewPdf(Future<Uint8List> Function() load) async {
+  final tab = window.open('', '_blank');
+  if (tab == null) return false;
+  try {
+    final url = objectUrl(await load(), 'application/pdf');
+    tab.location.href = url;
+    // Bis der Tab zu ist, braucht er die Adresse noch, etwa zum Speichern.
+    Timer.periodic(const Duration(seconds: 5), (t) {
+      if (!tab.closed) return;
+      t.cancel();
+      dropUrl(url);
+    });
+    return true;
+  } catch (_) {
+    tab.close();
+    rethrow;
+  }
+}
 
 /// Ein Rechtsklick gehört der App, sonst läge das Menü des Browsers über ihrem. In Textfeldern
 /// bleibt es: Dort bietet es Einfügen und die Rechtschreibprüfung an.
@@ -171,10 +230,7 @@ void Function() onDroppedFiles(
       if (item.webkitGetAsEntry()?.isDirectory ?? false) {
         folders = true;
       } else if (item.getAsFile() case final f?) {
-        files.add(LocalFile(f.name,
-            mime: f.type,
-            length: () async => f.size,
-            read: () async => (await f.arrayBuffer().toDart).toDart.asUint8List()));
+        files.add(_local(f));
       }
     }
     take(files, folders: folders);

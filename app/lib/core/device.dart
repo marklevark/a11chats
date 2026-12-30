@@ -14,9 +14,16 @@ import 'browser_stub.dart' if (dart.library.js_interop) 'browser.dart' as web;
 
 /// Eine Datei, die eine andere App teilt. Gelesen wird sie erst beim Senden.
 class SharedFile {
-  const SharedFile(this.uri, this.name, this.mime);
+  const SharedFile(this.uri, this.name, this.mime) : local = null;
+
+  /// Im Browser liegt die Datei schon bereit und hat keine Adresse.
+  SharedFile.local(LocalFile this.local)
+      : uri = '',
+        name = local.name,
+        mime = local.mime.isEmpty ? null : local.mime;
   final String uri, name;
   final String? mime;
+  final LocalFile? local;
 
   /// Art der Nachricht, die daraus wird, etwa m.image.
   String get type => MatrixFile.msgTypeFromMime(mime ?? '');
@@ -52,7 +59,10 @@ class Shared {
 /// und Hintergrunddienst, dort sind die Aufrufe wirkungslos.
 class Device {
   Device._() {
-    if (kIsWeb) web.onNotification(clicked);
+    if (kIsWeb) {
+      web.onShared(() => _shared.add(null));
+      web.onNotification(clicked);
+    }
     if (!android) return;
     _channel.setMethodCallHandler((c) async {
       final a = (c.arguments as Map?)?.cast<String, dynamic>() ?? const {};
@@ -216,14 +226,34 @@ class Device {
       web.onDroppedFiles(over: over, out: out, take: take);
 
   /// Holt ab, was zuletzt geteilt wurde, höchstens einmal.
-  Future<Shared?> takeShared() async => switch (await _call<Map<Object?, Object?>>('takeShared')) {
-        final m? => Shared.fromMap(m),
-        null => null,
+  Future<Shared?> takeShared() async {
+    if (web.takeShared() case final s?) {
+      return Shared(text: s.text, files: [for (final f in s.files) SharedFile.local(f)]);
+    }
+    return switch (await _call<Map<Object?, Object?>>('takeShared')) {
+      final m? => Shared.fromMap(m),
+      null => null,
+    };
+  }
+
+  /// Liest eine geteilte Datei, oder liefert null, wenn sie größer als [limit] ist.
+  Future<Uint8List?> readShared(SharedFile f, int limit) async {
+    if (f.local case final l?) return (await l.length() ?? 0) > limit ? null : await l.read();
+    final path = await _call<String>('copyShared', {'uri': f.uri, 'limit': limit});
+    return path == null ? null : await takeFile(path);
+  }
+
+  Future<Uint8List?> sharedThumbnail(SharedFile f) async => switch (f.local) {
+        final l? => l.picture ? await readShared(f, uploadLimit) : null,
+        null => await _call('sharedThumbnail', {'uri': f.uri}),
       };
 
-  /// Kopiert eine geteilte Datei und liefert den Pfad, oder null, wenn sie größer als [limit] ist.
-  Future<String?> copyShared(SharedFile f, int limit) => _call('copyShared', {'uri': f.uri, 'limit': limit});
-  Future<Uint8List?> sharedThumbnail(SharedFile f) => _call('sharedThumbnail', {'uri': f.uri});
+  /// Zeigt im Browser, wie viele Chats ungelesen sind. Android zählt am App-Symbol die Benachrichtigungen.
+  void badge(int count) => web.badge(count);
+
+  /// Zeigt der Browser diese Art Datei selbst an? Dann öffnet [viewPdf] sie in einem neuen Tab.
+  bool canView(String mime) => web.canView(mime);
+  Future<bool> viewPdf(Future<Uint8List> Function() load) => web.viewPdf(load);
 
   /// Erstes Bild eines aufgenommenen Videos als JPEG.
   Future<Uint8List?> videoFrame(String path) => _call('videoFrame', {'path': path});

@@ -1,7 +1,7 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
@@ -761,7 +761,7 @@ class _ChatPageState extends State<ChatPage> {
                   collapsed: store.collapsed.contains(e.room.id),
                   bookmarked: row.any((x) => store.isBookmarked(x.eventId)),
                   selectable: true,
-                  onLive: Device.android ? closing(() => _showLive(e)) : null,
+                  onLive: _live(e) ? closing(() => _showLive(e)) : null,
                   onQuote: e.inReplyToEventId() == null ? null : closing(() => _toQuoted(e)),
                   onReply: null,
                   onOpen: closing(() => _open(e)),
@@ -1059,6 +1059,10 @@ class _ChatPageState extends State<ChatPage> {
       });
 
   Future<void> _call({required bool video}) => _try(() => callContact(_room.network?.id, _contact, video: video));
+
+  /// Lässt sich ein Live-Standort im Original verfolgen? Im Browser geht das nur bei Telegram, und eine App,
+  /// die sich ohne den Chat öffnen ließe, gibt es dort nicht.
+  bool _live(Event e) => Device.android || kIsWeb && e.room.network?.id == 'telegram' && e.room.isDirectChat;
 
   /// Einen Live-Standort zeigt nur die Original-App.
   Future<void> _showLive(Event e) => _try(() async {
@@ -1496,7 +1500,7 @@ class _ChatPageState extends State<ChatPage> {
                   collapsed: small.contains(e.room.id),
                   bookmarked: bookmarked,
                   onName: private ? () => _sender(e) : null,
-                  onLive: Device.android ? () => _showLive(e) : null,
+                  onLive: _live(e) ? () => _showLive(e) : null,
                   onQuote: e.inReplyToEventId() == null ? null : () => _toQuoted(e),
                   onReply: canReply ? () => _startReply(e) : null,
                   onActions: () => _actions(e, row),

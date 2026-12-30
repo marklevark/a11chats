@@ -33,11 +33,11 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Take photos and videos right in the chat, then crop, draw, add text and a caption before sending
 - @mentions in groups, with notifications only for mentions if you like
 - Drafts and text snippets
-- Drag files into a chat on the web
+- On the web, drag files into a chat, open PDFs in a new tab and see the number of unread chats on the tab and app icon
 - Link previews are sent along. Your phone loads them directly from the website while you write, never through a third party. The web app gets them through your own server
 - Send your current location in WhatsApp, Telegram and Signal, and see received locations on a map. The app loads the map images directly from OpenStreetMap, the web app gets them through your own server
 - Scheduled messages, photos and files that go out even if your phone is off
-- Share from other apps, with your most used chats right in the Android share menu
+- Share from other apps, with your most used chats right in the Android share menu. The web app appears there too once it is installed, if the browser supports it
 - Copy contacts to your address book and start calls in the original app
 - [Themes](#themes) with customizable colors, bubbles and backgrounds. The app is available in English and German
 

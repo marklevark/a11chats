@@ -9,6 +9,7 @@ import 'package:a11chats/chats/chats_page.dart';
 import 'package:a11chats/chats/link_preview.dart';
 import 'package:a11chats/chats/links.dart';
 import 'package:a11chats/core/ai.dart';
+import 'package:a11chats/core/background.dart';
 import 'package:a11chats/core/contacts.dart';
 import 'package:a11chats/core/format.dart';
 import 'package:a11chats/core/fuzzy.dart';
@@ -281,6 +282,13 @@ void main() {
     ];
     List<String> names(Set<String> f, {String q = '', Set<String> snoozed = const {}}) =>
         [for (final r in filterRooms(rooms, filters: f, query: q, snoozed: snoozed)) r.title]..sort();
+    // Emil ist archiviert.
+    List<String> alone(String id) => [id];
+    expect(Background.unreadChats(rooms, snoozed: const {}, personOf: alone), 3);
+    expect(Background.unreadChats(rooms, snoozed: {rooms[3].id}, personOf: alone), 2);
+    final person = [rooms[0].id, rooms[1].id];
+    expect(Background.unreadChats(rooms, snoozed: const {}, personOf: (id) => person.contains(id) ? person : [id]), 2,
+        reason: 'Zusammengefasste Chats zählen einmal');
     expect(names({}), ['Anna', 'Bernd', 'Clara', 'Dora', 'Müller']);
     expect(names({'net:whatsapp', 'net:signal'}), ['Anna', 'Bernd', 'Clara', 'Müller']);
     expect(names({'net:whatsapp', 'net:signal', 'unread'}), ['Anna', 'Bernd']);

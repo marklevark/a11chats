@@ -141,8 +141,18 @@ bool _isFile(Event e) =>
 bool isGifVideo(Event e) => e.messageType == MessageTypes.Video && e.infoMap['fi.mau.gif'] == true;
 
 /// Öffnet einen Anhang, der schon gespeichert ist. Sonst oder wenn er inzwischen gelöscht wurde, wird er gespeichert.
+/// Im Browser geht ein PDF in einem neuen Tab auf, alles andere wird heruntergeladen.
 Future<void> openAttachment(BuildContext context, Event e) async {
   final messenger = ScaffoldMessenger.of(context);
+  if (Device.instance.canView(e.attachmentMimetype)) {
+    try {
+      if (await Device.instance.viewPdf(() async => (await loadAttachment(e)).bytes)) return;
+    } catch (x, s) {
+      Logs().e('File could not be shown', x, s);
+      messenger.showSnackBar(SnackBar(content: Text(tr('The file couldn\'t be loaded.'))));
+      return;
+    }
+  }
   final opening = await SavedFiles.of[e.room.client]?.open(e.eventId, e.attachmentMimetype);
   switch (opening) {
     case FileOpening.opened:
@@ -335,7 +345,9 @@ class _FileViewState extends State<_FileView> {
                 builder: (_, _) => Text(
                     [
                       if (size != null) fileSize(size),
-                      _saved?.has(event.eventId) ?? false ? tr('tap to open') : tr('tap to save'),
+                      (_saved?.has(event.eventId) ?? false) || Device.instance.canView(event.attachmentMimetype)
+                          ? tr('tap to open')
+                          : tr('tap to save'),
                     ].join(', '),
                     style: t.bodySmall?.copyWith(color: color))),
           ])),

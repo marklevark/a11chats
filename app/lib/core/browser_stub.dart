@@ -9,7 +9,12 @@ Future<void> show(String tag, String title, String body, {Uint8List? picture, St
 Future<List<String>> shown() async => const [];
 Future<void> close(String tag) async {}
 Future<void> closeAll() async {}
+void onShared(void Function() arrived) {}
+({String text, List<LocalFile> files})? takeShared() => null;
 void reload() {}
+void badge(int count) {}
+bool canView(String mime) => false;
+Future<bool> viewPdf(Future<Uint8List> Function() load) async => false;
 void claimRightClick() {}
 void Function() onPastedPicture(bool Function() wanted, void Function(Uint8List) take) => () {};
 void claimDrops() {}

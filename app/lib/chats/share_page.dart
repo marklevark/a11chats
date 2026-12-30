@@ -23,12 +23,12 @@ Future<List<String>> sendShared(Outbox outbox, List<SharedFile> files, String te
     for (final f in files) {
       final Uint8List bytes;
       try {
-        final path = await Device.instance.copyShared(f, uploadLimit);
-        if (path == null) {
+        final read = await Device.instance.readShared(f, uploadLimit);
+        if (read == null) {
           problems.add(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
           continue;
         }
-        bytes = await takeFile(path);
+        bytes = read;
       } catch (e, s) {
         Logs().e('Shared file could not be read', e, s);
         problems.add(tr('{0} couldn\'t be read.', [f.name]));
@@ -167,7 +167,7 @@ class _SharePageState extends State<SharePage> {
                 borderRadius: BorderRadius.circular(16),
                 child: switch (d.data) {
                   final p? => Stack(fit: StackFit.passthrough, children: [
-                      Image.memory(p, fit: fit),
+                      Image.memory(p, fit: fit, errorBuilder: (_, _, _) => const SizedBox.expand()),
                       if (video) const Positioned.fill(child: Icon(Icons.play_circle, size: 48, color: Colors.white)),
                     ]),
                   null => ColoredBox(

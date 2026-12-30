@@ -2,11 +2,13 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chats/avatar.dart';
+import '../chats/chats_page.dart' show filterRooms, groupPeople;
 import '../chats/media.dart';
 import 'account.dart';
 import 'ai.dart';
@@ -36,6 +38,7 @@ class Background {
       account.client.onSync.stream.listen(_clear),
       account.client.onSync.stream.listen((_) => _seen()),
       account.client.onSync.stream.listen((_) => _previews()),
+      if (kIsWeb) account.client.onSync.stream.listen((_) => _badge()),
     ];
     for (final e in missed) {
       _track(_notify(e));
@@ -43,6 +46,10 @@ class Background {
     _track(_restoreShown());
     account.store.addListener(_setAlarm);
     _setAlarm();
+    if (kIsWeb) {
+      account.store.addListener(_badge);
+      account.client.roomsLoading?.then((_) => _badge()).ignore();
+    }
     _previews();
     _targets.refresh();
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -114,6 +121,13 @@ class Background {
       await Future.wait([..._open]).timeout(end.difference(DateTime.now()), onTimeout: () => const []);
     }
   }
+
+  void _badge() => _closed ? null : Device.instance.badge(unreadChats(account.client.rooms,
+      snoozed: {...account.store.snoozed.keys.where(account.store.isSnoozed)}, personOf: account.store.personOf));
+
+  /// Chats, in denen etwas Neues wartet, ohne stumme, archivierte und zurückgestellte. Zusammengefasste zählen einmal.
+  static int unreadChats(List<Room> all, {required Set<String> snoozed, required List<String> Function(String id) personOf}) =>
+      groupPeople([for (final r in filterRooms(all, snoozed: snoozed)) if (r.isUnread && !r.muted) r], all, personOf).length;
 
   DateTime? _alarm;
 
@@ -341,6 +355,10 @@ class Background {
     _closed = true;
     _clock.cancel();
     account.store.removeListener(_setAlarm);
+    if (kIsWeb) {
+      account.store.removeListener(_badge);
+      Device.instance.badge(0);
+    }
     _prefs.remove(_sinceKey).ignore();
     _targets.dispose();
     for (final s in _subs) {
