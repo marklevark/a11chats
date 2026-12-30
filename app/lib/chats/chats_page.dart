@@ -18,6 +18,7 @@ import '../core/search.dart';
 import '../core/shortcuts.dart';
 import '../motion.dart';
 import '../parts.dart';
+import '../sheet.dart';
 import '../theme.dart';
 import '../update_page.dart';
 import 'avatar.dart';
@@ -350,9 +351,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
         run: _do);
   }
 
-  Future<void> _menu(Room r) => showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
+  Future<void> _menu(Room r) => showSheet<void>(context,
         isScrollControlled: true,
         builder: (c) {
           final snoozed = widget.account.store.isSnoozed(r.id), unread = _unread.has(r);

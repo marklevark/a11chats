@@ -13,6 +13,7 @@ import '../core/i18n.dart';
 import '../core/sticker.dart';
 import '../core/store.dart';
 import '../parts.dart';
+import '../sheet.dart';
 import 'media.dart';
 import 'sticker_import.dart';
 
@@ -119,9 +120,7 @@ class _StickerSheetState extends State<StickerSheet> {
 
   Future<void> _menu(Map<String, dynamic> item) async {
     final favorite = Store.isFavorite(item);
-    final action = await showModalBottomSheet<Future<void> Function()>(
-        context: context,
-        showDragHandle: true,
+    final action = await showSheet<Future<void> Function()>(context,
         builder: (c) => SafeArea(
                 child: Column(mainAxisSize: MainAxisSize.min, children: [
               ListTile(

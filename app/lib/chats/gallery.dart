@@ -10,6 +10,7 @@ import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../parts.dart';
+import '../sheet.dart';
 import 'links.dart';
 import 'media.dart';
 
@@ -407,10 +408,8 @@ class _MediaViewerState extends State<MediaViewer> {
   }
 
   Future<void> _moreEmojis(Event e) async {
-    final pick = await showModalBottomSheet<String>(
-        context: context,
+    final pick = await showSheet<String>(context,
         backgroundColor: _menu,
-        showDragHandle: true,
         builder: (c) => SafeArea(
             child: GridView.extent(
                 shrinkWrap: true,

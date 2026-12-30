@@ -1,6 +1,7 @@
 import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -110,13 +111,17 @@ Future<Uint8List> loadStored(Client client, Map<String, dynamic> content) => loa
     'sticker-${(content['file'] as Map?)?['url'] ?? content['url']}',
     content.cast<String, Object?>());
 
-Future<void> saveAttachment(BuildContext context, Event e) async {
+/// Liefert false, wenn jemand beim Speicherort abgebrochen hat.
+Future<bool> saveAttachment(BuildContext context, Event e) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final f = await loadAttachment(e);
-    await FilePicker.saveFile(fileName: f.name, bytes: f.bytes);
+    final saved = await FilePicker.saveFile(fileName: f.name, bytes: f.bytes);
+    // Im Browser gibt es kein Abbrechen.
+    return kIsWeb || saved != null;
   } catch (_) {
     messenger.showSnackBar(SnackBar(content: Text(tr('The file couldn\'t be loaded.'))));
+    return true;
   }
 }
 

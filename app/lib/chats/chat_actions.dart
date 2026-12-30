@@ -9,6 +9,7 @@ import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
+import '../sheet.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'chats_page.dart' show filterRooms;
@@ -51,9 +52,7 @@ Future<void> setNotify(AccountService account, Room r, Notify n) async {
 Future<void> chooseNotify(BuildContext context, AccountService account, Room r) async {
   if (!r.isGroup) return toggleMute(r);
   final now = notifyOf(account, r);
-  final pick = await showModalBottomSheet<Notify>(
-      context: context,
-      showDragHandle: true,
+  final pick = await showSheet<Notify>(context,
       isScrollControlled: true,
       builder: (c) => SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [
@@ -156,9 +155,7 @@ Future<void> snoozeChat(BuildContext context, AccountService account, Room r) as
     }
     return;
   }
-  final pick = await showModalBottomSheet<DateTime Function()?>(
-      context: context,
-      showDragHandle: true,
+  final pick = await showSheet<DateTime Function()?>(context,
       isScrollControlled: true,
       builder: (c) => SafeArea(
               child: Column(mainAxisSize: MainAxisSize.min, children: [

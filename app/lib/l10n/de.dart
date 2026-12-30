@@ -125,6 +125,7 @@ const de = <String, String>{
   'The file couldn\'t be loaded.': 'Die Datei konnte nicht geladen werden.',
   'Sticker': 'Sticker',
   '{0} photos and videos': '{0} Fotos und Videos',
+  'Save all': 'Alle speichern',
   'Save video': 'Video speichern',
   'Show in chat': 'Im Chat zeigen',
   'Forward': 'Weiterleiten',

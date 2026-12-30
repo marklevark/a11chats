@@ -23,6 +23,7 @@ import 'package:a11chats/planned_page.dart';
 import 'package:a11chats/theme.dart';
 // ignore: depend_on_referenced_packages
 import 'package:camera_platform_interface/camera_platform_interface.dart' show CameraPlatform;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1232,6 +1233,135 @@ void main() {
     await close(t);
   });
 
+  group('Menüs von unten', () {
+    final menu = find.byType(BottomSheet);
+
+    /// Zieht in kleinen Schritten wie ein Finger. Das letzte Stück ist langsam, damit kein Schwung bleibt.
+    Future<void> pull(WidgetTester t, Offset from, List<double> steps) async {
+      final g = await t.startGesture(from);
+      for (final y in steps) {
+        for (var i = 0; i < 10; i++) {
+          await g.moveBy(Offset(0, y / 10));
+          await t.pump(const Duration(milliseconds: 40));
+        }
+      }
+      await t.pump(const Duration(milliseconds: 300));
+      await g.up();
+      await settle(t);
+    }
+
+    testWidgets('Herunterstreichen schließt auch ein Menü, das selbst scrollt', (t) async {
+      await list(t);
+      t.view.physicalSize = const Size(420, 380);
+      await t.pump();
+      await t.longPress(find.text('Familie'));
+      await settle(t);
+      final scroll = find.descendant(of: menu, matching: find.byType(Scrollable));
+      ScrollPosition at() => t.state<ScrollableState>(scroll).position;
+      expect(at().maxScrollExtent, greaterThan(50), reason: 'sonst prüft der Test nichts');
+      final middle = t.getCenter(scroll), top = t.getTopLeft(menu).dy;
+
+      // Ein kurzes Stück federt zurück.
+      await pull(t, middle, [60]);
+      expect(t.getTopLeft(menu).dy, top);
+
+      // Hinunter und wieder hinauf: erst geht das Menü auf, dann scrollt die Liste.
+      await pull(t, middle, [80, -160]);
+      expect(t.getTopLeft(menu).dy, top);
+      expect(at().pixels, greaterThan(20));
+
+      // Von weiter unten führt dieselbe Geste nur an den Anfang der Liste.
+      await pull(t, middle, [300]);
+      expect(menu, findsOneWidget);
+      expect(at().pixels, 0);
+
+      await t.fling(scroll, const Offset(0, 120), 1500);
+      await settle(t);
+      expect(menu, findsNothing);
+
+      await t.longPress(find.text('Familie'));
+      await settle(t);
+      await pull(t, middle, [320]);
+      expect(menu, findsNothing);
+      await close(t);
+    });
+
+    testWidgets('Auch die Sticker schließen sich so', (t) async {
+      await chat(t);
+      await t.tap(find.byTooltip('Stickers and GIFs'));
+      await settle(t);
+      await t.fling(find.descendant(of: menu, matching: find.byType(CustomScrollView)), const Offset(0, 150), 1500);
+      await settle(t);
+      expect(menu, findsNothing);
+      await close(t);
+    });
+
+    testWidgets('Medien lassen sich aus dem Menü speichern, ein Stapel im Ganzen', (t) async {
+      final before = FilePickerPlatform.instance;
+      addTearDown(() => FilePickerPlatform.instance = before);
+      final disk = FilePickerPlatform.instance = _Disk();
+      final r = rooms[0];
+      Event file(String id, String type, String name, int minute) => Event.fromJson({
+            ...text(r, id, name, minute).toJson(),
+            'content': {
+              'msgtype': type,
+              'body': name,
+              'url': 'mxc://example.org/$name',
+              'info': {'size': 10}
+            }
+          }, r);
+      c.db.events[r.id] = [
+        for (var i = 3; i > 0; i--) file('\$s$i', 'm.image', 's$i.png', 20 + i),
+        text(r, r'$text', 'Hallo', 12),
+        file(r'$pdf', 'm.file', 'plan.pdf', 11),
+        file(r'$bild', 'm.image', 'bild.png', 1),
+      ];
+      final png = Uint8List.fromList(img.encodePng(img.Image(width: 4, height: 4)));
+      for (final name in ['s1.png', 's2.png', 's3.png', 'plan.pdf', 'bild.png']) {
+        c.db.files[Uri.parse('mxc://example.org/$name')] = png;
+      }
+      Future<void> menuOf(String id) async {
+        t.widget<MessageBubble>(bubble(id)).onActions();
+        await settle(t);
+      }
+
+      Future<void> tap(String label) async {
+        await t.ensureVisible(find.text(label));
+        await t.tap(find.text(label));
+        await settle(t);
+      }
+
+      await chat(t);
+      await menuOf(r'$bild');
+      await tap('Save');
+      await menuOf(r'$pdf');
+      await tap('Save');
+      expect(disk.names, ['bild.png', 'plan.pdf']);
+
+      await menuOf(r'$text');
+      expect(find.text('Save'), findsNothing);
+      await t.tapAt(const Offset(200, 5));
+      await settle(t);
+
+      disk.names.clear();
+      final stack = t.widgetList<MessageBubble>(find.byType(MessageBubble)).singleWhere((b) => b.stack.length == 3);
+      stack.onActions();
+      await settle(t);
+      await tap('Save all');
+      expect(disk.names, ['s1.png', 's2.png', 's3.png'], reason: 'älteste zuerst');
+
+      // Wer abbricht, wird nicht für jedes weitere Bild noch einmal gefragt.
+      disk
+        ..names.clear()
+        ..cancel = true;
+      stack.onActions();
+      await settle(t);
+      await tap('Save all');
+      expect(disk.names, ['s1.png']);
+      await close(t);
+    });
+  });
+
   testWidgets('Ein Lesezeichen ohne Verbindung ist nicht weg und lädt auf Tippen', (t) async {
     await t.runAsync(() => account.store.setBookmark(rooms[0].id, r'$0-b', true));
     rooms[0].offline = true;
@@ -1616,4 +1746,27 @@ class _Crypto extends Fake implements RustLibApi {
 
   @override
   Uint8List crateBindingsHmac({required List<int> key, required List<int> input}) => _mix(key, input);
+}
+
+/// Merkt sich, was gespeichert werden sollte.
+class _Disk extends FilePickerPlatform {
+  final names = <String>[];
+  bool cancel = false;
+  @override
+  Future<Uri?> saveFile({
+    required String fileName,
+    required Uint8List bytes,
+    required String mimeType,
+    String? dialogTitle,
+    String? initialDirectory,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileSaving,
+    DarwinOptions darwinOptions = const DarwinOptions(),
+    WindowsOptions windowsOptions = const WindowsOptions(),
+    LinuxOptions linuxOptions = const LinuxOptions(),
+    WebOptions webOptions = const WebOptions(),
+  }) async {
+    names.add(fileName);
+    return cancel ? null : Uri.parse('content://saved');
+  }
 }

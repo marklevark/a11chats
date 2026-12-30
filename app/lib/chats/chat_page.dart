@@ -25,6 +25,7 @@ import '../core/shortcuts.dart';
 import '../motion.dart';
 import '../parts.dart';
 import '../planned_page.dart';
+import '../sheet.dart';
 import '../theme.dart';
 import 'avatar.dart';
 import 'avatar_preview.dart';
@@ -703,9 +704,7 @@ class _ChatPageState extends State<ChatPage> {
     final text = poll == null && display.messageType == MessageTypes.Text;
     final store = widget.account.store;
     final words = poll == null && !stack && _transcripts[e.eventId]?.text != tr('Converting …') ? _words(e) : null;
-    await showModalBottomSheet<void>(
-        context: context,
-        showDragHandle: true,
+    await showSheet<void>(context,
         isScrollControlled: true,
         builder: (c) {
           Widget item(IconData i, String t, Future<void> Function() f) => ListTile(
@@ -743,6 +742,8 @@ class _ChatPageState extends State<ChatPage> {
                   ? item(Icons.translate, tr('Hide translation'),
                       () async => setState(() => _translations = {..._translations}..remove(e.eventId)))
                   : item(Icons.translate, tr('Translate'), () => _translate(e, words)),
+            if (hasFile(display))
+              item(Icons.download_outlined, stack ? tr('Save all') : tr('Save'), () => _save(row)),
             if (!stack && canForward(display)) item(Icons.forward, tr('Forward'), () => _forward(e)),
             if (e.status.isSynced)
               item(store.isBookmarked(e.eventId) ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
@@ -767,6 +768,13 @@ class _ChatPageState extends State<ChatPage> {
                   child: Text(tr('To convert voice messages to text, add your Groq key in the settings.'))),
           ])));
         });
+  }
+
+  /// Speichert nacheinander, ältestes zuerst. Wer beim Speicherort abbricht, will auch den Rest nicht.
+  Future<void> _save(List<Event> row) async {
+    for (final e in row.reversed) {
+      if (!mounted || !await saveAttachment(context, _display(e))) return;
+    }
   }
 
   Event _display(Event e) => switch (_timelines[e.room.id]) { final t? => e.getDisplayEvent(t), null => e };
