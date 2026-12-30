@@ -26,7 +26,8 @@ class _Playing {
   _Playing(this.player, this.file);
   final VideoPlayerController player;
   final File? file;
-  static Future<Directory>? _folder;
+  static Directory? _folder;
+  static Future<Directory>? _preparing;
   static int _count = 0;
 
   /// Whatever a crash left behind is removed the first time.
@@ -46,7 +47,7 @@ class _Playing {
           VideoPlayerController.networkUrl(Uri.dataFromBytes(f.bytes, mimeType: f.mimeType), videoPlayerOptions: options),
           null);
     } else {
-      final folder = await (_folder ??= _prepare());
+      final folder = _folder ??= await (_preparing ??= _prepare().whenComplete(() => _preparing = null));
       final file = File('${folder.path}/${_count++}');
       await file.writeAsBytes(f.bytes, flush: true);
       p = _Playing(VideoPlayerController.file(file, videoPlayerOptions: options), file);
@@ -59,7 +60,9 @@ class _Playing {
       }
       return p;
     } catch (_) {
-      await p.close();
+      // Without waiting: if no player could be created, dispose() never finishes.
+      p.player.dispose().ignore();
+      await p._delete();
       rethrow;
     }
   }
@@ -68,11 +71,15 @@ class _Playing {
     try {
       await player.dispose();
     } finally {
-      try {
-        await file?.delete();
-      } on FileSystemException {
-        // Already gone.
-      }
+      await _delete();
+    }
+  }
+
+  Future<void> _delete() async {
+    try {
+      await file?.delete();
+    } on FileSystemException {
+      // Already gone.
     }
   }
 }
@@ -101,12 +108,24 @@ class _LoopingVideoState extends State<LoopingVideo> {
     super.didChangeDependencies();
     final position = Scrollable.maybeOf(context)?.position;
     if (position != _position) {
-      _position?.removeListener(_check);
-      _position = position?..addListener(_check);
+      _position?.removeListener(_later);
+      _position = position?..addListener(_later);
     }
     // Not behind another page, and not if the user turned animations off.
     _allowed = (ModalRoute.of(context)?.isCurrent ?? true) && !MediaQuery.disableAnimationsOf(context);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _check());
+    _later();
+  }
+
+  bool _waiting = false;
+
+  /// While scrolling, the list only moves after its position has changed.
+  void _later() {
+    if (_waiting) return;
+    _waiting = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _waiting = false;
+      _check();
+    });
   }
 
   void _check() {
@@ -135,7 +154,7 @@ class _LoopingVideoState extends State<LoopingVideo> {
     final run = ++_run;
     try {
       final p = await _Playing.open(widget.event, loop: true);
-      if (!mounted || run != _run) return p.close();
+      if (!mounted || run != _run) return await p.close();
       setState(() => _playing = p);
       await p.player.play();
     } catch (e, s) {
@@ -155,7 +174,7 @@ class _LoopingVideoState extends State<LoopingVideo> {
 
   @override
   void dispose() {
-    _position?.removeListener(_check);
+    _position?.removeListener(_later);
     _soon?.cancel();
     _run++;
     _playing?.close().ignore();
@@ -235,7 +254,7 @@ class _FullVideoState extends State<FullVideo> {
   Future<void> _load() async {
     try {
       final p = await _Playing.open(widget.event, loop: _loop);
-      if (!mounted) return p.close();
+      if (!mounted) return await p.close();
       setState(() => (_playing = p, _loading = false));
       // Swiped on while it was loading.
       if (widget.current) await p.player.play();
