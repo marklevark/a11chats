@@ -5,6 +5,8 @@ import 'dart:typed_data';
 
 import 'package:web/web.dart';
 
+import 'files.dart';
+
 // Was in der Web-App der Browser übernimmt. browser_stub.dart ist das Gegenstück für Android.
 
 Future<bool> askPermission() async => (await Notification.requestPermission().toDart).toDart == 'granted';
@@ -123,6 +125,68 @@ void Function() onPastedPicture(bool Function() wanted, void Function(Uint8List)
   }).toJS;
   document.addEventListener('paste', listener);
   return () => document.removeEventListener('paste', listener);
+}
+
+/// Text lässt sich weiter in Textfelder ziehen, hier zählen nur Dateien.
+bool _hasFiles(DragEvent e) => e.dataTransfer?.types.toDart.any((t) => t.toDart == 'Files') ?? false;
+
+/// Ohne das öffnet der Browser eine Datei, die neben einen Chat fällt, und die App ist weg.
+/// Gehört vor jedes [onDroppedFiles], denn das hebt die Sperre für seinen Bereich wieder auf.
+void claimDrops() {
+  final claim = ((DragEvent e) {
+    if (!_hasFiles(e)) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = 'none';
+  }).toJS;
+  document.addEventListener('dragover', claim);
+  document.addEventListener('drop', claim);
+}
+
+/// Meldet Dateien, die ins Fenster gezogen werden. [over] sagt, ob sie an dieser Stelle fallen dürfen, nach [out]
+/// sind sie wieder weg. [take] bekommt die abgelegten, ohne Ordner. Das Ergebnis beendet es.
+void Function() onDroppedFiles(
+    {required bool Function(double x, double y) over,
+    required void Function() out,
+    required void Function(List<LocalFile> files, {required bool folders}) take}) {
+  bool fits(DragEvent e) => _hasFiles(e) && over(e.clientX.toDouble(), e.clientY.toDouble());
+  final move = ((DragEvent e) {
+    if (!fits(e)) return;
+    e.preventDefault();
+    e.dataTransfer!.dropEffect = 'copy';
+  }).toJS;
+  final leave = ((DragEvent e) {
+    // Sonst wechselt nur das Element unter dem Mauszeiger.
+    if (e.relatedTarget == null) out();
+  }).toJS;
+  final drop = ((DragEvent e) {
+    final wanted = fits(e);
+    out();
+    if (!wanted) return;
+    e.preventDefault();
+    final files = <LocalFile>[], items = e.dataTransfer!.items;
+    var folders = false;
+    for (var i = 0; i < items.length; i++) {
+      final item = items[i];
+      if (item.kind != 'file') continue;
+      if (item.webkitGetAsEntry()?.isDirectory ?? false) {
+        folders = true;
+      } else if (item.getAsFile() case final f?) {
+        files.add(LocalFile(f.name,
+            mime: f.type,
+            length: () async => f.size,
+            read: () async => (await f.arrayBuffer().toDart).toDart.asUint8List()));
+      }
+    }
+    take(files, folders: folders);
+  }).toJS;
+  document.addEventListener('dragover', move);
+  document.addEventListener('dragleave', leave);
+  document.addEventListener('drop', drop);
+  return () {
+    document.removeEventListener('dragover', move);
+    document.removeEventListener('dragleave', leave);
+    document.removeEventListener('drop', drop);
+  };
 }
 
 ShareData _data(String name, String mime, Uint8List bytes) =>

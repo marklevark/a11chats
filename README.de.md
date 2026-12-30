@@ -33,6 +33,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Fotos und Videos direkt im Chat aufnehmen, vor dem Senden zuschneiden, bemalen, mit Text versehen und beschriften
 - @-Erwähnungen in Gruppen, Benachrichtigungen auf Wunsch nur bei Erwähnung
 - Entwürfe und Textbausteine
+- Im Browser Dateien einfach in den Chat ziehen
 - Linkvorschauen gehen mit raus. Dein Handy lädt sie beim Schreiben direkt von der Webseite, nie über Dritte. Die Web-App holt sie über deinen eigenen Server
 - Aktuellen Standort in WhatsApp, Telegram und Signal senden, empfangene Standorte auf einer Karte sehen. Die Kartenbilder lädt die App direkt von OpenStreetMap, die Web-App holt sie über deinen eigenen Server
 - Geplante Nachrichten, Fotos und Dateien, die auch bei ausgeschaltetem Handy rausgehen

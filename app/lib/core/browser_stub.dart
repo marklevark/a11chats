@@ -1,5 +1,7 @@
 import 'dart:typed_data';
 
+import 'files.dart';
+
 Future<bool> askPermission() async => false;
 void onNotification(void Function(String tag, String action, String text) clicked) {}
 Future<void> takeClick() async {}
@@ -10,6 +12,12 @@ Future<void> closeAll() async {}
 void reload() {}
 void claimRightClick() {}
 void Function() onPastedPicture(bool Function() wanted, void Function(Uint8List) take) => () {};
+void claimDrops() {}
+void Function() onDroppedFiles(
+        {required bool Function(double x, double y) over,
+        required void Function() out,
+        required void Function(List<LocalFile> files, {required bool folders}) take}) =>
+    () {};
 String objectUrl(Uint8List bytes, String mime) => throw UnsupportedError('Only in the browser');
 void dropUrl(String url) {}
 Future<({double lat, double lon, double? accuracy})?> position() async => null;

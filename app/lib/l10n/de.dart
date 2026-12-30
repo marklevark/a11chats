@@ -147,6 +147,8 @@ const de = <String, String>{
   'Forward to …': 'Weiterleiten an …',
   'Forwarded.': 'Weitergeleitet.',
   'Send to {0}': 'An {0} senden',
+  'Drop files here to send them to {0}': 'Dateien hier ablegen, um sie an {0} zu senden',
+  'Folders can\'t be sent.': 'Ordner lassen sich nicht senden.',
   'Reply sent.': 'Antwort gesendet.',
   'Reply chain': 'Antwortkette',
   'The beginning couldn\'t be loaded.': 'Der Anfang konnte nicht geladen werden.',

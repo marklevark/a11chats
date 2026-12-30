@@ -7,6 +7,7 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import 'accounts.dart';
+import 'files.dart';
 import 'i18n.dart';
 import 'networks.dart';
 import 'browser_stub.dart' if (dart.library.js_interop) 'browser.dart' as web;
@@ -203,6 +204,16 @@ class Device {
   /// Meldet im Browser eingefügte Bilder, solange [wanted] zutrifft. Android liefert sie über die Tastatur.
   void Function() onPastedPicture(bool Function() wanted, void Function(Uint8List) take) =>
       web.onPastedPicture(wanted, take);
+
+  /// Im Browser öffnet eine Datei, die neben einen Chat fällt, ab jetzt nicht mehr sich selbst statt der App.
+  void claimDrops() => web.claimDrops();
+
+  /// Meldet im Browser Dateien, die ins Fenster gezogen werden, siehe browser.dart.
+  void Function() onDroppedFiles(
+          {required bool Function(double x, double y) over,
+          required void Function() out,
+          required void Function(List<LocalFile> files, {required bool folders}) take}) =>
+      web.onDroppedFiles(over: over, out: out, take: take);
 
   /// Holt ab, was zuletzt geteilt wurde, höchstens einmal.
   Future<Shared?> takeShared() async => switch (await _call<Map<Object?, Object?>>('takeShared')) {

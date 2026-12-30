@@ -30,6 +30,7 @@ import '../snippets_page.dart';
 import 'avatar.dart';
 import 'camera_page.dart';
 import 'dialogs.dart';
+import 'drop.dart';
 import 'link_preview.dart';
 import 'place_card.dart';
 import 'reply_chain.dart';
@@ -397,27 +398,10 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     final picked = await FilePicker.pickFiles(type: type, androidOptions: const FilePickerAndroidOptions());
     if (picked.isEmpty) return;
     done();
-    final sent = <Future<bool>>[];
-    await outbox.during(() async {
-      for (final f in picked) {
-        try {
-          if ((await f.length() ?? 0) > uploadLimit) {
-            say(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
-            continue;
-          }
-          final file = MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name);
-          final m = outbox.file(room, file, inReplyTo: sent.isEmpty ? reply : null, origin: await _origin(f, file.msgType));
-          sent.add(m.sent);
-          await m.shown;
-        } catch (e, s) {
-          Logs().e('Picked file could not be read', e, s);
-          say(tr('{0} couldn\'t be read.', [f.name]));
-        }
-      }
-    });
-    if ((await Future.wait(sent)).contains(false)) {
-      say(notAllSent);
-    }
+    await sendFiles(outbox, room, [
+      for (final f in picked)
+        LocalFile(f.name, length: f.length, read: f.readAsBytes, origin: (type) => _origin(f, type)),
+    ], inReplyTo: reply, say: say);
   }
 
   /// Wo eine ausgewählte Datei auf dem Gerät liegt. Dort öffnet sie sich später, statt noch einmal gespeichert

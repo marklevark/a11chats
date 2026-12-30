@@ -7,6 +7,19 @@ import 'package:path_provider/path_provider.dart';
 /// Grenze des Cloudflare-Tunnels je Datei, mit Reserve.
 const uploadLimit = 95 * 1024 * 1024;
 
+/// Eine Datei vom Gerät. Gelesen wird sie erst beim Senden.
+class LocalFile {
+  const LocalFile(this.name, {this.mime = '', required this.length, required this.read, this.origin});
+  final String name, mime;
+  final Future<int?> Function() length;
+  final Future<Uint8List> Function() read;
+
+  /// Adresse, unter der sie sich später auf dem Gerät öffnen lässt. Hängt von der Art der Nachricht ab.
+  final Future<String?> Function(String type)? origin;
+
+  bool get picture => mime.startsWith('image/');
+}
+
 Future<String> tempPath(String name) async =>
     '${(await getTemporaryDirectory()).path}/$name-${DateTime.now().millisecondsSinceEpoch}';
 

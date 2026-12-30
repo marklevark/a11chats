@@ -13,6 +13,7 @@ import '../core/background.dart';
 import '../core/contacts.dart';
 import '../core/device.dart';
 import '../core/drafts.dart';
+import '../core/files.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/outbox.dart';
@@ -21,6 +22,7 @@ import '../core/reactions.dart';
 import '../core/read_up_to.dart';
 import '../core/schedule.dart';
 import '../core/search.dart';
+import '../core/share.dart' show shareNames;
 import '../core/shortcuts.dart';
 import '../motion.dart';
 import '../parts.dart';
@@ -34,6 +36,7 @@ import 'chat_actions.dart';
 import 'chat_scroll.dart';
 import 'composer.dart';
 import 'dialogs.dart';
+import 'drop.dart';
 import 'emoji_picker.dart';
 import 'forward_page.dart';
 import 'gallery.dart';
@@ -330,8 +333,29 @@ class _ChatPageState extends State<ChatPage> {
     _saveSoon();
   }
 
+  /// Liegt nichts über dem Chat und ist er der gezeigte Tab?
+  bool get _inFront => mounted && widget.active && (_route?.isCurrent ?? true);
+
+  /// An wen abgelegte Dateien gehen. Bei zusammengefassten Chats steht das Netzwerk dabei.
+  String get _receiver {
+    final room = _room, at = widget.rooms.indexWhere((r) => r.id == room.id);
+    return at < 0 ? room.title : shareNames(widget.rooms)[at];
+  }
+
+  /// Schon Getipptes bleibt stehen, auch eine angefangene Bearbeitung.
+  Future<void> _dropped(List<LocalFile> files, {required bool folders}) async {
+    final messenger = ScaffoldMessenger.of(context), outbox = widget.account.outbox;
+    void say(String text) => messenger.mounted ? messenger.showSnackBar(SnackBar(content: Text(text))) : null;
+    if (folders) say(tr('Folders can\'t be sent.'));
+    if (files.isEmpty) return;
+    final room = _room, reply = _reply;
+    if (!await confirmFiles(context, files, _receiver)) return;
+    if (reply != null) _done();
+    await sendFiles(outbox, room, files, inReplyTo: reply, say: say);
+  }
+
   bool _onKey(KeyEvent e) {
-    if (!mounted || !widget.active || !(_route?.isCurrent ?? true)) return false;
+    if (!_inFront) return false;
     switch (shortcutOf(e)) {
       case Shortcut.find:
         _search();
@@ -1321,7 +1345,11 @@ class _ChatPageState extends State<ChatPage> {
     return PopScope(
         canPop: _marked.isEmpty,
         onPopInvokedWithResult: (popped, _) => popped || _marked.isEmpty ? null : setState(_marked.clear),
-        child: page);
+        child: DropArea(
+            enabled: () => _inFront && _room.canSendDefaultMessages,
+            label: tr('Drop files here to send them to {0}', [_receiver]),
+            onDrop: _dropped,
+            child: page));
   }
 
   /// Schmale Leiste über dem Verlauf, um nur ein Netzwerk zu zeigen und darüber zu schreiben.
