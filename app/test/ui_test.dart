@@ -238,8 +238,10 @@ void main() {
       // Wächst Zeichen für Zeichen. Die Büroklammer steht neben der letzten Zeile, nie auf dem Text.
       double height() => t.getSize(field).height;
       final line = t.getSize(editable).height, edge = side == 52 ? 14.0 : 10.0;
+      expect(line, 22);
+      expect(height(), side == 52 ? 52 : 48, reason: 'eine Zeile bleibt so hoch wie bisher');
       var text = '', last = height(), full = 0, free = 0;
-      for (var i = 0; i < 200; i++) {
+      for (var i = 0; i < 500; i++) {
         text += 'Wir treffen uns am Samstag um acht am See, bring bitte warme Sachen mit. '[i % 73];
         await t.enterText(field, text);
         await settle(t);
@@ -247,7 +249,8 @@ void main() {
         expect(t.getRect(attach), place);
         expect(height(), greaterThanOrEqualTo(last), reason: 'springt nicht zurück: $text');
         last = height();
-        if (lines == 6) break;
+        if (lines == 10) break;
+        if (lines > 1) expect(r.top - t.getRect(field).top, 8);
         if (r.width == narrow.width) continue;
         full++;
         expect(r.width, narrow.width + side - 8);
@@ -261,6 +264,7 @@ void main() {
           expect(end.dx, lessThanOrEqualTo(place.left), reason: text);
         }
       }
+      expect((t.getSize(editable).height / line).round(), 10);
       expect(full, greaterThan(20));
       expect(free, lessThan(full / 2), reason: 'meist bleibt keine Zeile frei');
       expect(t.state(editable), same(state), reason: 'sonst geht die Tastatur zu');
@@ -269,8 +273,29 @@ void main() {
       await t.enterText(field, 'Wort ' * 100);
       await settle(t);
       expect(t.getRect(editable).width, narrow.width, reason: 'gescrollt stünde die Büroklammer im Text');
-      expect(t.getRect(field).bottom - t.getRect(editable).bottom, edge);
+      expect(t.getSize(editable).height, 10 * line);
+      expect(t.getRect(editable).top - t.getRect(field).top, 8);
+      expect(t.getRect(field).bottom - t.getRect(editable).bottom, 8);
       expect(t.getRect(attach), place);
+
+      // Mit Tastatur auf einem kleinen Handy und im Querformat bleibt vom Chat etwas zu sehen.
+      for (final (size, keyboard, most) in [(const Size(400, 640), 280.0, 6), (const Size(590, 360), 200.0, 2)]) {
+        await t.enterText(field, '');
+        await settle(t);
+        t.view
+          ..physicalSize = size
+          ..viewInsets = FakeViewPadding(bottom: keyboard);
+        await settle(t);
+        await t.enterText(field, 'Wort ' * 100);
+        await settle(t);
+        expect(t.getSize(editable).height, most * line, reason: '$size');
+        expect(t.takeException(), isNull);
+      }
+      t.view
+        ..physicalSize = const Size(400, 800)
+        ..viewInsets = FakeViewPadding.zero;
+      await settle(t);
+      expect(t.getSize(editable).height, 10 * line);
 
       await t.enterText(field, 'Eins\nZwei\nDrei');
       await settle(t);

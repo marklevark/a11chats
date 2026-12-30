@@ -65,7 +65,7 @@ class Composer extends StatefulWidget {
   State<Composer> createState() => _ComposerState();
 }
 
-class _ComposerState extends State<Composer> {
+class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   bool _typing = false;
 
   /// Nach 20 Sekunden vergisst der Server, dass man schreibt. Läuft das hier ab, sagt es die App neu.
@@ -179,6 +179,7 @@ class _ComposerState extends State<Composer> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _watchLink();
     widget.input.addListener(_onInput);
     _stopPaste = Device.instance.onPastedPicture(() => mounted && widget.focus.hasFocus, (b) => _picture(b, pasted: true));
@@ -200,8 +201,13 @@ class _ComposerState extends State<Composer> {
     _room.setTyping(_typing, timeout: 20000).ignore();
   }
 
+  /// Geht die Tastatur auf oder wird das Gerät gedreht, ändert sich, wie hoch das Feld werden darf.
+  @override
+  void didChangeMetrics() => setState(() {});
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _stopPaste();
     widget.input.removeListener(_onInput);
     _link.dispose();
@@ -715,7 +721,7 @@ class _ComposerState extends State<Composer> {
                               : LayoutBuilder(key: const ValueKey('field'), builder: (context, box) {
                                   final side = _sideWidth(t);
                                   final after = (stickers ? side * 2 : side) + 8;
-                                  final bottom = _fullWidth(context, box.maxWidth, after);
+                                  final fit = _fit(context, box.maxWidth, after);
                                   // Die Knöpfe liegen über dem Feld. So bleiben sie an ihrem Platz und das Feld behält
                                   // Fokus und Tastatur, wenn der Text die ganze Breite bekommt.
                                   return Stack(alignment: Alignment.bottomCenter, children: [
@@ -739,16 +745,16 @@ class _ComposerState extends State<Composer> {
                                                         ],
                                                         onContentInserted: _fromKeyboard),
                                                     minLines: 1,
-                                                    maxLines: _mostLines,
+                                                    maxLines: fit.most,
+                                                    style: const TextStyle(height: _lineHeight),
                                                     textCapitalization: TextCapitalization.sentences,
                                                     decoration: InputDecoration(
                                                         hintText: widget.merged && _room.network != null
                                                             ? tr('Message via {0}', [_room.networkName])
                                                             : tr('Message'),
                                                         border: InputBorder.none,
-                                                        contentPadding: bottom == null
-                                                            ? EdgeInsetsDirectional.fromSTEB(16, 14, after, 14)
-                                                            : EdgeInsetsDirectional.fromSTEB(16, 14, 16, bottom)))))),
+                                                        contentPadding: EdgeInsetsDirectional.fromSTEB(
+                                                            16, fit.top, fit.full ? 16 : after, fit.bottom)))))),
                                     Row(children: [
                                       const Spacer(),
                                       _come(stickers, () => IconButton(
@@ -817,23 +823,26 @@ class _ComposerState extends State<Composer> {
                       onTap: () => _pick(start, item)),
               ]))));
 
-  static const _mostLines = 6;
+  static const _mostLines = 10;
 
-  /// Der untere Rand des Feldes, wenn der Text die ganze Breite bekommt. Null, wenn er neben den Knöpfen bleibt.
+  /// Enger als in den Nachrichten, damit beim Schreiben mehr zu sehen ist. 22 Punkte bei normaler Schrift.
+  static const _lineHeight = 22 / 16;
+
+  /// Wie der Text im Feld steht: höchstens [most] Zeilen, die Ränder oben und unten und ob er die ganze Breite bekommt.
+  ///
+  /// Eine einzelne Zeile füllt die Höhe des Senden-Knopfs. Ab der zweiten ist der Rand oben schmal, im vollen Feld
+  /// auch der untere.
   ///
   /// Die Büroklammer steht am Ende der letzten Zeile. Reicht der Text bis dorthin, geht die nächste Zeile schon
   /// etwas früher auf. Beim Weiterschreiben füllt sie sich, ohne dass das Feld noch einmal springt.
   /// Wird das Feld gescrollt, stünde sie mitten im Text. Dann und in breiten Fenstern bleibt er daneben.
-  double? _fullWidth(BuildContext context, double width, double after) {
-    final text = widget.input.text;
-    if (width > 600 || text.isEmpty) return null;
-    final style = Theme.of(context)
-        .textTheme
-        .bodyLarge!
-        .copyWith(fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null);
+  ({int most, double top, double bottom, bool full}) _fit(BuildContext context, double width, double after) {
+    final theme = Theme.of(context);
+    final style = theme.textTheme.bodyLarge!
+        .copyWith(height: _lineHeight, fontWeight: MediaQuery.boldTextOf(context) ? FontWeight.bold : null);
     // Umbrechen muss er wie das Textfeld, das neben den Rändern noch 3 Punkte für den Cursor abzieht.
     final painter = TextPainter(
-        text: TextSpan(text: text, style: style),
+        text: TextSpan(text: widget.input.text, style: style),
         strutStyle: StrutStyle.fromTextStyle(style, forceStrutHeight: true),
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context))
@@ -841,13 +850,30 @@ class _ComposerState extends State<Composer> {
     final lines = painter.computeLineMetrics(), beside = width - 16 - after - 4;
     final line = painter.preferredLineHeight;
     painter.dispose();
-    if (lines.every((l) => l.width <= beside)) return null;
+
+    // Am Computer nimmt das Feld selbst etwas von den Rändern weg. Die schmalen sollen auch dort 8 Punkte sein.
+    final slim = 8 - theme.visualDensity.baseSizeAdjustment.dy / 2;
+    // Das Feld nimmt höchstens gut die Hälfte von dem, was zwischen Kopfzeile und Tastatur frei ist.
+    final view = MediaQueryData.fromView(View.of(context));
+    final free = view.size.height - view.viewPadding.top - kToolbarHeight - max(view.viewInsets.bottom, view.viewPadding.bottom);
+    final most = ((free * 0.55 - 16) / line).floor().clamp(2, _mostLines);
+
+    final fits = lines.every((l) => l.width <= beside);
+    if (fits && lines.length < 2) {
+      final edge = max(slim, (52 - line) / 2);
+      return (most: most, top: edge, bottom: edge, full: false);
+    }
+    final packed = (most: most, top: slim, bottom: slim, full: false);
+    if (width > 600) return packed;
     // So viele Zeilen stehen neben dem Symbol. Bei sehr kleiner Schrift sind es mehrere. Unter der Schrift
     // ist etwas Luft, deshalb zählen von den 24 Punkten nur 18.
     final near = (18 / line).ceil();
     final touches = lines.reversed.take(near).any((l) => l.width > beside);
-    if (lines.length + (touches ? 1 : 0) > _mostLines) return null;
-    return touches ? 14 + max(line, 18) : 14;
+    // Eine Zeile weniger als erlaubt. Neben der Büroklammer wird es dann eine mehr und das Feld nicht niedriger.
+    if (lines.length + (touches ? 1 : 0) >= most) return packed;
+    // Bis das Feld voll ist, bleibt der Rand unten breiter, sonst stieße die vorletzte Zeile an die Büroklammer.
+    // Das gilt auch für kurze Zeilen, sonst würde das Feld beim Umbrechen eines Wortes wieder niedriger.
+    return (most: most, top: slim, bottom: touches ? 14 + max(line, 18) : 14, full: !fits);
   }
 
   /// Breite eines Knopfes mit Rand. Am Computer sind die Knöpfe kleiner.
