@@ -2,14 +2,16 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:matrix/matrix.dart';
+import 'package:matrix/matrix.dart' hide Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../core/device.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/outbox.dart';
 import '../core/poll.dart';
+import '../core/saved_files.dart';
 import '../parts.dart';
 import 'voice.dart';
 
@@ -116,12 +118,37 @@ Future<bool> saveAttachment(BuildContext context, Event e) async {
   final messenger = ScaffoldMessenger.of(context);
   try {
     final f = await loadAttachment(e);
-    final saved = await FilePicker.saveFile(fileName: f.name, bytes: f.bytes);
-    // Im Browser gibt es kein Abbrechen.
-    return kIsWeb || saved != null;
+    if (kIsWeb) {
+      // Im Browser gibt es kein Abbrechen.
+      await FilePicker.saveFile(fileName: f.name, bytes: f.bytes);
+      return true;
+    }
+    final file = _isFile(e);
+    final uri = await Device.instance.saveFile(f.name, f.mimeType, f.bytes, keep: file);
+    if (uri != null && file) SavedFiles.of[e.room.client]?.add(e.eventId, uri);
+    return uri != null;
   } catch (_) {
     messenger.showSnackBar(SnackBar(content: Text(tr('The file couldn\'t be loaded.'))));
     return true;
+  }
+}
+
+/// Wird als Datei zum Antippen gezeigt, siehe [_FileView]. Alles andere öffnet die App selbst.
+bool _isFile(Event e) =>
+    !const {MessageTypes.Image, MessageTypes.Sticker, MessageTypes.Audio}.contains(e.messageType) &&
+    !(e.messageType == MessageTypes.Video && e.hasThumbnail);
+
+/// Öffnet einen Anhang, der schon gespeichert ist. Sonst oder wenn er inzwischen gelöscht wurde, wird er gespeichert.
+Future<void> openAttachment(BuildContext context, Event e) async {
+  final messenger = ScaffoldMessenger.of(context);
+  final opening = await SavedFiles.of[e.room.client]?.open(e.eventId, e.attachmentMimetype);
+  switch (opening) {
+    case FileOpening.opened:
+      return;
+    case FileOpening.noApp:
+      messenger.showSnackBar(SnackBar(content: Text(tr('No app on this device can open this file.'))));
+    case FileOpening.gone || null:
+      if (context.mounted) await saveAttachment(context, e);
   }
 }
 
@@ -262,17 +289,37 @@ class _MediaTileState extends State<MediaTile> {
   }
 }
 
-class _FileView extends StatelessWidget {
+class _FileView extends StatefulWidget {
   const _FileView(this.event, this.color, {required this.video});
   final Event event;
   final Color color;
   final bool video;
   @override
+  State<_FileView> createState() => _FileViewState();
+}
+
+class _FileViewState extends State<_FileView> {
+  late final _saved = SavedFiles.of[widget.event.room.client];
+
+  @override
+  void initState() {
+    super.initState();
+    _saved?.check(widget.event.eventId).ignore();
+  }
+
+  @override
+  void didUpdateWidget(_FileView old) {
+    super.didUpdateWidget(old);
+    if (old.event.eventId != widget.event.eventId) _saved?.check(widget.event.eventId).ignore();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
+    final _FileView(:event, :color, :video) = widget;
     final size = event.infoMap.tryGet<int>('size');
     return InkWell(
-      onTap: () => saveAttachment(context, event),
+      onTap: () => openAttachment(context, event),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
@@ -282,8 +329,14 @@ class _FileView extends StatelessWidget {
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
             Text(event.content.tryGet<String>('filename') ?? (event.text.isEmpty ? tr('File') : event.text),
                 maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodyLarge?.copyWith(color: color)),
-            Text([if (size != null) fileSize(size), tr('tap to save')].join(', '),
-                style: t.bodySmall?.copyWith(color: color)),
+            ListenableBuilder(
+                listenable: Listenable.merge([_saved]),
+                builder: (_, _) => Text(
+                    [
+                      if (size != null) fileSize(size),
+                      _saved?.has(event.eventId) ?? false ? tr('tap to open') : tr('tap to save'),
+                    ].join(', '),
+                    style: t.bodySmall?.copyWith(color: color))),
           ])),
         ]),
       ),

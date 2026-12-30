@@ -29,13 +29,15 @@ object Stickers {
         val read = Intent.FLAG_GRANT_READ_URI_PERMISSION
         c.contentResolver.takePersistableUriPermission(folder, read)
         for (old in c.contentResolver.persistedUriPermissions) {
-            if (old.uri != folder) c.contentResolver.releasePersistableUriPermission(old.uri, read)
+            // Einzelne Dateien gehören zu SavedFiles.
+            if (old.uri != folder && DocumentsContract.isTreeUri(old.uri)) c.contentResolver.releasePersistableUriPermission(old.uri, read)
         }
     }
 
     /** Alle Sticker, der neueste zuerst. Null, solange kein Ordner freigegeben ist. */
     fun list(c: Context): List<Map<String, String>>? {
-        val tree = c.contentResolver.persistedUriPermissions.firstOrNull { it.isReadPermission }?.uri ?: return null
+        val tree = c.contentResolver.persistedUriPermissions
+            .firstOrNull { it.isReadPermission && DocumentsContract.isTreeUri(it.uri) }?.uri ?: return null
         var found = entries(c, tree, DocumentsContract.getTreeDocumentId(tree))
         for (step in steps) {
             val next = found.firstOrNull { it.folder && it.name == step } ?: continue

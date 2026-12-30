@@ -196,6 +196,8 @@ const de = <String, String>{
   'The preview can\'t be played, but the video can be sent.':
       'Die Vorschau lässt sich nicht abspielen, senden geht trotzdem.',
   'tap to save': 'zum Speichern tippen',
+  'tap to open': 'zum Öffnen tippen',
+  'No app on this device can open this file.': 'Keine App auf diesem Gerät kann diese Datei öffnen.',
   'The voice message can\'t be played.': 'Die Sprachnachricht lässt sich nicht abspielen.',
   'Pause': 'Pause',
   'Play': 'Abspielen',

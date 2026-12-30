@@ -27,6 +27,9 @@ typedef Position = ({double lat, double lon, double? accuracy});
 /// Ein Sticker, den WhatsApp auf dem Gerät abgelegt hat.
 typedef DeviceSticker = ({String uri, String name});
 
+/// Was aus dem Öffnen einer gespeicherten Datei wurde.
+enum FileOpening { opened, gone, noApp }
+
 /// Was eine andere App über das Teilen-Menü geschickt hat.
 class Shared {
   const Shared({this.room, this.text = '', this.files = const []});
@@ -175,6 +178,17 @@ class Device {
   /// Öffnet das Teilen-Menü von Android oder vom Browser.
   Future<void> share(String name, String mime, Uint8List bytes) =>
       kIsWeb ? web.share(name, mime, bytes) : _call<bool>('share', {'name': name, 'mime': mime, 'bytes': bytes});
+
+  /// Fragt nach dem Speicherort und liefert die Adresse der Datei, oder null, wenn jemand abbricht.
+  /// Mit [keep] lässt sie sich später noch mit [openFile] öffnen. Nur für Android.
+  Future<String?> saveFile(String name, String mime, Uint8List bytes, {required bool keep}) =>
+      _call('saveFile', {'name': name, 'mime': mime, 'bytes': bytes, 'keep': keep});
+
+  Future<bool> fileExists(String uri) async => await _call<bool>('fileExists', {'uri': uri}) ?? false;
+
+  /// Zeigt eine gespeicherte Datei in der passenden App.
+  Future<FileOpening> openFile(String uri, String mime) async =>
+      FileOpening.values.asNameMap()[await _call<String>('openFile', {'uri': uri, 'mime': mime})] ?? FileOpening.gone;
 
   /// Lädt die Web-App neu, danach läuft die Version, die auf dem Server liegt.
   void reload() => web.reload();

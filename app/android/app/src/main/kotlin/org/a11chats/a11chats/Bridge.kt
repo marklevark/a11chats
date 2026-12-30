@@ -27,6 +27,7 @@ import kotlin.concurrent.thread
 object Bridge {
     const val WEB_LOGIN = 71
     const val STICKER_FOLDER = 75
+    const val SAVE_FILE = 77
     private const val ASK_NOTIFICATIONS = 72
     private const val ASK_CONTACTS = 73
     private const val ASK_MICROPHONE = 74
@@ -38,6 +39,7 @@ object Bridge {
     private lateinit var channel: MethodChannel
     private lateinit var app: Context
     private var pending: MethodChannel.Result? = null
+    private var unsaved: MethodCall? = null
     private var startRoom: String? = null
     private var ready = false
 
@@ -170,6 +172,25 @@ object Bridge {
                 }
                 result.success(activity != null)
             }
+            "saveFile" -> {
+                val a = activity
+                if (a == null || pending != null) return result.success(null)
+                pending = result
+                unsaved = call
+                @Suppress("DEPRECATION")
+                runCatching {
+                    a.startActivityForResult(SavedFiles.choose(call.argument<String>("name")!!, call.argument<String>("mime")!!), SAVE_FILE)
+                }.onFailure {
+                    pending = null
+                    unsaved = null
+                    result.error("fehler", it.javaClass.simpleName, null)
+                }
+            }
+            "fileExists" -> work(result) { SavedFiles.exists(app, Uri.parse(call.argument<String>("uri")!!)) }
+            "openFile" -> {
+                val a = activity ?: return result.success(null)
+                work(result) { SavedFiles.open(a, Uri.parse(call.argument<String>("uri")!!), call.argument<String>("mime")!!) }
+            }
             "takeShared" -> work(result) { Incoming.take(app) }
             "copyShared" -> work(result) {
                 Incoming.copy(app, Uri.parse(call.argument<String>("uri")!!), call.argument<Number>("limit")!!.toLong())
@@ -282,6 +303,16 @@ object Bridge {
     fun stickerFolderResult(folder: Uri?) {
         pending?.success(folder != null && runCatching { Stickers.keep(app, folder) }.isSuccess)
         pending = null
+    }
+
+    /** Ohne [target] wurde beim Speicherort abgebrochen. */
+    fun saveFileResult(target: Uri?) {
+        val call = unsaved ?: return
+        val result = pending ?: return
+        unsaved = null
+        pending = null
+        if (target == null) return result.success(null)
+        work(result) { SavedFiles.write(app, target, call.argument<ByteArray>("bytes")!!, call.argument<Boolean>("keep") == true) }
     }
 
     fun webLoginResult(data: Intent?) {

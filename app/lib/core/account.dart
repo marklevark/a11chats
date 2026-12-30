@@ -21,6 +21,7 @@ import 'device.dart';
 import 'drafts.dart';
 import 'health.dart';
 import 'history.dart';
+import 'saved_files.dart';
 import 'schedule.dart';
 import 'server_fetch.dart';
 import 'imports.dart';
@@ -66,6 +67,7 @@ class AccountService extends ChangeNotifier {
         usage = Usage(_prefs),
         drafts = Drafts(_prefs) {
     Accounts.of[client] = _accounts;
+    SavedFiles.of[client] = _savedFiles;
   }
   final Client client;
   final SharedPreferences _prefs;
@@ -78,6 +80,7 @@ class AccountService extends ChangeNotifier {
   final Usage usage;
   final Drafts drafts;
   late final _accounts = Accounts(_prefs);
+  late final _savedFiles = SavedFiles(_prefs);
 
   /// Alte Nachrichten zum Durchsuchen, verschlüsselt auf dem Gerät.
   late final history = History(client, () => store.derive('search'));
@@ -302,6 +305,7 @@ class AccountService extends ChangeNotifier {
     _health = null;
     await _accounts.clear();
     await drafts.clear();
+    await _savedFiles.clear();
     planned.clear();
     await history.clear();
     _contacts = null;

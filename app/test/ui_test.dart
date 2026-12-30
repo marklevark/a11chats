@@ -17,6 +17,7 @@ import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/background.dart';
 import 'package:a11chats/core/device.dart';
 import 'package:a11chats/core/networks.dart';
+import 'package:a11chats/core/saved_files.dart';
 import 'package:a11chats/core/schedule.dart';
 import 'package:a11chats/core/store.dart';
 import 'package:a11chats/merge_page.dart';
@@ -24,7 +25,6 @@ import 'package:a11chats/planned_page.dart';
 import 'package:a11chats/theme.dart';
 // ignore: depend_on_referenced_packages
 import 'package:camera_platform_interface/camera_platform_interface.dart' show CameraPlatform;
-import 'package:file_picker/file_picker.dart';
 import 'package:flutter/gestures.dart' show kSecondaryButton;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -1506,9 +1506,7 @@ void main() {
     });
 
     testWidgets('Medien lassen sich aus dem Menü speichern, ein Stapel im Ganzen', (t) async {
-      final before = FilePickerPlatform.instance;
-      addTearDown(() => FilePickerPlatform.instance = before);
-      final disk = FilePickerPlatform.instance = _Disk();
+      final disk = _Disk(t);
       final r = rooms[0];
       Event file(String id, String type, String name, int minute) => Event.fromJson({
             ...text(r, id, name, minute).toJson(),
@@ -1567,6 +1565,67 @@ void main() {
       await settle(t);
       await tap('Save all');
       expect(disk.names, ['s1.png']);
+      await close(t);
+    });
+
+    testWidgets('Eine gespeicherte Datei öffnet sich beim Antippen, statt noch einmal zu speichern', (t) async {
+      final disk = _Disk(t);
+      final r = rooms[0];
+      c.db.events[r.id] = [
+        Event.fromJson({
+          ...text(r, r'$plan', 'plan.pdf', 1).toJson(),
+          'content': {
+            'msgtype': 'm.file',
+            'body': 'plan.pdf',
+            'url': 'mxc://example.org/plan',
+            'info': {'size': 10, 'mimetype': 'application/pdf'}
+          }
+        }, r),
+      ];
+      c.db.files[Uri.parse('mxc://example.org/plan')] = Uint8List(10);
+      Future<void> tap() async {
+        await t.tap(find.text('plan.pdf'));
+        await settle(t);
+      }
+
+      disk.cancel = true;
+      await chat(t);
+      await tap();
+      expect(find.textContaining('tap to save'), findsOneWidget, reason: 'abgebrochen');
+
+      disk.cancel = false;
+      await tap();
+      expect(disk.names, hasLength(2));
+      expect(disk.kept, disk.files);
+      expect(find.textContaining('tap to open'), findsOneWidget);
+      await tap();
+      expect(disk.names, hasLength(2));
+      expect(disk.opened, disk.kept);
+
+      // Auch nach einem Neustart ist die Datei bekannt.
+      expect(SavedFiles(prefs).has(r'$plan'), isTrue);
+
+      // Über das Menü geht es trotzdem ein zweites Mal.
+      t.widget<MessageBubble>(bubble(r'$plan')).onActions!();
+      await settle(t);
+      await t.tap(find.text('Save'));
+      await settle(t);
+      expect(disk.names, hasLength(3));
+      await tap();
+      expect(disk.opened.last, disk.kept.last);
+
+      disk.noApp = true;
+      await tap();
+      expect(find.text('No app on this device can open this file.'), findsOneWidget);
+      expect(disk.names, hasLength(3));
+
+      // Gelöscht: Antippen speichert wieder, und beim nächsten Öffnen des Chats steht es gleich da.
+      disk.files.clear();
+      await tap();
+      expect(disk.names, hasLength(4));
+      disk.files.clear();
+      await chat(t);
+      expect(find.textContaining('tap to save'), findsOneWidget);
       await close(t);
     });
   });
@@ -1957,25 +2016,33 @@ class _Crypto extends Fake implements RustLibApi {
   Uint8List crateBindingsHmac({required List<int> key, required List<int> input}) => _mix(key, input);
 }
 
-/// Merkt sich, was gespeichert werden sollte.
-class _Disk extends FilePickerPlatform {
-  final names = <String>[];
-  bool cancel = false;
-  @override
-  Future<Uri?> saveFile({
-    required String fileName,
-    required Uint8List bytes,
-    required String mimeType,
-    String? dialogTitle,
-    String? initialDirectory,
-    List<String>? allowedExtensions,
-    Function(FilePickerStatus)? onFileSaving,
-    DarwinOptions darwinOptions = const DarwinOptions(),
-    WindowsOptions windowsOptions = const WindowsOptions(),
-    LinuxOptions linuxOptions = const LinuxOptions(),
-    WebOptions webOptions = const WebOptions(),
-  }) async {
-    names.add(fileName);
-    return cancel ? null : Uri.parse('content://saved');
+/// Steht für den Speicher des Geräts und merkt sich, was gespeichert und geöffnet wurde.
+class _Disk {
+  _Disk(WidgetTester t) {
+    const channel = MethodChannel('a11chats/device');
+    final m = t.binding.defaultBinaryMessenger;
+    addTearDown(() => m.setMockMethodCallHandler(channel, null));
+    m.setMockMethodCallHandler(channel, (c) async {
+      final a = c.arguments is Map ? c.arguments as Map : const {};
+      switch (c.method) {
+        case 'saveFile':
+          names.add(a['name'] as String);
+          if (cancel) return null;
+          final uri = 'content://saved/${names.length}';
+          files.add(uri);
+          if (a['keep'] as bool) kept.add(uri);
+          return uri;
+        case 'fileExists':
+          return files.contains(a['uri']);
+        case 'openFile':
+          if (!files.contains(a['uri'])) return 'gone';
+          opened.add(a['uri'] as String);
+          return noApp ? 'noApp' : 'opened';
+      }
+      return null;
+    });
   }
+  final names = <String>[], kept = <String>[], opened = <String>[];
+  final files = <String>{};
+  bool cancel = false, noApp = false;
 }
