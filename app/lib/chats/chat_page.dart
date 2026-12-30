@@ -128,6 +128,13 @@ class _ChatPageState extends State<ChatPage> {
   final _focusNode = FocusNode();
   final _scroll = ScrollController();
   final _target = GlobalKey();
+
+  /// Findet jede aufgebaute Zeile wieder, damit ein Zitat zu ihr springen kann.
+  final _spots = <String, GlobalKey>{};
+
+  /// Zeile, zu der zuletzt ein Zitat gesprungen ist. Sie ist nur kurz hervorgehoben.
+  String? _hit;
+  Timer? _hitEnd;
   final _timelines = <String, Timeline>{};
   final _lastRead = <String, String>{};
 
@@ -249,6 +256,7 @@ class _ChatPageState extends State<ChatPage> {
     _entering?.removeStatusListener(_onEntering);
     _atEnd.dispose();
     _saving?.cancel();
+    _hitEnd?.cancel();
     _saveDraft();
     _present.forEach(Background.leave);
     _resumed.dispose();
@@ -890,13 +898,53 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
-  /// Zeigt den Verlauf rund um eine Nachricht.
-  Future<void> _goTo(Event e) async {
+  /// Von einem Zitat zur zitierten Nachricht. Ist sie schon geladen, bleibt der Verlauf, wie er ist.
+  Future<void> _toQuoted(Event from) => _try(() async {
+        final id = from.inReplyToEventId(), t = _timelines[from.room.id];
+        if (id == null || t == null) return;
+        final rows = groupMedia(_events, _display);
+        int at(EventId id) => rows.indexWhere((r) => r.any((e) => e.eventId == id));
+        final to = at(id);
+        if (to < 0) {
+          final e = await t.getEventById(id).catchError((Object e) {
+            Logs().w('Quoted message could not be loaded', e);
+            return null;
+          });
+          if (!mounted) return;
+          if (e == null) return _say(tr('The message couldn\'t be loaded.'));
+          return _goTo(e, keep: true);
+        }
+        final row = _rowId(rows[to]), up = to > at(EventId(from.eventId));
+        _hitEnd?.cancel();
+        setState(() => _hit = row);
+        // Weit entfernte Zeilen gibt es noch nicht. Die Liste rückt vor, bis die gesuchte aufgebaut ist.
+        while (_spots[row]?.currentContext == null) {
+          final p = _scroll.position;
+          final next = (p.pixels + (up ? 1000 : -1000)).clamp(p.minScrollExtent, p.maxScrollExtent);
+          if (next == p.pixels) break;
+          _scroll.jumpTo(next);
+          await WidgetsBinding.instance.endOfFrame;
+          if (!mounted || _hit != row || !_scroll.hasClients) return;
+        }
+        if (_spots[row]?.currentContext case final c? when c.mounted) {
+          await Scrollable.ensureVisible(c,
+              alignment: 0.5,
+              duration: stillDevice ? Duration.zero : const Duration(milliseconds: 250),
+              curve: Curves.easeOut);
+        }
+        if (!mounted || _hit != row) return;
+        _hitEnd?.cancel();
+        _hitEnd = Timer(const Duration(milliseconds: 1500), () => setState(() => _hit = null));
+      });
+
+  /// Zeigt den Verlauf rund um eine Nachricht. Mit [keep] bleibt stehen, worauf gerade geantwortet
+  /// oder was gerade bearbeitet wird.
+  Future<void> _goTo(Event e, {bool keep = false}) async {
     _drop();
-    if (_edit != null) _done();
+    if (_edit != null && !keep) _done();
     setState(() {
       _found = e;
-      _reply = null;
+      if (!keep) _reply = null;
       // Sonst bliebe eine Fundstelle aus einem ausgeblendeten Chat unsichtbar.
       if (_only != e.room.id) _only = null;
     });
@@ -909,6 +957,9 @@ class _ChatPageState extends State<ChatPage> {
     }
     _timelines.clear();
     _rows.clear();
+    _spots.clear();
+    _hitEnd?.cancel();
+    _hit = null;
     _marked.clear();
     _fresh.clear();
     _newest = null;
@@ -1178,7 +1229,7 @@ class _ChatPageState extends State<ChatPage> {
         final found = focus != null && row.any((x) => x.eventId == focus);
         final timeline = _timelines[e.room.id]!;
         final read = receipts[e.room.id] ??= ReadReceipts(timeline);
-        final id = _rowId(row);
+        final id = _rowId(row), hit = id == _hit;
         final day = newDay ? dayLabel(e.originServerTs) : null;
         final first = newDay || older.senderId != e.senderId;
         // Nur wo Blasen zusammenrücken, hängt die Zeile auch an der nächsten.
@@ -1200,7 +1251,7 @@ class _ChatPageState extends State<ChatPage> {
           ],
           timeline, day, first, many, showNetwork, bookmarked, private, canReply, //
           e.room.isGroup, e.senderFromMemoryOrFallback.calcDisplayname(), _transcripts[e.eventId], _wording.contains(e.eventId),
-          _translations[e.eventId], marked, choosing, //
+          _translations[e.eventId], marked, choosing, hit, //
           small.contains(e.room.id), last, widget.theme.design, widget.theme.radius, widget.theme.bubble, widget.theme.accent, language,
         ];
         // Ein Zitat hängt auch an der zitierten Nachricht, die Fundstelle an den Farben der Liste.
@@ -1215,7 +1266,8 @@ class _ChatPageState extends State<ChatPage> {
               marked: marked,
               onTap: () => _mark(row),
               child: ColoredBox(
-              color: found ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.18) : Colors.transparent,
+              key: _spots[id] ??= GlobalKey(),
+              color: found || hit ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.18) : Colors.transparent,
               child: MessageBubble(
                   event: e,
                   stack: row.length > 1 ? row.reversed.toList() : const [],
@@ -1237,6 +1289,7 @@ class _ChatPageState extends State<ChatPage> {
                   bookmarked: bookmarked,
                   onName: private ? () => _sender(e) : null,
                   onLive: Device.android ? () => _showLive(e) : null,
+                  onQuote: e.inReplyToEventId() == null ? null : () => _toQuoted(e),
                   onReply: canReply ? () => _startReply(e) : null,
                   onActions: () => _actions(e, row),
                   onOpen: () => _open(e),
