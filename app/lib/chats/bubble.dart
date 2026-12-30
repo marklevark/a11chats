@@ -73,6 +73,7 @@ class MessageBubble extends StatelessWidget {
       this.bookmarked = false,
       this.onName,
       this.onLive,
+      this.onQuote,
       required this.onReply,
       required this.onActions,
       required this.onOpen,
@@ -114,6 +115,9 @@ class MessageBubble extends StatelessWidget {
 
   /// Öffnet den Chat in der Original-App, für Live-Standorte.
   final VoidCallback? onLive;
+
+  /// Springt zur zitierten Nachricht.
+  final VoidCallback? onQuote;
   final VoidCallback? onReply;
   final VoidCallback onActions;
 
@@ -197,7 +201,7 @@ class MessageBubble extends StatelessWidget {
                     child: Text(event.senderFromMemoryOrFallback.calcDisplayname(),
                         style: t.textTheme.labelLargeStrong?.copyWith(color: _nameColor(dark))))))
         : null;
-    final quoted = quote ? _Quote(event: event, timeline: timeline, color: fg) : null;
+    final quoted = quote ? _Quote(event: event, timeline: timeline, color: fg, onTap: onQuote) : null;
 
     return Swipe(
       key: ValueKey('s${event.eventId}'),
@@ -492,10 +496,11 @@ class MessageBubble extends StatelessWidget {
 }
 
 class _Quote extends StatefulWidget {
-  const _Quote({required this.event, required this.timeline, required this.color});
+  const _Quote({required this.event, required this.timeline, required this.color, this.onTap});
   final Event event;
   final Timeline timeline;
   final Color color;
+  final VoidCallback? onTap;
   @override
   State<_Quote> createState() => _QuoteState();
 }
@@ -519,15 +524,25 @@ class _QuoteState extends State<_Quote> {
         final color = widget.color;
         final e = d.data?.getDisplayEvent(widget.timeline);
         final t = Theme.of(context).textTheme;
-        return Container(
-            width: double.infinity,
-            margin: const EdgeInsets.only(bottom: 6),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-            decoration: BoxDecoration(color: color.withValues(alpha: 0.08), borderRadius: BorderRadius.circular(8)),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(e?.senderFromMemoryOrFallback.calcDisplayname() ?? '…', style: t.labelMediumStrong?.copyWith(color: color)),
-              Text(e == null ? '' : preview(e),
-                  maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodySmall?.copyWith(color: color)),
-            ]));
+        return Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Semantics(
+                button: widget.onTap != null,
+                onTapHint: widget.onTap == null ? null : tr('go to this message'),
+                child: Material(
+                    color: color.withValues(alpha: 0.08),
+                    borderRadius: BorderRadius.circular(8),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                        onTap: widget.onTap,
+                        child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                              Text(e?.senderFromMemoryOrFallback.calcDisplayname() ?? '…',
+                                  style: t.labelMediumStrong?.copyWith(color: color)),
+                              Text(e == null ? '' : preview(e),
+                                  maxLines: 2, overflow: TextOverflow.ellipsis, style: t.bodySmall?.copyWith(color: color)),
+                            ]))))));
       });
 }

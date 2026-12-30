@@ -1087,6 +1087,65 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Ein Tipp auf das Zitat springt zur zitierten Nachricht, eine angefangene Antwort bleibt', (t) async {
+    final r = rooms[0];
+    Event answer(String id, String to, int minute) => Event.fromJson({
+          ...text(r, id, 'Antwort', minute).toJson(),
+          'content': {
+            'msgtype': 'm.text',
+            'body': 'Antwort',
+            'm.relates_to': {'m.in_reply_to': {'event_id': to}}
+          }
+        }, r);
+    c.db.events[r.id] = [
+      answer(r'$weg', r'$fehlt', 103),
+      answer(r'$fern', r'$m3', 102),
+      answer(r'$nah', r'$m75', 101),
+      for (var i = 99; i >= 0; i--) text(r, '\$m$i', 'Nachricht $i\n\n\n\n\n', i),
+    ];
+    Finder quote(String id) => find.descendant(
+        of: bubble(id), matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.hintOverrides?.onTapHint == 'go to this message'));
+    bool lit(String id) => t
+        .widgetList<ColoredBox>(find.ancestor(of: bubble(id), matching: find.byType(ColoredBox)))
+        .any((b) => b.key is GlobalKey && b.color != Colors.transparent);
+    void inView(String id) {
+      final list = t.getRect(find.byType(ListView)), at = t.getRect(bubble(id));
+      expect(at.top >= list.top && at.bottom <= list.bottom, isTrue, reason: '$id: $at in $list');
+    }
+
+    await chat(t);
+    expect(bubble(r'$m75'), findsNothing, reason: 'noch nicht aufgebaut');
+    t.widget<MessageBubble>(bubble(r'$nah')).onReply!();
+    await settle(t);
+    Event? replying() => t.widget<Composer>(find.byType(Composer)).reply;
+
+    await t.tap(quote(r'$nah'));
+    await settle(t);
+    inView(r'$m75');
+    expect(lit(r'$m75'), isTrue);
+    await t.pump(const Duration(seconds: 2));
+    expect(lit(r'$m75'), isFalse);
+    expect(replying()?.eventId, r'$nah');
+
+    // Weiter zurück, als geladen ist: der Server liefert die Stelle.
+    await t.tap(find.byTooltip('To the latest messages'));
+    await settle(t);
+    await t.tap(quote(r'$fern'));
+    await settle(t);
+    inView(r'$m3');
+    expect(lit(r'$m3'), isTrue);
+    expect(replying()?.eventId, r'$nah');
+
+    // Gibt es sie nicht mehr, bleibt der Verlauf stehen.
+    await t.tap(find.byTooltip('To the latest messages'));
+    await settle(t);
+    await t.tap(quote(r'$weg'));
+    await settle(t);
+    expect(find.text('The message couldn\'t be loaded.'), findsOneWidget);
+    inView(r'$weg');
+    await close(t);
+  });
+
   testWidgets('Ein Lesezeichen ohne Verbindung ist nicht weg und lädt auf Tippen', (t) async {
     await t.runAsync(() => account.store.setBookmark(rooms[0].id, r'$0-b', true));
     rooms[0].offline = true;
@@ -1407,6 +1466,17 @@ class _Client extends Client {
       return json({'delayed_events': list, 'scheduled': list});
     }
     return json({'errcode': 'M_NOT_FOUND', 'error': 'nein'}, 404);
+  }
+
+  @override
+  Future<EventContext> getEventContext(RoomId roomId, EventId eventId, {int? limit, String? filter}) async {
+    final all = db.events['$roomId'] ?? const <Event>[], at = all.indexWhere((e) => e.eventId == '$eventId');
+    if (at < 0) throw StateError('unknown');
+    List<MatrixEvent> raw(Iterable<Event> events) => [for (final e in events) MatrixEvent.fromJson(e.toJson())];
+    return EventContext(
+        event: raw([all[at]]).single,
+        eventsAfter: raw(all.take(at).toList().reversed.take(5)),
+        eventsBefore: raw(all.skip(at + 1).take(5)));
   }
 }
 
