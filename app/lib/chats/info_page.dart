@@ -141,6 +141,15 @@ class _InfoPageState extends State<InfoPage> {
     if (ok && mounted) Navigator.of(context).popUntil((r) => r.isFirst);
   }
 
+  /// Gilt bei zusammengeführten Chats für alle, denn hier ist keiner davon ausgewählt.
+  Future<void> _autoTranscribe(bool on) async {
+    final store = widget.account.store;
+    if (on && store.groqKey.isEmpty) throw ApiException(tr('First add your Groq key in the settings.'));
+    for (final r in widget.rooms) {
+      await store.setAutoTranscribe(r.id, on);
+    }
+  }
+
   Future<void> _pin() => _try(() async {
         final uri = _room.avatar;
         final picture = uri == null ? null : await loadAvatar(_room.client, uri);
@@ -273,6 +282,8 @@ class _InfoPageState extends State<InfoPage> {
                   sub: tr('No text in the chat list and in notifications')),
               toggle(Icons.unfold_less, tr('Small link previews'), store.collapsed.contains(r.id),
                   (v) => store.setCollapsed(r.id, v)),
+              toggle(Icons.notes, tr('Always convert voice messages'),
+                  widget.rooms.any((x) => store.autoTranscribe.contains(x.id)), _autoTranscribe),
               if (timers.isNotEmpty)
                 row(Icons.timer_outlined, tr('Disappearing messages'),
                     r.canChangeStateEvent('com.beeper.disappearing_timer') ? _pickTimer : null,
