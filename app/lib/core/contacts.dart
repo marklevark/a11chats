@@ -1,6 +1,7 @@
 import 'package:matrix/matrix.dart' hide Contact, Device;
 
 import '../api.dart';
+import 'fuzzy.dart';
 import 'networks.dart';
 
 class Contact {
@@ -93,6 +94,49 @@ List<Map<String, Object?>> addressBook(List<Contact> everyone, List<String> Func
   ];
 }
 
+/// Vielleicht dieselbe Person: gleiche Telefonnummer oder, wenn [phone] falsch ist, nur gleicher Name.
+/// Jeder Eintrag in [people] steht für die Chats, die schon zusammengefasst sind.
+typedef Suggestion = ({bool phone, List<List<Contact>> people});
+
+final _word = RegExp(r'\p{L}+', unicode: true);
+
+/// Gleiche Namen ergeben denselben Schlüssel, egal in welcher Reihenfolge und Schreibweise.
+/// Ein einzelner Vorname sagt zu wenig, dann gibt es keinen.
+String? _nameKey(String name) {
+  final words = [for (final m in _word.allMatches(fold(name))) m[0]!]..sort();
+  return words.length < 2 ? null : words.join(' ');
+}
+
+/// Vorschläge, welche Chats sich zusammenfassen lassen. Jeder Chat steht höchstens in einem,
+/// gleiche Nummern gehen vor. [notSame] sind Chats, für die der Nutzer das abgelehnt hat.
+List<Suggestion> suggestMerges(
+    List<Contact> everyone, List<String> Function(String room) personOf, List<List<String>> notSame) {
+  final people = <String, List<Contact>>{};
+  for (final c in everyone) {
+    if (c.room case final room? when !c.isService) (people[personOf(room).first] ??= []).add(c);
+  }
+  final refused = [for (final n in notSame) n.toSet()];
+  final out = <Suggestion>[], used = <String>{};
+  for (final phone in [true, false]) {
+    final same = <String, Set<String>>{};
+    for (final MapEntry(key: id, value: chats) in people.entries) {
+      for (final c in chats) {
+        final key = phone ? c.phone : _nameKey(c.name);
+        if (key != null) (same[key] ??= {}).add(id);
+      }
+    }
+    for (final ids in same.values) {
+      final free = ids.difference(used);
+      if (free.length < 2) continue;
+      final rooms = [for (final id in free) for (final c in people[id]!) c.room!];
+      if (refused.any((n) => n.containsAll(rooms))) continue;
+      used.addAll(free);
+      out.add((phone: phone, people: [for (final id in free) people[id]!]));
+    }
+  }
+  return out;
+}
+
 /// Telefonnummer aus der Kennung, falls das Netzwerk sie dort nennt.
 String? phoneFromId(String? mxid) {
   final m = RegExp(r'^@whatsapp_([1-9][0-9]{6,14}):').firstMatch(mxid ?? '');
@@ -134,19 +178,20 @@ class Contacts {
         return out;
       }();
 
-  /// Person hinter einem Direktchat.
-  Future<Contact?> forRoom(Room room) async {
+  /// Person hinter einem Direktchat. [known] ist die Kontaktliste seines Kontos, falls sie schon da ist.
+  Future<Contact?> forRoom(Room room, [List<Contact>? known]) async {
     final net = room.network?.id;
     final other = room.directChatMatrixID;
     if (net == null || other == null) return null;
-    return _find(net, room.login, other, room.title, room: room.id, avatar: room.avatar);
+    return _find(net, room.login, other, room.title, room: room.id, avatar: room.avatar, known: known);
   }
 
   /// Jemand aus einer Gruppe, auch ohne Direktchat.
   Future<Contact> forMember(Room group, String user, String name) => _find(group.network!.id, group.login, user, name);
 
-  Future<Contact> _find(String net, String? login, String other, String title, {String? room, Uri? avatar}) async {
-    final hits = [for (final c in await _known(net, login)) if (room != null && c.room == room || c.mxid == other) c];
+  Future<Contact> _find(String net, String? login, String other, String title,
+      {String? room, Uri? avatar, List<Contact>? known}) async {
+    final hits = [for (final c in known ?? await _known(net, login)) if (room != null && c.room == room || c.mxid == other) c];
     final hit = hits.firstOrNull;
     final phone = hits.map((c) => c.phone).nonNulls.firstOrNull ?? phoneFromId(other) ?? normalPhone(title);
     return Contact(
@@ -166,13 +211,15 @@ class Contacts {
       _everyone.clear();
       _cache.clear();
     }
-    final out = <Contact>[];
-    for (final r in client.rooms) {
-      if (r.membership != Membership.join || !r.isDirectChat || r.isBridgeControl) continue;
-      final c = await forRoom(r);
-      if (c != null) out.add(c);
-    }
-    return out;
+    final rooms = [
+      for (final r in client.rooms)
+        if (r.membership == Membership.join && r.isDirectChat && !r.isBridgeControl && r.network != null) r,
+    ];
+    // Jedes Konto nur einmal und alle zugleich fragen. Antwortet eine Bridge nicht, wartete sonst jeder Chat neu auf sie.
+    final accounts = {for (final r in rooms) (r.network!.id, r.login)}.toList();
+    final lists = await Future.wait([for (final (net, login) in accounts) _known(net, login)]);
+    final known = Map.fromIterables(accounts, lists);
+    return [for (final r in rooms) ?await forRoom(r, known[(r.network!.id, r.login)])];
   }
 
   /// Chats, die laut Telefonnummer zur selben Person gehören.

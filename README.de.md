@@ -22,7 +22,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 **Ein Posteingang**
 - Chats aus allen Netzwerken in einer Liste, mit kombinierbaren Filtern, Labels, Archiv, Anpinnen, Stummschalten und Zurückstellen
 - Mehrere Konten je Netzwerk, etwa eine private und eine berufliche Nummer. Jedes Konto behält seine eigenen Chats
-- Chats derselben Person über Netzwerke hinweg zusammenfassen und beim Antworten das Netzwerk wählen
+- Chats derselben Person über Netzwerke hinweg zusammenfassen, mit Vorschlägen, und beim Antworten das Netzwerk wählen
 - Suche in allen Nachrichten, auch mit Tippfehlern, nach Zeitraum oder nur in Fotos, Dateien und Links. Der Suchindex liegt verschlüsselt auf dem Gerät
 - Mehrere Chats auf einmal auswählen, im Browser auch Tastenkürzel und Rechtsklick
 - Hinweis, wenn ein Netzwerk getrennt ist oder das Backup ausbleibt
