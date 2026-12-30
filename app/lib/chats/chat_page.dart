@@ -1116,7 +1116,6 @@ class _ChatPageState extends State<ChatPage> {
     final sub = typing ? tr('typing …') : [names, members].where((x) => x.isNotEmpty).join(', ');
     final canCall = _room.isDirectChat && _room.network != null;
     final calls = _room.network?.calls ?? false;
-    final auto = store.autoTranscribe.contains(_room.id);
     final bar = _marked.isNotEmpty ? _markBar() : AppBar(
           key: const ValueKey('chat'),
           automaticallyImplyLeading: !widget.embedded,
@@ -1176,16 +1175,6 @@ class _ChatPageState extends State<ChatPage> {
                                 if (mounted) _input.text = text.trim();
                               }),
                           child: Text(tr('Suggest a reply'))),
-                      CheckedPopupMenuItem(
-                          checked: auto,
-                          value: () => _try(() async {
-                                _needKey();
-                                await store.setAutoTranscribe(_room.id, !auto);
-                              }),
-                          child: Text(tr('Always convert voice messages'))),
-                      PopupMenuItem(
-                          value: () => _try(() => pickBackground(context, widget.account, widget.theme, widget.rooms.first)),
-                          child: Text(tr('Change background'))),
                     ]),
           ]);
     final page = Scaffold(

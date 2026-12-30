@@ -50,7 +50,6 @@ const de = <String, String>{
   'Summarize': 'Zusammenfassen',
   'Suggest a reply': 'Antwort vorschlagen',
   'Always convert voice messages': 'Sprachnachrichten immer umwandeln',
-  'Change background': 'Hintergrund ändern',
   'To the latest messages': 'Zu den neuesten Nachrichten',
   '1 new message': '1 neue Nachricht',
   '{0} new messages': '{0} neue Nachrichten',
