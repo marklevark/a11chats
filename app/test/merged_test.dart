@@ -126,6 +126,58 @@ void main() {
     expect(target(t), signal);
     await close(t);
   });
+
+  testWidgets('Merged groups: the name says where it goes, and typing keeps the target', (t) async {
+    final db = _Database();
+    c = _Client(db)
+      ..userID = UserId('@me:example.org')
+      ..homeserver = Uri.parse('https://example.org')
+      ..accessToken = 'token';
+    Room group(String id, String name) {
+      final r = Room(
+          id: RoomId('!$id:example.org'), client: c, summary: RoomSummary.fromJson({'m.joined_member_count': 3}));
+      for (final (type, content) in [
+        ('m.room.name', {'name': name}),
+        ('m.bridge', {'bridgebot': '@whatsappbot:example.org', 'com.beeper.room_type': 'default'}),
+      ]) {
+        // ignore: invalid_use_of_internal_member
+        r.setState(StrippedStateEvent(
+            type: type, content: content, senderId: UserId('@whatsappbot:example.org'), stateKey: type == 'm.bridge' ? 'x' : ''));
+      }
+      return r;
+    }
+
+    Event said(Room r, String id, int minute) => Event(
+        content: {'msgtype': 'm.text', 'body': 'Text $id'},
+        type: EventTypes.Message,
+        eventId: EventId(id),
+        senderId: UserId('@whatsapp_1:example.org'),
+        status: EventStatus.synced,
+        originServerTs: DateTime(2026, 12, 20, 12, minute),
+        room: r);
+    final family = group('family', 'Family'), work = group('work', 'Work');
+    c.rooms.addAll([family, work]);
+    expect(family.isGroup, isTrue);
+    expect(family.canMergeWith(work), isTrue);
+    expect(family.canMergeWith(family), isFalse);
+    db.events[family.id] = [said(family, 'f1', 2)];
+    db.events[work.id] = [said(work, 'k1', 1)];
+    account = AccountService(c, prefs);
+    await t.pumpWidget(
+        MaterialApp(home: ChatPage(rooms: [family, work], account: account, theme: ThemeSettings(prefs))));
+    await t.pumpAndSettle();
+    expect(target(t), family);
+    expect(find.text('Message via Family (WhatsApp)'), findsOneWidget);
+    expect(find.widgetWithText(ChoiceChip, 'Work (WhatsApp)'), findsOneWidget);
+
+    await t.enterText(find.byType(TextField), 'Only for the family');
+    await receive(t, said(work, 'k2', 5));
+    expect(target(t), family, reason: 'half-written text must not go to other people');
+    await t.enterText(find.byType(TextField), '');
+    await receive(t, said(work, 'k3', 6));
+    expect(target(t), work);
+    await close(t);
+  });
 }
 
 class _Client extends Client {

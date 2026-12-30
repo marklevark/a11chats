@@ -126,7 +126,7 @@ Future<void> editLabels(BuildContext context, Room r) async {
 }
 
 Future<void> mergeChat(BuildContext context, AccountService account, Room r) async {
-  final same = await account.contacts.samePerson(r);
+  final same = r.isDirectChat ? await account.contacts.samePerson(r) : const <Room>[];
   if (!context.mounted) return;
   final other = await showDialog<Room>(
       context: context, builder: (_) => _PickRoom(client: account.client, self: r, suggested: same));
@@ -218,7 +218,7 @@ class _PickRoomState extends State<_PickRoom> {
     final rooms = [
       ...widget.suggested,
       for (final r in filterRooms(widget.client.rooms, query: _query))
-        if (r.isDirectChat && !widget.suggested.contains(r)) r,
+        if (widget.self.canMergeWith(r) && !widget.suggested.contains(r)) r,
     ].where((r) => r.id != widget.self.id && Fuzzy(_query).matches(r.title)).toList();
     return AlertDialog(
       title: Text(tr('Merge with {0}', [widget.self.title])),

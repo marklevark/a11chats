@@ -1,0 +1,145 @@
+# Builds the APK of this fork: the latest upstream release plus the changes on the branch "custom".
+# Upstream is merged only for the build. If that conflicts, nothing is released and an issue is opened.
+name: Fork build
+
+on:
+  schedule:
+    - cron: "41 7 * * *"
+  push:
+    branches: [custom]
+    paths: [app/**, .github/workflows/fork.yml]
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: fork-build
+
+jobs:
+  # Runs code from upstream, so it gets no secrets and can only read.
+  build:
+    if: github.repository == 'marklevark/a11chats'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    outputs:
+      needed: ${{ steps.plan.outputs.needed }}
+      upstream: ${{ steps.plan.outputs.upstream }}
+      version: ${{ steps.plan.outputs.version }}
+      conflict: ${{ steps.merge.outputs.conflict }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN: ${{ github.run_number }}
+        run: |
+          upstream=$(gh api repos/tp-97/a11chats/releases/latest --jq .tag_name)
+          [[ "$upstream" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          ours=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName // ""')
+          needed=true
+          if [ "$EVENT" = schedule ] && [ "${ours%.*}" = "$upstream" ]; then needed=false; fi
+          { echo "needed=$needed"; echo "upstream=$upstream"; echo "version=${upstream#v}.$RUN"; } >> "$GITHUB_OUTPUT"
+      - id: merge
+        if: steps.plan.outputs.needed == 'true'
+        env:
+          UPSTREAM: ${{ steps.plan.outputs.upstream }}
+        run: |
+          git config user.name fork-build; git config user.email fork-build@users.noreply.github.com
+          git fetch --quiet https://github.com/tp-97/a11chats.git "refs/tags/$UPSTREAM"
+          if ! git merge --no-edit FETCH_HEAD; then
+            git diff --name-only --diff-filter=U
+            echo "conflict=true" >> "$GITHUB_OUTPUT"
+            exit 1
+          fi
+          echo "flutter=$(sed -n 's/^ *flutter-version: *//p' .github/workflows/test.yml | head -n1)" >> "$GITHUB_OUTPUT"
+          echo "build=$(sed -n 's/^version:.*+//p' app/pubspec.yaml)" >> "$GITHUB_OUTPUT"
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        if: steps.plan.outputs.needed == 'true'
+        with:
+          channel: stable
+          flutter-version: ${{ steps.merge.outputs.flutter }}
+          cache: true
+      - name: Check and build
+        if: steps.plan.outputs.needed == 'true'
+        working-directory: app
+        env:
+          VERSION: ${{ steps.plan.outputs.version }}
+          BUILD: ${{ steps.merge.outputs.build }}
+          RUN: ${{ github.run_number }}
+        run: |
+          flutter pub get --enforce-lockfile
+          flutter analyze
+          flutter test
+          flutter build apk --release --split-per-abi --target-platform android-arm64 \
+            --build-name="$VERSION" --build-number=$((BUILD * 10000 + RUN)) \
+            --dart-define=UPDATE_URL=https://api.github.com/repos/marklevark/a11chats/releases/latest
+          mkdir ../out
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk ../out/unsigned.apk
+          cd .. && git archive --format=tar.gz -o out/source.tar.gz HEAD
+      - uses: actions/upload-artifact@v4
+        if: steps.plan.outputs.needed == 'true'
+        with:
+          name: apk
+          path: out
+          retention-days: 3
+
+  # Has the signing key, so it runs nothing from the repository.
+  release:
+    needs: build
+    if: needs.build.outputs.needed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: apk
+      - name: Sign and publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEYSTORE: ${{ secrets.A11_KEYSTORE }}
+          A11_PASSWORD: ${{ secrets.A11_KEYSTORE_PASSWORD }}
+          VERSION: ${{ needs.build.outputs.version }}
+          UPSTREAM: ${{ needs.build.outputs.upstream }}
+        run: |
+          umask 077
+          base64 -d <<<"$KEYSTORE" > key.p12
+          tools=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n1)
+          apk=a11chats-$VERSION-arm64-v8a.apk
+          "$tools/apksigner" sign --ks key.p12 --ks-type PKCS12 --ks-key-alias a11chats --ks-pass env:A11_PASSWORD --out "$apk" unsigned.apk
+          rm key.p12
+          "$tools/apksigner" verify --print-certs "$apk"
+          mv source.tar.gz "a11chats-$VERSION-source.tar.gz"
+          gh release create "v$VERSION" "$apk" "a11chats-$VERSION-source.tar.gz" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
+            --title "A11Chats $VERSION (fork)" --notes "A11Chats $UPSTREAM with the changes of this fork: videos and GIFs play in the app, groups can be merged. Upstream notes: https://github.com/tp-97/a11chats/releases/tag/$UPSTREAM"
+
+  # GitHub switches schedules off after 60 days without a commit.
+  after:
+    needs: [build, release]
+    if: ${{ !cancelled() && github.repository == 'marklevark/a11chats' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: gh workflow enable fork.yml --repo "$GITHUB_REPOSITORY"
+      - if: needs.build.result == 'failure' || needs.release.result == 'failure'
+        env:
+          UPSTREAM: ${{ needs.build.outputs.upstream }}
+          CONFLICT: ${{ needs.build.outputs.conflict }}
+        run: |
+          title="Build with $UPSTREAM failed"
+          [ "$CONFLICT" != true ] || title="$UPSTREAM conflicts with the changes of this fork"
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open --json title --jq '.[].title')
+          grep -qxF "$title" <<<"$open" || gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+            --body "Nothing was released, the installed app keeps working. Log: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

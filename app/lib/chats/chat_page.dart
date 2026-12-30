@@ -566,6 +566,8 @@ class _ChatPageState extends State<ChatPage> {
   void _follow() {
     // Rund um eine Fundstelle sind die neuesten Nachrichten nicht geladen.
     if (widget.rooms.length < 2 || _found != null) return;
+    // Between groups, a new message must not redirect what is already being written to other people.
+    if (_latest.isGroup && _input.text.trim().isNotEmpty) return;
     final last = _merge(_timelines.values).firstOrNull;
     if (last != null) _latest = last.room;
   }
@@ -1303,7 +1305,7 @@ class _ChatPageState extends State<ChatPage> {
             child: Row(spacing: 6, children: [
               chip(tr('All'), null, _only == null, () => _filter(null)),
               for (final r in widget.rooms)
-                chip(r.networkName ?? r.title, switch (r.network) { final n? => NetworkLogo(n, size: 14), null => null },
+                chip(r.mergedName, switch (r.network) { final n? => NetworkLogo(n, size: 14), null => null },
                     _only == r.id, () => _filter(r)),
             ])));
   }

@@ -289,7 +289,7 @@ class _InfoPageState extends State<InfoPage> {
                     r.canChangeStateEvent('com.beeper.disappearing_timer') ? _pickTimer : null,
                     sub: _timer == null ? tr('Off') : timerLabel(_timer!)),
               if (Device.android) row(Icons.add_to_home_screen, tr('Add to home screen'), _pin),
-              if (r.isDirectChat)
+              if (r.canMerge)
                 row(Icons.merge, tr('Merge with another chat'), () => _try(() => mergeChat(context, widget.account, r))),
               if (store.personOf(r.id).length > 1)
                 row(Icons.call_split, tr('Split merged chats'), () => _try(() => store.splitPerson(r.id))),

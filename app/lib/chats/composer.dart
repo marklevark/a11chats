@@ -775,7 +775,7 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                                                     textCapitalization: TextCapitalization.sentences,
                                                     decoration: InputDecoration(
                                                         hintText: widget.merged && _room.network != null
-                                                            ? tr('Message via {0}', [_room.networkName])
+                                                            ? tr('Message via {0}', [_room.mergedName])
                                                             : tr('Message'),
                                                         border: InputBorder.none,
                                                         contentPadding: EdgeInsetsDirectional.fromSTEB(

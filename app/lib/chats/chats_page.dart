@@ -377,7 +377,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
             item(r.archived ? Icons.unarchive_outlined : Icons.archive_outlined,
                 r.archived ? tr('Unarchive') : tr('Archive'), () => r.setLowPriority(!r.archived)),
             item(Icons.sell_outlined, tr('Edit labels'), () => editLabels(context, r)),
-            if (r.isDirectChat) item(Icons.merge, tr('Merge with another chat'), () => mergeChat(context, widget.account, r)),
+            if (r.canMerge) item(Icons.merge, tr('Merge with another chat'), () => mergeChat(context, widget.account, r)),
             if (widget.account.store.personOf(r.id).length > 1)
               item(Icons.call_split, tr('Split merged chats'), () => widget.account.store.splitPerson(r.id)),
             item(Icons.checklist, tr('Select several'), () async => _mark(_person(r).first)),

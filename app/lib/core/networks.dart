@@ -209,6 +209,18 @@ extension A11Room on Room {
   /// Netzwerk des Chats, bei mehreren Konten dort mit dem Konto.
   String? get networkName => switch (network) { final n? => withAccount(n.name, accountName), null => null };
 
+  /// Tells merged chats apart. Two groups can be in the same network, so theirs starts with the name.
+  String get mergedName => switch (networkName) {
+        null => title,
+        final n when isGroup => '$title ($n)',
+        final n => n,
+      };
+
+  /// Direct chats belong to a person, groups only go together with groups.
+  bool get canMerge => isDirectChat || isGroup;
+  bool canMergeWith(Room other) =>
+      other.id != id && other.canMerge && isDirectChat == other.isDirectChat;
+
   /// Direktchat mit [user] über dasselbe eigene Konto wie hier. Gibt es mehrere, gilt der zuletzt benutzte.
   Room? directWith(String user) {
     final ids = client.accountData['m.direct']?.content[user];

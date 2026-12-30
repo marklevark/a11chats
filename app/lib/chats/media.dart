@@ -134,9 +134,8 @@ Future<bool> saveAttachment(BuildContext context, Event e) async {
 }
 
 /// Wird als Datei zum Antippen gezeigt, siehe [_FileView]. Alles andere öffnet die App selbst.
-bool _isFile(Event e) =>
-    !const {MessageTypes.Image, MessageTypes.Sticker, MessageTypes.Audio}.contains(e.messageType) &&
-    !(e.messageType == MessageTypes.Video && e.hasThumbnail);
+bool _isFile(Event e) => !const {MessageTypes.Image, MessageTypes.Sticker, MessageTypes.Audio, MessageTypes.Video}
+    .contains(e.messageType);
 
 /// Öffnet einen Anhang, der schon gespeichert ist. Sonst oder wenn er inzwischen gelöscht wurde, wird er gespeichert.
 Future<void> openAttachment(BuildContext context, Event e) async {
@@ -174,6 +173,8 @@ String? captionOf(Event e) {
 bool useThumbnail(Event e) {
   if (!e.hasThumbnail) return false;
   if (e.messageType == MessageTypes.Video) return true;
+  // The preview of a GIF does not move.
+  if (e.attachmentMimetype == 'image/gif' && (e.infoMap.tryGet<num>('size') ?? 0) <= 16 << 20) return false;
   final w = e.thumbnailInfoMap.tryGet<num>('w') ?? 0, h = e.thumbnailInfoMap.tryGet<num>('h') ?? 0;
   return w == 0 || h == 0 || (w > h ? w : h) >= 480;
 }
