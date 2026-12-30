@@ -1151,6 +1151,27 @@ void main() {
       await t.longPress(find.text(short));
       await settle(t);
       expect(find.text('Shorten'), findsNothing);
+
+      // Dort lässt sich auch der Wortlaut zeigen, kopiert wird, was zu sehen ist.
+      final menu = find.byType(BottomSheet);
+      final copied = <Object?>[];
+      final m = t.binding.defaultBinaryMessenger;
+      m.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+        if (c.method == 'Clipboard.setData') copied.add((c.arguments as Map)['text']);
+        return null;
+      });
+      addTearDown(() => m.setMockMethodCallHandler(SystemChannels.platform, null));
+      await t.longPressAt(t.getTopLeft(find.descendant(of: menu, matching: find.text(short))) + const Offset(8, 8));
+      await settle(t);
+      await t.tap(find.text('Copy').last);
+      await settle(t);
+      await t.tap(find.descendant(of: menu, matching: find.text('Show full transcript')));
+      await settle(t);
+      expect(find.descendant(of: menu, matching: find.text(said)), findsOneWidget);
+      await t.tap(find.text('Copy'));
+      await settle(t);
+      expect(copied, ['Ich', said]);
+      expect(menu, findsNothing);
       await close(t);
     });
 
@@ -1358,7 +1379,7 @@ void main() {
 
     testWidgets('Herunterstreichen schließt auch ein Menü, das selbst scrollt', (t) async {
       await list(t);
-      t.view.physicalSize = const Size(420, 380);
+      t.view.physicalSize = const Size(420, 280);
       await t.pump();
       await t.longPress(find.text('Familie'));
       await settle(t);
@@ -1402,6 +1423,88 @@ void main() {
       await close(t);
     });
 
+    /// Merkt sich, was in die Zwischenablage geht.
+    List<String> clipboard(WidgetTester t) {
+      final copied = <String>[];
+      final m = t.binding.defaultBinaryMessenger;
+      m.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+        if (c.method == 'Clipboard.setData') copied.add((c.arguments as Map)['text'] as String);
+        return null;
+      });
+      addTearDown(() => m.setMockMethodCallHandler(SystemChannels.platform, null));
+      return copied;
+    }
+
+    final lifted = find.descendant(of: menu, matching: find.byType(MessageBubble));
+    Finder body(String part) => find.descendant(of: lifted, matching: find.textContaining(part, findRichText: true)).first;
+
+    /// Markiert das erste Wort und dann alles, wie mit dem Finger.
+    Future<void> copyAll(WidgetTester t, Finder text) async {
+      await t.longPressAt(t.getTopLeft(text) + const Offset(8, 8));
+      await settle(t);
+      await t.tap(find.text('Select all'));
+      await settle(t);
+      await t.tap(find.text('Copy').last);
+      await settle(t);
+    }
+
+    testWidgets('Die Nachricht steht auf dem Menü, ihr Text lässt sich markieren und kopieren', (t) async {
+      const said = 'Erste Zeile\nschau auf https://example.org/a oder\nexample.com und ruf +49 170 0000000 an\nbis dann';
+      c.db.events[rooms[0].id]!.insert(0, text(rooms[0], r'$lang', said, 6));
+      final copied = clipboard(t);
+      t.view
+        ..physicalSize = const Size(420, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await chat(t);
+      await t.longPress(words(r'$lang'));
+      await settle(t);
+      final top = t.getTopLeft(find.ancestor(of: find.text('Reply'), matching: find.byType(Material)).first).dy;
+      expect(t.getBottomLeft(lifted).dy, top - 8);
+
+      // Ein einzelnes Wort.
+      await t.longPressAt(t.getTopLeft(body('Erste Zeile')) + const Offset(8, 8));
+      await settle(t);
+      await t.tap(find.text('Copy').last);
+      await settle(t);
+      expect(copied, ['Erste']);
+      expect(menu, findsOneWidget);
+
+      await copyAll(t, body('Erste Zeile'));
+      expect(copied.last, said, reason: 'mit Links in der richtigen Reihenfolge und ohne die Uhrzeit');
+
+      // Auf der Blase bleibt das Menü offen, daneben schließt es sich.
+      await t.tapAt(t.getTopLeft(body('Erste Zeile')) - const Offset(4, 2));
+      await settle(t);
+      expect(menu, findsOneWidget);
+      await t.tapAt(Offset(410, top - 20));
+      await settle(t);
+      expect(menu, findsNothing);
+      await close(t);
+    });
+
+    testWidgets('Von einer langen Nachricht ist zuerst das Ende zu sehen, der Rest lässt sich scrollen', (t) async {
+      c.db.events[rooms[0].id]!.insert(0, text(rooms[0], r'$lang', [for (var i = 1; i < 90; i++) 'Zeile $i'].join('\n'), 6));
+      t.view
+        ..physicalSize = const Size(420, 800)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await chat(t);
+      t.widget<MessageBubble>(bubble(r'$lang')).onActions!();
+      await settle(t);
+      final top = t.getTopLeft(find.ancestor(of: find.text('Reply'), matching: find.byType(Material)).first).dy;
+      expect(t.getBottomLeft(lifted).dy, top - 8);
+      expect(t.getTopLeft(lifted).dy, lessThan(0));
+      expect(top, greaterThan(200));
+      for (var i = 0; i < 20; i++) {
+        await t.dragFrom(Offset(60, top - 150), const Offset(0, 140));
+        await settle(t);
+      }
+      expect(t.getTopLeft(lifted).dy, greaterThanOrEqualTo(0));
+      expect(t.getTopLeft(find.ancestor(of: find.text('Reply'), matching: find.byType(Material)).first).dy, top);
+      await close(t);
+    });
+
     testWidgets('Medien lassen sich aus dem Menü speichern, ein Stapel im Ganzen', (t) async {
       final before = FilePickerPlatform.instance;
       addTearDown(() => FilePickerPlatform.instance = before);
@@ -1427,7 +1530,7 @@ void main() {
         c.db.files[Uri.parse('mxc://example.org/$name')] = png;
       }
       Future<void> menuOf(String id) async {
-        t.widget<MessageBubble>(bubble(id)).onActions();
+        t.widget<MessageBubble>(bubble(id)).onActions!();
         await settle(t);
       }
 
@@ -1451,7 +1554,7 @@ void main() {
 
       disk.names.clear();
       final stack = t.widgetList<MessageBubble>(find.byType(MessageBubble)).singleWhere((b) => b.stack.length == 3);
-      stack.onActions();
+      stack.onActions!();
       await settle(t);
       await tap('Save all');
       expect(disk.names, ['s1.png', 's2.png', 's3.png'], reason: 'älteste zuerst');
@@ -1460,7 +1563,7 @@ void main() {
       disk
         ..names.clear()
         ..cancel = true;
-      stack.onActions();
+      stack.onActions!();
       await settle(t);
       await tap('Save all');
       expect(disk.names, ['s1.png']);

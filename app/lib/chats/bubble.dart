@@ -71,11 +71,12 @@ class MessageBubble extends StatelessWidget {
       this.translation,
       this.collapsed = false,
       this.bookmarked = false,
+      this.selectable = false,
       this.onName,
       this.onLive,
       this.onQuote,
       required this.onReply,
-      required this.onActions,
+      this.onActions,
       required this.onOpen,
       required this.onReact});
   final Event event;
@@ -110,6 +111,9 @@ class MessageBubble extends StatelessWidget {
   final bool collapsed;
   final bool bookmarked;
 
+  /// Der Text lässt sich markieren und kopieren. Das braucht langes Drücken, [onActions] bleibt dann leer.
+  final bool selectable;
+
   /// Tipp auf den Namen über der Nachricht.
   final VoidCallback? onName;
 
@@ -119,7 +123,7 @@ class MessageBubble extends StatelessWidget {
   /// Springt zur zitierten Nachricht.
   final VoidCallback? onQuote;
   final VoidCallback? onReply;
-  final VoidCallback onActions;
+  final VoidCallback? onActions;
 
   /// Öffnet ein Foto oder Video im Vollbild.
   final VoidCallback onOpen;
@@ -218,6 +222,9 @@ class MessageBubble extends StatelessWidget {
             GestureDetector(
               onLongPress: onActions,
               onSecondaryTap: onActions,
+              // Sonst gälte ein Tipp auf die Blase als Tipp daneben und schlösse das Menü.
+              onTap: selectable ? () {} : null,
+              excludeFromSemantics: selectable,
               child: visual ? _visual(t, bg, fg, info, name: name, quote: quoted) : Container(
                 constraints: BoxConstraints(maxWidth: (MediaQuery.sizeOf(context).width * 0.8).clamp(0, 520)),
                 padding: sticker ? EdgeInsets.zero : const EdgeInsets.fromLTRB(10, 6, 10, 5),
@@ -479,22 +486,26 @@ class MessageBubble extends StatelessWidget {
           overflowSpacing: 4,
           children: [PostButton(post, color: fg), info]));
 
-  static Widget _linked(String text, TextStyle? style) =>
-      Text.rich(TextSpan(children: linkSpans(text, style)), style: style);
+  Widget _linked(String text, TextStyle? style) =>
+      _marking(Text.rich(TextSpan(children: linkSpans(text, style)), style: style));
+
+  /// Jeder Text für sich, damit Name, Uhrzeit und Knöpfe nicht mitkopiert werden.
+  Widget _marking(Widget text) => selectable ? SelectionArea(child: text) : text;
 
   /// Mit [info] bleibt am Ende Platz für die Uhrzeit, die unten rechts darüberliegt.
   Widget _text(String text, ThemeData t, Color fg, [Widget? info]) {
     final style = t.textTheme.bodyLarge?.copyWith(color: fg);
-    return Text.rich(
+    return _marking(Text.rich(
         TextSpan(children: [
           ...linkSpans(text, style),
           if (info != null)
             WidgetSpan(
-                child: ExcludeSemantics(
-                    child: Visibility.maintain(
-                        visible: false, child: Padding(padding: const EdgeInsets.only(left: 10), child: info)))),
+                child: SelectionContainer.disabled(
+                    child: ExcludeSemantics(
+                        child: Visibility.maintain(
+                            visible: false, child: Padding(padding: const EdgeInsets.only(left: 10), child: info))))),
         ]),
-        style: style);
+        style: style));
   }
 }
 

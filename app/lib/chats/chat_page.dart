@@ -406,6 +406,8 @@ class _ChatPageState extends State<ChatPage> {
         null => null,
       };
 
+  void _switchWording(Event e) => setState(() => _wording.remove(e.eventId) || _wording.add(e.eventId));
+
   /// Was sich an einer Nachricht lesen, kopieren und übersetzen lässt.
   String? _words(Event e) {
     final d = _display(e);
@@ -703,9 +705,41 @@ class _ChatPageState extends State<ChatPage> {
     final poll = Poll.of(display);
     final text = poll == null && display.messageType == MessageTypes.Text;
     final store = widget.account.store;
-    final words = poll == null && !stack && _transcripts[e.eventId]?.text != tr('Converting …') ? _words(e) : null;
+    // Erst beim Antippen gefragt, denn im Menü lässt sich noch zwischen Kurzfassung und Wortlaut wechseln.
+    String? words() => poll == null && !stack && _transcripts[e.eventId]?.text != tr('Converting …') ? _words(e) : null;
+    String? copied() => poll?.text ?? (text ? display.plaintextBody : words());
     await showSheet<void>(context,
-        isScrollControlled: true,
+        above: (_) => StatefulBuilder(builder: (c, redraw) {
+              VoidCallback closing(VoidCallback f) => () {
+                    Navigator.pop(c);
+                    f();
+                  };
+              return MessageBubble(
+                  event: e,
+                  stack: stack ? row.reversed.toList() : const [],
+                  timeline: tl,
+                  receipts: ReadReceipts(tl),
+                  theme: widget.theme,
+                  first: true,
+                  showName: e.room.isGroup,
+                  transcript: _heard(e),
+                  wording: _wording.contains(e.eventId),
+                  onWording: _transcripts[e.eventId]?.short == null
+                      ? null
+                      : () {
+                          _switchWording(e);
+                          redraw(() {});
+                        },
+                  translation: _translations[e.eventId],
+                  collapsed: store.collapsed.contains(e.room.id),
+                  bookmarked: row.any((x) => store.isBookmarked(x.eventId)),
+                  selectable: true,
+                  onLive: Device.android ? closing(() => _showLive(e)) : null,
+                  onQuote: e.inReplyToEventId() == null ? null : closing(() => _toQuoted(e)),
+                  onReply: null,
+                  onOpen: closing(() => _open(e)),
+                  onReact: (on, key) => closing(() => _react(on, key))());
+            }),
         builder: (c) {
           Widget item(IconData i, String t, Future<void> Function() f) => ListTile(
               leading: Icon(i),
@@ -730,18 +764,17 @@ class _ChatPageState extends State<ChatPage> {
               ]),
             if (e.status.isError) item(Icons.refresh, tr('Send again'), () => widget.account.outbox.retry(e)),
             if (e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
-            if (text || poll != null)
-              item(Icons.copy_outlined, tr('Copy'),
-                  () => Clipboard.setData(ClipboardData(text: poll?.text ?? display.plaintextBody))),
+            if (copied() != null)
+              item(Icons.copy_outlined, tr('Copy'), () => Clipboard.setData(ClipboardData(text: copied() ?? ''))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
               item(Icons.notes, tr('Convert to text'), () => _transcribe(e)),
             if (_transcripts[e.eventId] case (:final text, short: null) when Ai.worthShortening(text))
               item(Icons.short_text, tr('Shorten'), () => _shorten(e, text)),
-            if (words != null)
+            if (words() != null)
               _translations.containsKey(e.eventId)
                   ? item(Icons.translate, tr('Hide translation'),
                       () async => setState(() => _translations = {..._translations}..remove(e.eventId)))
-                  : item(Icons.translate, tr('Translate'), () => _translate(e, words)),
+                  : item(Icons.translate, tr('Translate'), () => _translate(e, words() ?? '')),
             if (hasFile(display))
               item(Icons.download_outlined, stack ? tr('Save all') : tr('Save'), () => _save(row)),
             if (!stack && canForward(display)) item(Icons.forward, tr('Forward'), () => _forward(e)),
@@ -1372,7 +1405,7 @@ class _ChatPageState extends State<ChatPage> {
                   wording: _wording.contains(e.eventId),
                   onWording: _transcripts[e.eventId]?.short == null
                       ? null
-                      : () => setState(() => _wording.remove(e.eventId) || _wording.add(e.eventId)),
+                      : () => _switchWording(e),
                   translation: _translations[e.eventId],
                   collapsed: small.contains(e.room.id),
                   bookmarked: bookmarked,

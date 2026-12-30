@@ -3,14 +3,85 @@ import 'package:material_ui/material_ui.dart';
 
 /// Zeigt ein Menü, das von unten hochkommt. Es schließt sich beim Herunterstreichen, auch wenn der
 /// Finger auf einer Liste liegt. Sonst würde die Liste die Geste für sich behalten.
+///
+/// Was [above] liefert, steht direkt auf dem Menü und kommt mit ihm hoch. Ist es zu hoch, ist zuerst
+/// der untere Teil zu sehen und der Rest lässt sich scrollen. Ein Tipp daneben schließt das Menü.
 Future<T?> showSheet<T>(BuildContext context,
-        {required WidgetBuilder builder, bool isScrollControlled = false, Color? backgroundColor}) =>
+        {required WidgetBuilder builder,
+        WidgetBuilder? above,
+        bool isScrollControlled = false,
+        Color? backgroundColor}) =>
     showModalBottomSheet<T>(
         context: context,
-        showDragHandle: true,
-        isScrollControlled: isScrollControlled,
-        backgroundColor: backgroundColor,
-        builder: (_) => _Pull(child: Builder(builder: builder)));
+        isScrollControlled: isScrollControlled || above != null,
+        useSafeArea: above != null,
+        backgroundColor: above == null ? backgroundColor : Colors.transparent,
+        elevation: above == null ? null : 0,
+        // Dahinter liegen weitere Nachrichten, davon soll sich die eine deutlich abheben.
+        barrierColor: above == null ? null : Colors.black.withValues(alpha: 0.75),
+        builder: (c) {
+          final menu = _Pull(
+              child: ListTileTheme.merge(
+                  minTileHeight: 44,
+                  child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [const _Handle(), Flexible(child: Builder(builder: builder))])));
+          return above == null ? menu : _Attached(above: above, color: backgroundColor, menu: menu);
+        });
+
+/// Der Griff von Material nimmt mit seinem Rand 48 Pixel ein, das macht jedes Menü unnötig hoch.
+class _Handle extends StatelessWidget {
+  const _Handle();
+  @override
+  Widget build(BuildContext context) => Semantics(
+      label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
+      container: true,
+      button: true,
+      onTap: () => Navigator.pop(context),
+      child: SizedBox(
+          width: double.infinity,
+          height: 24,
+          child: Center(
+              child: Container(
+                  width: 32,
+                  height: 4,
+                  decoration: BoxDecoration(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant, borderRadius: BorderRadius.circular(2))))));
+}
+
+class _Attached extends StatelessWidget {
+  const _Attached({required this.above, required this.menu, this.color});
+  final WidgetBuilder above;
+  final Widget menu;
+  final Color? color;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Theme.of(context);
+    return LayoutBuilder(
+        builder: (context, box) => Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+              Flexible(
+                  child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      excludeFromSemantics: true,
+                      onTap: () => Navigator.pop(context),
+                      child: SingleChildScrollView(
+                          primary: false,
+                          reverse: true,
+                          padding: const EdgeInsets.only(bottom: 8),
+                          child: Builder(builder: above)))),
+              // Auch neben einem langen Menü bleibt etwas Platz für das, was darüber steht.
+              ConstrainedBox(
+                  constraints: BoxConstraints(maxHeight: box.maxHeight * 0.7),
+                  child: Material(
+                      color: color ?? t.bottomSheetTheme.backgroundColor ?? t.colorScheme.surfaceContainerLow,
+                      shape: t.bottomSheetTheme.shape ??
+                          const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(28))),
+                      clipBehavior: Clip.antiAlias,
+                      child: menu)),
+            ]));
+  }
+}
 
 class _Pull extends StatefulWidget {
   const _Pull({required this.child});
