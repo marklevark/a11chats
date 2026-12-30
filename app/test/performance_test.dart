@@ -252,7 +252,7 @@ void main() {
     testWidgets('Auch weit oben im Verlauf wird nur die neue Zeile aufgebaut', (t) async {
       await open(t, 600);
       final list = t.state<ScrollableState>(
-          find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+          find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first);
       for (var i = 0; i < 40 && list.position.pixels < 15000; i++) {
         list.position.jumpTo(list.position.maxScrollExtent);
         await t.pump();
@@ -286,7 +286,7 @@ void main() {
       expect(counts.every((n) => n <= 4), isTrue, reason: '$counts');
       // Noch während des Übergangs ist der Bildschirm voll.
       expect(ModalRoute.of(t.element(find.byType(ChatPage)))!.animation!.isCompleted, isFalse);
-      final list = find.byType(ListView), rows = find.byType(MessageBubble);
+      final list = find.byType(CustomScrollView), rows = find.byType(MessageBubble);
       expect(t.getTopLeft(rows.last).dy, lessThanOrEqualTo(t.getTopLeft(list).dy + 60));
       await t.pumpAndSettle();
       expect(find.byType(MessageBubble, skipOffstage: false).evaluate().length, greaterThan(rows.evaluate().length));
@@ -298,14 +298,14 @@ void main() {
       final arrow = find.byIcon(Icons.keyboard_arrow_down);
       expect(arrow, findsNothing);
       final list = t.state<ScrollableState>(
-          find.descendant(of: find.byType(ListView), matching: find.byType(Scrollable)).first);
+          find.descendant(of: find.byType(CustomScrollView), matching: find.byType(Scrollable)).first);
       list.position.jumpTo(290);
       await t.pumpAndSettle();
-      final page = t.widget(find.byType(ListView));
+      final page = t.widget(find.byType(CustomScrollView));
       list.position.jumpTo(320);
       await t.pumpAndSettle();
       expect(arrow, findsOneWidget);
-      expect(t.widget(find.byType(ListView)), same(page));
+      expect(t.widget(find.byType(CustomScrollView)), same(page));
       await t.tap(arrow);
       await t.pumpAndSettle();
       expect(list.position.pixels, 0);

@@ -1128,7 +1128,7 @@ void main() {
         .widgetList<ColoredBox>(find.ancestor(of: bubble(id), matching: find.byType(ColoredBox)))
         .any((b) => b.key is GlobalKey && b.color != Colors.transparent);
     void inView(String id) {
-      final list = t.getRect(find.byType(ListView)), at = t.getRect(bubble(id));
+      final list = t.getRect(find.byType(CustomScrollView)), at = t.getRect(bubble(id));
       expect(at.top >= list.top && at.bottom <= list.bottom, isTrue, reason: '$id: $at in $list');
     }
 
