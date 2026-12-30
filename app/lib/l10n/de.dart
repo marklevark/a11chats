@@ -504,6 +504,7 @@ const de = <String, String>{
   'View story': 'Zur Story',
   'Members': 'Mitglieder',
   'show preview': 'Vorschau zeigen',
+  'go to this message': 'zu dieser Nachricht springen',
   'Media, files and links': 'Medien, Dateien und Links',
   'Until {0}': 'Bis {0}',
   'Out of the chat list and without notifications': 'Nicht in der Chatliste und ohne Benachrichtigungen',
