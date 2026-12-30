@@ -13,16 +13,18 @@ const _endings = 'com|org|net|info|biz|eu|de|at|ch|li|lu|fr|nl|uk|pl|cz|dk|io|ai
 /// Hier muss ein Pfad folgen, wie bei youtu.be/abc.
 const _wordEndings = 'be|me|it|es|us|co|gl|ly|gg|to|so|im|am|is|in|no|se|fm|sh|st|page|link|site|store|online|live|news|club';
 
-/// Web-Adressen mit und ohne https:// und alles, was eine Telefonnummer sein könnte.
+/// Web-Adressen mit und ohne https://, E-Mail-Adressen und alles, was eine Telefonnummer sein könnte.
 final _tappable = () {
   const part = r'[^\s<>"()\[\]]|\([^\s<>"()\[\]]*\)|\[[^\s<>"()\[\]]*\]';
   // Mit Obergrenzen, sonst dauert ein langer Text ohne Leerzeichen zu lange.
   const name = r'(?:[\p{L}\p{N}\-]{1,63}\.){1,8}';
+  const end = r'(?!\.?[\p{L}\p{N}_@\-])';
   const space = r'[ \u00a0\u202f]';
   const dash = r'[\-\u2010\u2011\u2013/]';
   return RegExp(
       '(?<url>${linkPattern.pattern})'
-      '|(?<bare>(?:www\\.$name\\p{L}{2,}|$name(?:$_endings))(?!\\.?[\\p{L}\\p{N}_@\\-])(?::\\d{2,5})?(?:[/?#](?:$part)*)?'
+      '|(?<mail>[\\p{L}\\p{N}][\\p{L}\\p{N}._+\\-]{0,63}@$name\\p{L}{2,}$end)'
+      '|(?<bare>(?:www\\.$name\\p{L}{2,}|$name(?:$_endings))$end(?::\\d{2,5})?(?:[/?#](?:$part)*)?'
       '|$name(?:$_wordEndings)/(?:$part)+)'
       // Mit Ländervorwahl, mit Ortsvorwahl oder in amerikanischer Schreibweise.
       '|(?<phone>(?:(?:\\+|00)[1-9]\\d*(?:$space?\\(\\d{1,5}\\))?|\\(0[1-9]\\d{0,4}\\)|0[1-9])'
@@ -35,7 +37,7 @@ final _tappable = () {
 }();
 
 /// Steht das direkt davor, liegt der Treffer mitten in etwas anderem, etwa
-/// einer E-Mail-Adresse, einem Dateipfad oder einer Bestellnummer.
+/// einem Benutzernamen, einem Dateipfad oder einer Bestellnummer.
 final _inside = RegExp(r'[\p{L}\p{N}_@/=#+\-]$|[\p{L}\p{N}_\-]\.$', unicode: true);
 
 /// Bei Nummern auch Kommazahlen, Uhrzeiten, IBANs und Kartennummern.
@@ -72,7 +74,7 @@ Uri _dial(String phone) {
   return Uri(scheme: 'tel', path: '${plus ? '+' : ''}${_digits(number)}');
 }
 
-/// Links und Telefonnummern in [text] und wo sie anfangen. Links ohne https://
+/// Links, E-Mail-Adressen und Telefonnummern in [text] und wo sie anfangen. Links ohne https://
 /// zählen nur hier, Vorschau und Suche bleiben bei [linkPattern].
 Iterable<({int start, String shown, Uri uri})> tappable(String text) sync* {
   for (final m in _tappable.allMatches(text)) {
@@ -84,6 +86,9 @@ Iterable<({int start, String shown, Uri uri})> tappable(String text) sync* {
       uri = Uri.tryParse(shown);
     } else if (_inside.hasMatch(before)) {
       continue;
+    } else if (m.namedGroup('mail') != null) {
+      shown = m[0]!;
+      uri = Uri(scheme: 'mailto', path: shown);
     } else if (m.namedGroup('bare') != null) {
       shown = linkOf(m);
       uri = Uri.tryParse('https://$shown');
@@ -95,8 +100,8 @@ Iterable<({int start, String shown, Uri uri})> tappable(String text) sync* {
   }
 }
 
-/// Text, in dem sich Links und Telefonnummern antippen lassen. Eine Nummer
-/// öffnet die Telefon-App, angerufen wird erst dort.
+/// Text, in dem sich Links, E-Mail-Adressen und Telefonnummern antippen lassen.
+/// Eine Nummer öffnet die Telefon-App, angerufen wird erst dort.
 List<InlineSpan> linkSpans(String text, TextStyle? style) {
   final spans = <InlineSpan>[];
   var pos = 0;

@@ -69,9 +69,21 @@ void main() {
       ]);
       expect(found('https://example.org/www.example.com/0170-0000000'), hasLength(1));
       for (final s in [
-        'anna@example.org', 'max.muster@mail.example.org', 'max.de@example.org', 'foto.jpg', 'z.B. so', 'Ja.so ist es',
+        'foto.jpg', 'z.B. so', 'Ja.so ist es',
         'Bin da.es regnet', 'example.deutsch', 'ftp://example.org/a', 'main.dart', 'max_example.com',
       ]) {
+        expect(found(s), isEmpty, reason: s);
+      }
+    });
+
+    test('E-Mail-Adressen sind als Ganzes antippbar', () {
+      for (final s in ['anna@example.org', 'max.muster+chat@mail.example.org', 'max.de@example.org', 'A_B-1@Example.berlin', '01700000000@example.org']) {
+        for (final (before, after) in [('', ''), ('Mail: ', '.'), ('(', ')'), ('<', '>'), ('mailto:', ', danke')]) {
+          expect(found('$before$s$after'), ['$s > mailto:$s'], reason: '$before$s$after');
+        }
+      }
+      expect(found('anna@example.org, example.org, 0170 0000000'), hasLength(3));
+      for (final s in ['@anna', 'anna@home', 'anna@', '@example.org', 'anna@@example.org', 'ftp://anna@example.org']) {
         expect(found(s), isEmpty, reason: s);
       }
     });
@@ -113,14 +125,14 @@ void main() {
 
     test('Lange Texte ohne Leerzeichen halten den Chat nicht auf', () {
       final time = Stopwatch()..start();
-      for (final part in ['a', 'a.', '0', '01', '0-', '1-', '+1', 'www.', '(0', '030 ', 'a-']) {
+      for (final part in ['a', 'a.', '0', '01', '0-', '1-', '+1', 'www.', '(0', '030 ', 'a-', 'a@', 'a@a.', 'a_']) {
         tappable(part * (20000 ~/ part.length)).length;
       }
       expect(time.elapsedMilliseconds, lessThan(3000));
       expect(found('${'あ' * 100}https://example.org/a'), ['https://example.org/a > https://example.org/a']);
     });
 
-    testWidgets('Antippen öffnet die Telefon-App mit der Nummer', (t) async {
+    testWidgets('Antippen öffnet Telefon-App, Browser und Mail-App', (t) async {
       final opened = <Object?>[];
       const channel = MethodChannel('plugins.flutter.io/url_launcher');
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (c) async {
@@ -129,11 +141,12 @@ void main() {
       });
       addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
       await t.pumpWidget(MaterialApp(
-          home: Material(child: Text.rich(TextSpan(children: linkSpans('Ruf +49 (0)170 0000000 an, sonst example.org', null))))));
+          home: Material(child: Text.rich(TextSpan(children: linkSpans('Ruf +49 (0)170 0000000 an, sonst example.org oder anna@example.org', null))))));
       await t.tap(find.text('+49 (0)170 0000000'));
       await t.tap(find.text('example.org'));
+      await t.tap(find.text('anna@example.org'));
       await t.pump();
-      expect(opened, ['tel:+491700000000', 'https://example.org']);
+      expect(opened, ['tel:+491700000000', 'https://example.org', 'mailto:anna@example.org']);
     });
 
     test('Adressen im eigenen Netz bleiben tabu', () {
