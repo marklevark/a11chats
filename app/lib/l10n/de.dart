@@ -52,6 +52,8 @@ const de = <String, String>{
   'Always convert voice messages': 'Sprachnachrichten immer umwandeln',
   'Change background': 'Hintergrund ändern',
   'To the latest messages': 'Zu den neuesten Nachrichten',
+  '1 new message': '1 neue Nachricht',
+  '{0} new messages': '{0} neue Nachrichten',
   'No messages yet.': 'Noch keine Nachrichten.',
   'Older messages couldn\'t be loaded.': 'Ältere Nachrichten konnten nicht geladen werden.',
   'This part of the chat couldn\'t be loaded.': 'Diese Stelle im Chat konnte nicht geladen werden.',
