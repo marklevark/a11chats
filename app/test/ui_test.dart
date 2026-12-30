@@ -1483,6 +1483,26 @@ void main() {
       await close(t);
     });
 
+    testWidgets('Das Plus hinter den Schnellreaktionen führt zu allen Emojis', (t) async {
+      t.view
+        ..physicalSize = const Size(320, 700)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await chat(t);
+      t.widget<MessageBubble>(bubble(r'$0-a')).onActions!();
+      await settle(t);
+      await t.tap(find.byTooltip('More reactions'));
+      await settle(t);
+      expect(find.text('Reply'), findsNothing);
+      await t.enterText(find.widgetWithText(TextField, 'Search emojis'), 'party popper');
+      await settle(t);
+      await t.tap(find.text('🎉'));
+      await settle(t);
+      expect(rooms[0].sent.single['m.relates_to'],
+          {'rel_type': 'm.annotation', 'event_id': r'$0-a', 'key': '🎉'});
+      await close(t);
+    });
+
     testWidgets('Von einer langen Nachricht ist zuerst das Ende zu sehen, der Rest lässt sich scrollen', (t) async {
       c.db.events[rooms[0].id]!.insert(0, text(rooms[0], r'$lang', [for (var i = 1; i < 90; i++) 'Zeile $i'].join('\n'), 6));
       t.view

@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path_parsing/path_parsing.dart';
 
 import 'accounts.dart';
+import 'emojis.dart';
 import 'i18n.dart';
 import 'logos.dart';
 
@@ -280,14 +281,23 @@ extension A11Room on Room {
     return (summary.mJoinedMemberCount ?? 0) > 2;
   }
 
+  /// Nur mit diesen Emojis kann man hier reagieren, null heißt mit allen. Eigene Emojis
+  /// von Telegram und Discord sind eine mxc-Adresse und lassen sich nicht auswählen.
+  List<String>? get allowedReactions => switch (features?['allowed_reactions']) {
+        final List<Object?> list when list.isNotEmpty => [
+            for (final a in list.whereType<String>())
+              if (!a.startsWith('mxc://')) a,
+          ],
+        _ => null,
+      };
+
   /// Emojis, mit denen man hier reagieren kann: die üblichen, soweit erlaubt, aufgefüllt mit
   /// anderen erlaubten. Manche Netzwerke und Gruppen lassen nur bestimmte zu.
   List<String> reactions(List<String> usual) {
-    final allowed = features?['allowed_reactions'];
-    if (allowed is! List || allowed.isEmpty) return usual;
-    String plain(String s) => s.replaceAll('\uFE0F', '');
-    final list = {for (final a in allowed.whereType<String>()) plain(a): a};
-    final known = {for (final u in usual) if (list.containsKey(plain(u))) plain(u): u};
+    final allowed = allowedReactions;
+    if (allowed == null) return usual;
+    final list = {for (final a in allowed) plainEmoji(a): a};
+    final known = {for (final u in usual) if (list.containsKey(plainEmoji(u))) plainEmoji(u): u};
     return {...known, for (final MapEntry(:key, :value) in list.entries) if (!known.containsKey(key)) key: value}
         .values
         .take(usual.length)

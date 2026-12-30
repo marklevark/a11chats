@@ -34,6 +34,7 @@ import 'chat_actions.dart';
 import 'chat_scroll.dart';
 import 'composer.dart';
 import 'dialogs.dart';
+import 'emoji_picker.dart';
 import 'forward_page.dart';
 import 'gallery.dart';
 import 'image_editor.dart';
@@ -708,6 +709,7 @@ class _ChatPageState extends State<ChatPage> {
     // Erst beim Antippen gefragt, denn im Menü lässt sich noch zwischen Kurzfassung und Wortlaut wechseln.
     String? words() => poll == null && !stack && _transcripts[e.eventId]?.text != tr('Converting …') ? _words(e) : null;
     String? copied() => poll?.text ?? (text ? display.plaintextBody : words());
+    final quick = e.room.reactions(const ['👍', '❤️', '😂', '😮', '😢', '🙏']);
     await showSheet<void>(context,
         above: (_) => StatefulBuilder(builder: (c, redraw) {
               VoidCallback closing(VoidCallback f) => () {
@@ -753,14 +755,25 @@ class _ChatPageState extends State<ChatPage> {
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
             if (e.room.can('reaction'))
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-                for (final emoji in e.room.reactions(const ['👍', '❤️', '😂', '😮', '😢', '🙏']))
-                  IconButton(
-                      tooltip: tr('React with {0}', [emoji]),
-                      onPressed: () {
-                        Navigator.pop(c);
-                        _react(e, emoji);
-                      },
-                      icon: Text(emoji, style: const TextStyle(fontSize: 26))),
+                for (final emoji in quick)
+                  Flexible(
+                      child: IconButton(
+                          tooltip: tr('React with {0}', [emoji]),
+                          onPressed: () {
+                            Navigator.pop(c);
+                            _react(e, emoji);
+                          },
+                          icon: Text(emoji, style: const TextStyle(fontSize: 26)))),
+                if (e.room.allowedReactions?.length != quick.length)
+                  Flexible(
+                      child: IconButton(
+                          tooltip: tr('More reactions'),
+                          onPressed: () async {
+                            Navigator.pop(c);
+                            final pick = await pickReaction(context, e.room);
+                            if (pick != null) await _react(e, pick);
+                          },
+                          icon: const Icon(Icons.add))),
               ]),
             if (e.status.isError) item(Icons.refresh, tr('Send again'), () => widget.account.outbox.retry(e)),
             if (e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),

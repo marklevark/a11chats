@@ -10,7 +10,7 @@ import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/networks.dart';
 import '../parts.dart';
-import '../sheet.dart';
+import 'emoji_picker.dart';
 import 'links.dart';
 import 'media.dart';
 
@@ -284,15 +284,6 @@ class MediaAction {
   final bool apart;
 }
 
-/// Auswahl hinter dem Smiley. Eine eigene Eingabe braucht es dafür nicht.
-const _emojis = [
-  '👍', '❤️', '😂', '😮', '😢', '🙏', '👏', '🔥', //
-  '🎉', '😍', '🥰', '😘', '😊', '😁', '🤣', '😅', //
-  '😉', '😎', '🤩', '🥳', '🤔', '🙄', '😴', '🤯', //
-  '😱', '😭', '😡', '🥺', '🤗', '🤝', '💪', '👌', //
-  '✌️', '👀', '💯', '✅', '❌', '👎', '💔', '🍀', //
-];
-
 /// Bilder im Vollbild. Zuerst ist nur das Bild zu sehen, ein Tippen blendet
 /// oben die Leiste mit Absender, Speichern, Weiterleiten und Menü ein und
 /// unten das Antwortfeld mit den Reaktionen.
@@ -408,20 +399,7 @@ class _MediaViewerState extends State<MediaViewer> {
   }
 
   Future<void> _moreEmojis(Event e) async {
-    final pick = await showSheet<String>(context,
-        backgroundColor: _menu,
-        builder: (c) => SafeArea(
-            child: GridView.extent(
-                shrinkWrap: true,
-                maxCrossAxisExtent: 52,
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
-                children: [
-                  for (final emoji in e.room.reactions(_emojis))
-                    IconButton(
-                        tooltip: tr('React with {0}', [emoji]),
-                        onPressed: () => Navigator.pop(c, emoji),
-                        icon: Text(emoji, style: const TextStyle(fontSize: 26))),
-                ])));
+    final pick = await pickReaction(context, e.room, background: _menu);
     if (pick != null) await _react(e, pick);
   }
 

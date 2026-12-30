@@ -19,6 +19,7 @@ import 'backup.dart';
 import 'contacts.dart';
 import 'device.dart';
 import 'drafts.dart';
+import 'emojis.dart';
 import 'health.dart';
 import 'history.dart';
 import 'saved_files.dart';
@@ -68,6 +69,7 @@ class AccountService extends ChangeNotifier {
         drafts = Drafts(_prefs) {
     Accounts.of[client] = _accounts;
     SavedFiles.of[client] = _savedFiles;
+    RecentEmojis.of[client] = _recentEmojis;
   }
   final Client client;
   final SharedPreferences _prefs;
@@ -81,6 +83,7 @@ class AccountService extends ChangeNotifier {
   final Drafts drafts;
   late final _accounts = Accounts(_prefs);
   late final _savedFiles = SavedFiles(_prefs);
+  late final _recentEmojis = RecentEmojis(_prefs);
 
   /// Alte Nachrichten zum Durchsuchen, verschlüsselt auf dem Gerät.
   late final history = History(client, () => store.derive('search'));
@@ -306,6 +309,7 @@ class AccountService extends ChangeNotifier {
     await _accounts.clear();
     await drafts.clear();
     await _savedFiles.clear();
+    await _recentEmojis.clear();
     planned.clear();
     await history.clear();
     _contacts = null;

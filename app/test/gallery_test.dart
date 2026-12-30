@@ -340,6 +340,8 @@ void main() {
     expect(mine, {'👍'});
     await t.tap(find.byTooltip('More reactions'));
     await settle(t);
+    await t.enterText(find.widgetWithText(TextField, 'Search emojis'), 'party popper');
+    await settle(t);
     await t.tap(find.byTooltip('React with 🎉'));
     await settle(t);
     expect(mine, {'👍', '🎉'});
