@@ -419,6 +419,47 @@ void main() {
     expect({for (final r in rows) r['person']}, hasLength(1));
     expect([for (final r in rows) r['phone']], ['+491700000000', '+491700000001']);
   });
+
+  group('Vorschläge zum Zusammenfassen', () {
+    const phone = '+491700000000';
+    const wa = Contact(network: 'whatsapp', id: '1', name: 'Anna Keller', phone: phone, room: '!wa');
+    const signal = Contact(network: 'signal', id: '2', name: 'Anni', phone: phone, room: '!signal');
+    const insta = Contact(network: 'instagram', id: '3', name: 'keller, ANNA 🌸', room: '!insta');
+    List<(bool, List<List<String?>>)> find(List<Contact> all,
+            {List<String> merged = const [], List<List<String>> notSame = const []}) =>
+        [
+          for (final s in suggestMerges(all, (r) => merged.contains(r) ? merged : [r], notSame))
+            (s.phone, [for (final p in s.people) [for (final c in p) c.room]])
+        ];
+
+    test('Gleiche Nummer geht vor, danach zählt der volle Name', () {
+      expect(find([insta, wa, signal]).toString(), '[(true, [[!wa], [!signal]])]');
+      expect(find([insta, wa, signal], merged: ['!wa', '!signal']).toString(), '[(false, [[!insta], [!wa, !signal]])]');
+      expect(find([insta, wa, signal], merged: ['!wa', '!signal', '!insta']), isEmpty);
+    });
+
+    test('Ein Vorname, eine Nummer als Name und Dienste reichen nicht', () {
+      expect(
+          find(const [
+            Contact(network: 'instagram', id: '1', name: 'Anna', room: '!a'),
+            Contact(network: 'linkedin', id: '2', name: 'Anna', room: '!b'),
+            Contact(network: 'whatsapp', id: '3', name: '+49 170 1', room: '!c'),
+            Contact(network: 'signal', id: '4', name: '+49 170 1', room: '!d'),
+            Contact(network: 'telegram', id: '5', name: 'Wetter Bot', username: 'wetterbot', room: '!e'),
+            Contact(network: 'discord', id: '6', name: 'Wetter Bot', room: '!f'),
+          ]),
+          isEmpty);
+    });
+
+    test('Abgelehntes kommt erst wieder, wenn ein weiterer Chat dazukommt', () {
+      const refused = [['!signal', '!wa']];
+      expect(find([wa, signal], notSame: refused), isEmpty);
+      const sms = Contact(network: 'gmessages', id: '4', name: phone, phone: phone, room: '!sms');
+      expect(find([wa, signal, sms], notSame: refused).single.$2, hasLength(3));
+      // Die Nummer ist abgelehnt, der gleiche Name mit einem anderen Chat zählt trotzdem.
+      expect(find([wa, signal, insta], notSame: refused).toString(), '[(false, [[!wa], [!insta]])]');
+    });
+  });
 }
 
 class _NoDatabase implements DatabaseApi {

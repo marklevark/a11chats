@@ -19,6 +19,7 @@ import 'package:a11chats/core/device.dart';
 import 'package:a11chats/core/networks.dart';
 import 'package:a11chats/core/schedule.dart';
 import 'package:a11chats/core/store.dart';
+import 'package:a11chats/merge_page.dart';
 import 'package:a11chats/planned_page.dart';
 import 'package:a11chats/theme.dart';
 // ignore: depend_on_referenced_packages
@@ -178,6 +179,96 @@ void main() {
     await save();
     expect(account.store.autoTranscribe, isEmpty);
     await close(t);
+  });
+
+  group('Chats zusammenfassen', () {
+    late List<_Room> direct;
+    late Map<String, int> asked;
+
+    Future<void> save(WidgetTester t) async {
+      for (var i = 0; i < 6; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump();
+      }
+      await settle(t);
+    }
+
+    /// Drei Chats mit derselben Nummer, dazu einer ohne. Signal antwortet nicht.
+    Future<void> open(WidgetTester t) async {
+      asked = {};
+      direct = [];
+      final partners = <String, List<String>>{};
+      for (final (net, id, name) in [
+        ('whatsapp', '491700000000', 'Mia Keller'),
+        ('signal', 'x', '+49 170 0000000'),
+        ('gmessages', 'y', '+491700000000'),
+        ('signal', 'z', 'Ben Adler'),
+      ]) {
+        final r = _Room('!$net$id:example.org', c);
+        // ignore: invalid_use_of_internal_member
+        r.setState(StrippedStateEvent(type: 'm.room.name', content: {'name': name}, senderId: UserId(me), stateKey: ''));
+        partners['@${net}_$id:example.org'] = ['${r.id}'];
+        direct.add(r);
+      }
+      c.rooms.addAll(direct);
+      c.accountData['m.direct'] = BasicEvent(type: 'm.direct', content: partners);
+      t.view
+        ..physicalSize = const Size(420, 900)
+        ..devicePixelRatio = 1;
+      addTearDown(t.view.reset);
+      await http.runWithClient(() async {
+        account = AccountService(c, prefs);
+        await t.pumpWidget(MaterialApp(home: MergePage(account: account, theme: ThemeSettings(prefs))));
+        await save(t);
+      },
+          () => MockClient((r) async {
+                final net = r.url.pathSegments[2];
+                asked[net] = (asked[net] ?? 0) + 1;
+                return http.Response('{"errcode": "M_UNKNOWN", "error": "nein"}', 500);
+              }));
+    }
+
+    testWidgets('Vorschlag auswählen, zusammenfassen, trennen und zurücknehmen', (t) async {
+      await open(t);
+      // Ohne Zusammengefasstes stehen gleich die Vorschläge da.
+      expect(find.text('Merged (0)'), findsOneWidget);
+      expect(find.text('Suggestions (1)'), findsOneWidget);
+      expect(find.text('Same phone number'), findsOneWidget);
+      expect(find.text('Ben Adler'), findsNothing);
+      expect(asked['signal'], 1, reason: 'je Konto nur eine Anfrage');
+
+      await t.tap(find.byType(Checkbox).last);
+      await t.pump();
+      await t.tap(find.text('Merge'));
+      await save(t);
+      expect(account.store.people.single.toSet(), {direct[0].id, direct[1].id});
+      // Der abgewählte Chat bleibt als Vorschlag.
+      expect(find.text('Suggestions (1)'), findsOneWidget);
+      expect(find.byType(Checkbox), findsNothing);
+
+      await t.tap(find.text('Merged (1)'));
+      await settle(t);
+      expect(find.text('WhatsApp, Signal'), findsOneWidget);
+      await t.tap(find.byTooltip('Split merged chats'));
+      await save(t);
+      expect(account.store.people, isEmpty);
+      await t.tap(find.text('Undo'));
+      await save(t);
+      expect(account.store.people.single.toSet(), {direct[0].id, direct[1].id});
+      await close(t);
+    });
+
+    testWidgets('Ein abgelehnter Vorschlag bleibt weg, auch das lässt sich zurücknehmen', (t) async {
+      await open(t);
+      await t.tap(find.text('Not the same person'));
+      await save(t);
+      expect(find.text('Suggestions (0)'), findsOneWidget);
+      expect(account.store.people, isEmpty);
+      await t.tap(find.text('Undo'));
+      await save(t);
+      expect(find.text('Suggestions (1)'), findsOneWidget);
+      await close(t);
+    });
   });
 
   testWidgets('Kamera: nur unter Anhängen, der Text geht als Beschriftung mit', (t) async {

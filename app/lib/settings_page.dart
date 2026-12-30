@@ -16,6 +16,7 @@ import 'core/networks.dart';
 import 'core/store.dart';
 import 'core/updates.dart';
 import 'core/web_version.dart';
+import 'merge_page.dart';
 import 'parts.dart';
 import 'permissions_page.dart';
 import 'planned_page.dart';
@@ -94,6 +95,8 @@ class SettingsPage extends StatelessWidget {
                   onOpen: (e) => go(ChatPage(rooms: [e.room], account: account, theme: theme, focus: e))))),
               row(Icons.schedule_send_outlined, tr('Scheduled messages'), tr('Edit, move or delete'),
                   () => go(PlannedPage(account: account))),
+              row(Icons.merge, tr('Merge chats'), tr('Merged chats and suggestions'),
+                  () => go(MergePage(account: account, theme: theme))),
               row(Icons.short_text, tr('Text snippets'), tr('Texts you write often'), () => go(SnippetsPage(account: account))),
               row(Icons.bolt_outlined, tr('Automatic rules'), tr('Label, archive or mute by themselves'), () => go(_Rules(account))),
               if (kIsWeb)

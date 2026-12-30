@@ -191,8 +191,9 @@ class Store extends ChangeNotifier {
 
   List<String> personOf(String room) => people.where((p) => p.contains(room)).firstOrNull ?? [room];
 
-  Future<void> mergePeople(String a, String b) => _set('people', () {
-        final joined = {...personOf(a), ...personOf(b)};
+  /// Macht aus [rooms] eine Person, samt allem, was mit ihnen schon zusammengefasst ist.
+  Future<void> mergePeople(Iterable<String> rooms) => _set('people', () {
+        final joined = {for (final r in rooms) ...personOf(r)};
         return [
           for (final p in people)
             if (!p.any(joined.contains)) p,
@@ -203,6 +204,14 @@ class Store extends ChangeNotifier {
   Future<void> splitPerson(String room) => _set('people', () => [
         for (final p in people)
           if (!p.contains(room)) p,
+      ]);
+
+  /// Chats, die der Nutzer als Vorschlag zum Zusammenfassen abgelehnt hat.
+  List<List<String>> get notSame => _list('notSame', (x) => (x as List).cast<String>());
+  Future<void> setNotSame(List<String> rooms, bool on) => _set('notSame', () => [
+        for (final n in notSame)
+          if (!setEquals(n.toSet(), rooms.toSet())) n,
+        if (on) rooms,
       ]);
 
   /// Hintergrund je Chat, sonst gilt der allgemeine.

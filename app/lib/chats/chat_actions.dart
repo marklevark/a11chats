@@ -130,7 +130,7 @@ Future<void> mergeChat(BuildContext context, AccountService account, Room r) asy
   if (!context.mounted) return;
   final other = await showDialog<Room>(
       context: context, builder: (_) => _PickRoom(client: account.client, self: r, suggested: same));
-  if (other != null) await account.store.mergePeople(r.id, other.id);
+  if (other != null) await account.store.mergePeople([r.id, other.id]);
 }
 
 /// Vorschläge zum Zurückstellen, passend zur Uhrzeit.
