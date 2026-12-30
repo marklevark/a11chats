@@ -37,6 +37,7 @@ import 'dialogs.dart';
 import 'emoji_picker.dart';
 import 'forward_page.dart';
 import 'gallery.dart';
+import 'reply_chain.dart';
 import 'image_editor.dart';
 import 'info_page.dart';
 import 'media.dart';
@@ -1046,10 +1047,51 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
-  /// Von einem Zitat zur zitierten Nachricht. Ist sie schon geladen, bleibt der Verlauf, wie er ist.
+  bool _chaining = false;
+
+  /// Von einem Zitat zur zitierten Nachricht. War sie selbst schon eine Antwort, geht es zu ihr in der
+  /// Antwortkette und erst von dort in den Verlauf.
   Future<void> _toQuoted(Event from) => _try(() async {
-        final id = from.inReplyToEventId(), t = _timelines[from.room.id];
-        if (id == null || t == null) return;
+        final t = _timelines[from.room.id];
+        if (t == null || _chaining) return;
+        var id = from.inReplyToEventId();
+        _chaining = true;
+        try {
+          final quoted = await answeredBy(from, t);
+          if (quoted != null && await answeredBy(quoted, t) != null) {
+            if (!mounted) return;
+            final pick = await showReplyChain(context,
+                from: from,
+                quoted: quoted,
+                timeline: t,
+                background: widget.theme.chatBackground(
+                    Theme.of(context).colorScheme, widget.account.store.backgrounds[widget.rooms.first.id]),
+                bubble: (e) => MessageBubble(
+                    event: e,
+                    timeline: t,
+                    receipts: ReadReceipts(t),
+                    theme: widget.theme,
+                    first: true,
+                    showName: e.room.isGroup,
+                    transcript: _heard(e),
+                    translation: _translations[e.eventId],
+                    collapsed: true,
+                    quoting: false,
+                    onReply: null,
+                    onOpen: () {},
+                    onReact: (_, _) {}));
+            id = pick == null ? null : EventId(pick.eventId);
+          }
+        } finally {
+          _chaining = false;
+        }
+        if (id != null && mounted) await _show(id, from);
+      });
+
+  /// Zeigt eine Nachricht im Verlauf, ausgehend von [from]. Ist sie schon geladen, bleibt er, wie er ist.
+  Future<void> _show(EventId id, Event from) => _try(() async {
+        final t = _timelines[from.room.id];
+        if (t == null) return;
         final rows = _rowsOf(_events);
         int at(EventId id) => rows.indexWhere((r) => r.any((e) => e.eventId == id));
         final to = at(id);
@@ -1270,6 +1312,7 @@ class _ChatPageState extends State<ChatPage> {
               focus: _focusNode,
               reply: _reply,
               edit: _edit,
+              timeline: _timelines[_reply?.room.id],
               merged: widget.rooms.length > 1,
               onDone: _done),
         ]),

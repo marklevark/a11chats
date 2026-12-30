@@ -28,7 +28,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Hinweis, wenn ein Netzwerk getrennt ist oder das Backup ausbleibt
 
 **Alles, was ein Messenger können soll**
-- Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
+- Antworten samt der ganzen Antwortkette, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
 - Videos und GIFs direkt in der App abspielen
 - Fotos und Videos direkt im Chat aufnehmen, vor dem Senden zuschneiden, bemalen, mit Text versehen und beschriften
 - @-Erwähnungen in Gruppen, Benachrichtigungen auf Wunsch nur bei Erwähnung

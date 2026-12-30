@@ -32,6 +32,7 @@ import 'camera_page.dart';
 import 'dialogs.dart';
 import 'link_preview.dart';
 import 'place_card.dart';
+import 'reply_chain.dart';
 import 'shots.dart';
 import 'sticker_icon.dart';
 import 'stickers.dart';
@@ -49,6 +50,7 @@ class Composer extends StatefulWidget {
       required this.reply,
       required this.edit,
       required this.onDone,
+      this.timeline,
       this.merged = false});
   final AccountService account;
 
@@ -57,6 +59,9 @@ class Composer extends StatefulWidget {
   final TextEditingController input;
   final FocusNode focus;
   final Event? reply, edit;
+
+  /// Verlauf, aus dem [reply] stammt.
+  final Timeline? timeline;
 
   /// Antwort oder Bearbeitung ist erledigt oder abgebrochen.
   final VoidCallback onDone;
@@ -712,14 +717,20 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                             padding: const EdgeInsets.only(left: 12),
                             decoration: BoxDecoration(
                                 color: s.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
-                            child: Row(children: [
-                              Icon(widget.edit != null ? Icons.edit_outlined : Icons.reply, size: 20, color: s.primary),
-                              const SizedBox(width: 10),
-                              Expanded(child: Text(preview(quote), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                              IconButton(
-                                  tooltip: tr('Cancel'),
-                                  icon: const Icon(Icons.close),
-                                  onPressed: _cancel),
+                            child: Column(children: [
+                              if (widget.edit == null) ReplyHistory(quote, timeline: widget.timeline),
+                              Row(children: [
+                                Icon(widget.edit != null ? Icons.edit_outlined : Icons.reply, size: 20, color: s.primary),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                    child: widget.edit != null
+                                        ? Text(preview(quote), maxLines: 1, overflow: TextOverflow.ellipsis)
+                                        : QuoteLine(quote, timeline: widget.timeline)),
+                                IconButton(
+                                    tooltip: tr('Cancel'),
+                                    icon: const Icon(Icons.close),
+                                    onPressed: _cancel),
+                              ]),
                             ]))),
                       LinkDraftCard(_link),
                       Swap(

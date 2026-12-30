@@ -28,7 +28,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - A warning if a network is disconnected or the backup is overdue
 
 **Everything you expect from a messenger**
-- Replies, reactions, editing, deleting, media, voice messages, stickers, GIFs and polls, as far as each network allows
+- Replies with the whole chain behind them, reactions, editing, deleting, media, voice messages, stickers, GIFs and polls, as far as each network allows
 - Play videos and GIFs right in the app
 - Take photos and videos right in the chat, then crop, draw, add text and a caption before sending
 - @mentions in groups, with notifications only for mentions if you like

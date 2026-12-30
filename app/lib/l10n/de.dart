@@ -148,6 +148,8 @@ const de = <String, String>{
   'Forwarded.': 'Weitergeleitet.',
   'Send to {0}': 'An {0} senden',
   'Reply sent.': 'Antwort gesendet.',
+  'Reply chain': 'Antwortkette',
+  'The beginning couldn\'t be loaded.': 'Der Anfang konnte nicht geladen werden.',
   'More reactions': 'Weitere Reaktionen',
   'Search emojis': 'Emojis suchen',
   'No emoji found.': 'Kein Emoji gefunden.',

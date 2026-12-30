@@ -74,6 +74,7 @@ class MessageBubble extends StatelessWidget {
       this.selectable = false,
       this.onName,
       this.onLive,
+      this.quoting = true,
       this.onQuote,
       required this.onReply,
       this.onActions,
@@ -120,7 +121,10 @@ class MessageBubble extends StatelessWidget {
   /// Öffnet den Chat in der Original-App, für Live-Standorte.
   final VoidCallback? onLive;
 
-  /// Springt zur zitierten Nachricht.
+  /// Zeigt die zitierte Nachricht. In der Antwortkette steht sie schon darüber.
+  final bool quoting;
+
+  /// Springt zur zitierten Nachricht oder öffnet die Antwortkette.
   final VoidCallback? onQuote;
   final VoidCallback? onReply;
   final VoidCallback? onActions;
@@ -180,7 +184,7 @@ class MessageBubble extends StatelessWidget {
     final post = SharedPost.of(display);
     final visual = !event.redacted && isVisual(display);
     final at = _all.last.originServerTs;
-    final quote = event.inReplyToEventId() != null;
+    final quote = quoting && event.inReplyToEventId() != null;
     final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
       if (network case final n? when showNetwork) NetworkLogo(n, size: 12),
       if (bookmarked) Icon(Icons.bookmark, size: 13, color: meta?.color, semanticLabel: tr('Bookmarked')),
