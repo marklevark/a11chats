@@ -29,6 +29,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 
 **Alles, was ein Messenger können soll**
 - Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
+- Videos und GIFs direkt in der App abspielen
 - Fotos und Videos direkt im Chat aufnehmen, vor dem Senden zuschneiden, bemalen, mit Text versehen und beschriften
 - @-Erwähnungen in Gruppen, Benachrichtigungen auf Wunsch nur bei Erwähnung
 - Entwürfe und Textbausteine

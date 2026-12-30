@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:video_player/video_player.dart';
 
 import '../core/format.dart';
 import '../core/i18n.dart';
@@ -13,16 +14,19 @@ import '../parts.dart';
 import 'emoji_picker.dart';
 import 'links.dart';
 import 'media.dart';
+import 'video.dart';
 
 // Fotos und Videos im Verlauf: einzeln, als Stapel und im Vollbild.
 
-/// Wird als Bild gezeigt. Videos nur, wenn ein Standbild dabei ist.
+/// Wird als Bild gezeigt.
 bool isVisual(Event e) =>
     e.type == EventTypes.Message &&
     !e.redacted &&
     hasFile(e) &&
-    (e.messageType == MessageTypes.Image && !isStickerImage(e) ||
-        e.messageType == MessageTypes.Video && e.hasThumbnail);
+    (e.messageType == MessageTypes.Image && !isStickerImage(e) || e.messageType == MessageTypes.Video);
+
+/// Ein Video ohne Standbild. Für eines müsste der ganze Film geladen werden.
+bool _blank(Event e) => e.messageType == MessageTypes.Video && !e.hasThumbnail;
 
 /// So viele Bilder müssen es sein, damit ein Stapel daraus wird.
 const stackFrom = 3;
@@ -93,7 +97,7 @@ class _Picture extends StatefulWidget {
 }
 
 class _PictureState extends State<_Picture> {
-  late Future<MatrixFile> _file = _load();
+  late Future<MatrixFile>? _file = _blank(widget.event) ? null : _load();
 
   Future<MatrixFile> _load() async {
     final f = await loadAttachment(widget.event, thumbnail: useThumbnail(widget.event));
@@ -125,6 +129,8 @@ class _PictureState extends State<_Picture> {
     final info = widget.event.infoMap;
     final w = info.tryGet<num>('w') ?? 0, h = info.tryGet<num>('h') ?? 0;
     final box = widget.size;
+    // Dunkel, damit das Zeichen zum Abspielen darauf zu sehen ist.
+    if (_file == null) return SizedBox.fromSize(size: box, child: const ColoredBox(color: Color(0xFF263238)));
     // Nur so groß entpacken, wie das Bild gezeigt wird. Fotos kommen oft in
     // voller Kameraauflösung, das kostet beim Scrollen viel Zeit und Speicher.
     // Ist ein Foto breiter als sein Rahmen, füllt es ihn in der Höhe und
@@ -173,7 +179,13 @@ class _MediaFrameState extends State<MediaFrame> {
             maxWidth: math.min(box.maxWidth * 0.83, 400),
             maxHeight: math.min(MediaQuery.sizeOf(context).height * 0.6, 480));
         final video = widget.event.messageType == MessageTypes.Video;
-        final length = info.tryGet<int>('duration') ?? 0;
+        final gif = isGifVideo(widget.event);
+        final length = info.tryGet<num>('duration')?.round() ?? 0, bytes = info.tryGet<int>('size');
+        // Ohne Standbild sagt wenigstens die Größe etwas über das Video.
+        final facts = [
+          if (length > 0) duration(Duration(milliseconds: length)),
+          if (_blank(widget.event) && bytes != null) fileSize(bytes),
+        ].join(', ');
         final round = Radius.circular(widget.radius);
         return SizedBox(
             width: size.width,
@@ -182,7 +194,7 @@ class _MediaFrameState extends State<MediaFrame> {
               Semantics(
                   image: true,
                   button: true,
-                  label: video ? tr('Video') : tr('Photo'),
+                  label: gif ? tr('GIF') : video ? tr('Video') : tr('Photo'),
                   child: GestureDetector(
                       onTap: widget.onOpen,
                       child: ClipRRect(
@@ -194,30 +206,24 @@ class _MediaFrameState extends State<MediaFrame> {
                                 key: _pictureKey(widget.event),
                                 size: size,
                                 onSize: known ? null : (s) => setState(() => _real = s)),
-                            if (video) const _VideoMark(size: 48),
-                            if (video && length > 0)
+                            if (gif)
+                              Positioned.fill(
+                                  child: GifClip(widget.event, key: ValueKey(('gif', _pictureKey(widget.event)))))
+                            else if (video)
+                              const VideoMark(size: 48),
+                            if (video && !gif && facts.isNotEmpty)
                               Positioned(
                                   left: 10,
                                   bottom: 8,
-                                  child: Text(duration(Duration(milliseconds: length)),
+                                  child: Text(facts,
                                       style: Theme.of(context)
                                           .textTheme
                                           .labelMedium
-                                          ?.copyWith(color: Colors.white, shadows: _shadow))),
+                                          ?.copyWith(color: Colors.white, shadows: videoShadow))),
                           ])))),
               ?widget.below,
             ]));
       });
-}
-
-const _shadow = [Shadow(blurRadius: 6, color: Colors.black87)];
-
-class _VideoMark extends StatelessWidget {
-  const _VideoMark({required this.size});
-  final double size;
-  @override
-  Widget build(BuildContext context) =>
-      Icon(Icons.play_circle_outline, size: size, color: Colors.white, shadows: _shadow);
 }
 
 /// Mehrere Bilder als Stapel: vorn das erste, dahinter gedreht die nächsten.
@@ -240,7 +246,7 @@ class MediaStack extends StatelessWidget {
             borderRadius: shape,
             child: Stack(alignment: Alignment.center, children: [
               _Picture(e, key: _pictureKey(e), size: Size.square(side)),
-              if (e.messageType == MessageTypes.Video) const _VideoMark(size: 40),
+              if (e.messageType == MessageTypes.Video) const VideoMark(size: 40),
             ]));
         final round = Radius.circular(radius);
         return Semantics(
@@ -286,7 +292,8 @@ class MediaAction {
 
 /// Bilder im Vollbild. Zuerst ist nur das Bild zu sehen, ein Tippen blendet
 /// oben die Leiste mit Absender, Speichern, Weiterleiten und Menü ein und
-/// unten das Antwortfeld mit den Reaktionen.
+/// unten das Antwortfeld mit den Reaktionen. Videos spielen gleich los, bei
+/// ihnen kommen Pause und Spulen dazu.
 class MediaViewer extends StatefulWidget {
   const MediaViewer(
       {super.key,
@@ -333,21 +340,67 @@ class _MediaViewerState extends State<MediaViewer> {
   final _reply = TextEditingController();
   final _replyFocus = FocusNode();
 
+  /// Das Video der gezeigten Seite, sobald es geladen ist. Beim Blättern fängt das nächste an.
+  LoadedVideo? _clip;
+  bool _unplayable = false;
+  int _turn = 0;
+
   @override
   void initState() {
     super.initState();
     _system();
     _preload();
+    unawaited(_play());
     _replyFocus.addListener(() => mounted ? setState(() {}) : null);
   }
 
   @override
   void dispose() {
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge).ignore();
+    _clip?.dispose();
     _pages.dispose();
     _reply.dispose();
     _replyFocus.dispose();
     super.dispose();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // Beim Weiterleiten liegt eine andere Seite darüber, dort soll nichts weiterreden.
+    if (!TickerMode.valuesOf(context).enabled) _clip?.player.pause().ignore();
+  }
+
+  Future<void> _play() async {
+    final turn = ++_turn;
+    _clip?.dispose();
+    _clip = null;
+    _unplayable = false;
+    final e = widget.display(_events[_at]);
+    if (e.messageType != MessageTypes.Video) return;
+    bool current() => turn == _turn;
+    try {
+      final clip = await LoadedVideo.load(e, gif: isGifVideo(e));
+      if (!mounted || !current()) return clip.dispose();
+      setState(() => _clip = clip);
+      if (TickerMode.valuesOf(context).enabled) await clip.player.play();
+    } catch (e, s) {
+      Logs().w('Video cannot be played', e, s);
+      if (mounted && current()) setState(() => _unplayable = true);
+    }
+  }
+
+  /// Der Spieler, wenn es an ihm etwas zu bedienen gibt. GIFs laufen einfach.
+  VideoPlayerController? get _controls => isGifVideo(widget.display(_events[_at])) ? null : _clip?.player;
+
+  /// Die Leertaste hält das Video an, außer sie gehört gerade einem Knopf oder dem Text.
+  KeyEventResult _onKey(FocusNode node, KeyEvent e) {
+    final player = _controls;
+    if (player == null || !node.hasPrimaryFocus || e.logicalKey != LogicalKeyboardKey.space) {
+      return KeyEventResult.ignored;
+    }
+    if (e is KeyDownEvent) togglePlay(player);
+    return KeyEventResult.handled;
   }
 
   void _system() => SystemChrome.setEnabledSystemUIMode(_bars ? SystemUiMode.edgeToEdge : SystemUiMode.immersiveSticky)
@@ -428,6 +481,7 @@ class _MediaViewerState extends State<MediaViewer> {
         },
         child: Focus(
           autofocus: true,
+          onKeyEvent: _onKey,
           child: Scaffold(
             backgroundColor: Colors.black,
             // Die Tastatur schiebt nur das Antwortfeld hoch, nicht das Bild.
@@ -453,10 +507,16 @@ class _MediaViewerState extends State<MediaViewer> {
                       onPageChanged: (i) {
                         setState(() => (_at = i, _zoomed = false));
                         unawaited(_preload());
+                        unawaited(_play());
                       },
                       itemBuilder: (_, i) => _FullMedia(
                           key: ValueKey(_events[i].eventId),
                           event: widget.display(_events[i]),
+                          current: i == _at,
+                          clip: i == _at ? _clip : null,
+                          unplayable: i == _at && _unplayable,
+                          bars: _bars,
+                          onRetry: () => setState(() => unawaited(_play())),
                           onZoom: (z) => i == _at && z != _zoomed ? setState(() => _zoomed = z) : null),
                     ),
                   ),
@@ -531,7 +591,8 @@ class _MediaViewerState extends State<MediaViewer> {
   Widget _bottom(BuildContext context, Event e, String? caption, SharedPost? post) {
     final style = Theme.of(context).textTheme.bodyLarge?.copyWith(color: Colors.white);
     final reply = widget.canReply(e), react = widget.canReact(e);
-    if (caption == null && post == null && !reply && !react) return const SizedBox();
+    final player = _controls;
+    if (caption == null && post == null && !reply && !react && player == null) return const SizedBox();
     final mine = react ? widget.reactions(e) : const <String>{};
     return Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
@@ -540,6 +601,9 @@ class _MediaViewerState extends State<MediaViewer> {
             child: SafeArea(
                 top: false,
                 child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+                  if (player != null)
+                    Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 0), child: SeekBar(player, key: ObjectKey(player))),
                   if (caption != null)
                     ConstrainedBox(
                         constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.25),
@@ -607,10 +671,24 @@ class _MediaViewerState extends State<MediaViewer> {
   }
 }
 
-/// Eine Seite im Vollbild: das ganze Bild, mit zwei Fingern vergrößerbar.
+/// Eine Seite im Vollbild: das ganze Bild oder Video, mit zwei Fingern vergrößerbar.
 class _FullMedia extends StatefulWidget {
-  const _FullMedia({super.key, required this.event, required this.onZoom});
+  const _FullMedia(
+      {super.key,
+      required this.event,
+      required this.current,
+      required this.clip,
+      required this.unplayable,
+      required this.bars,
+      required this.onRetry,
+      required this.onZoom});
   final Event event;
+
+  /// Ist diese Seite zu sehen? Die daneben sind schon da, spielen aber nichts ab.
+  final bool current;
+  final LoadedVideo? clip;
+  final bool unplayable, bars;
+  final VoidCallback onRetry;
   final ValueChanged<bool> onZoom;
   @override
   State<_FullMedia> createState() => _FullMediaState();
@@ -624,8 +702,9 @@ class _FullMediaState extends State<_FullMedia> {
   static const _longest = 4096;
 
   // Bis das Original da ist, steht dort das Bild aus dem Verlauf.
-  late final Future<MatrixFile> _preview = loadAttachment(widget.event, thumbnail: useThumbnail(widget.event));
-  late Future<MatrixFile> _full = _video ? _preview : loadAttachment(widget.event);
+  late final Future<MatrixFile>? _preview =
+      _blank(widget.event) ? null : loadAttachment(widget.event, thumbnail: useThumbnail(widget.event));
+  late Future<MatrixFile>? _full = _video ? _preview : loadAttachment(widget.event);
   bool _zoomed = false;
 
   @override
@@ -651,7 +730,7 @@ class _FullMediaState extends State<_FullMedia> {
           color: Colors.white,
           onPressed: () {
             forgetAttachment(widget.event);
-            setState(() => _full = loadAttachment(widget.event, thumbnail: _video));
+            setState(() => _full = loadAttachment(widget.event));
           },
           icon: const Icon(Icons.refresh)));
 
@@ -665,29 +744,61 @@ class _FullMediaState extends State<_FullMedia> {
             maxScale: 6,
             panEnabled: _zoomed,
             child: SizedBox.expand(
-                child: FutureBuilder(
-                    future: _preview,
-                    builder: (_, small) => FutureBuilder(
-                        future: _full,
-                        builder: (_, full) {
-                          final bytes = full.data?.bytes ?? small.data?.bytes;
-                          if (bytes == null) {
-                            return full.hasError ? _broken() : const Center(child: Busy());
-                          }
-                          // Kamerabilder mit 50 Megapixeln belegen entpackt 200 MB, und drei Seiten sind zugleich da.
-                          return Image(
-                              image: ResizeImage(MemoryImage(bytes),
-                                  width: _longest, height: _longest, policy: ResizeImagePolicy.fit),
-                              fit: BoxFit.contain,
-                              gaplessPlayback: true,
-                              errorBuilder: (_, _, _) => _broken());
-                        })))),
-        // Die App spielt Videos nicht selbst ab.
-        if (_video)
-          Center(
-              child: FilledButton.icon(
-                  onPressed: () => saveAttachment(context, widget.event),
-                  icon: const Icon(Icons.download_outlined),
-                  label: Text(tr('Save video')))),
+                child: Stack(fit: StackFit.expand, children: [
+                  FutureBuilder(
+                      future: _preview,
+                      builder: (_, small) => FutureBuilder(
+                          future: _full,
+                          builder: (_, full) {
+                            final bytes = full.data?.bytes ?? small.data?.bytes;
+                            // Beim Video zeigt schon [_player], dass es lädt oder nicht geht.
+                            if (bytes == null && _video) return const SizedBox();
+                            if (bytes == null) {
+                              return full.hasError ? _broken() : const Center(child: Busy());
+                            }
+                            // Kamerabilder mit 50 Megapixeln belegen entpackt 200 MB, und drei Seiten sind zugleich da.
+                            return Image(
+                                image: ResizeImage(MemoryImage(bytes),
+                                    width: _longest, height: _longest, policy: ResizeImagePolicy.fit),
+                                fit: BoxFit.contain,
+                                gaplessPlayback: true,
+                                errorBuilder: (_, _, _) => _video ? const SizedBox() : _broken());
+                          })),
+                  // Das Standbild bleibt darunter, bis das erste Bild des Videos da ist.
+                  if (widget.clip?.player case final p?)
+                    Center(child: AspectRatio(aspectRatio: p.value.aspectRatio, child: VideoPlayer(p))),
+                ]))),
+        if (_video) Center(child: _player(context)),
       ]));
+
+  /// Was über dem Video liegt: Laden, Knopf zum Abspielen oder was sich tun lässt, wenn es nicht geht.
+  Widget _player(BuildContext context) {
+    if (!widget.current) return isGifVideo(widget.event) ? const SizedBox() : const VideoMark(size: 64);
+    final player = widget.clip?.player;
+    if (player == null) return widget.unplayable ? _failed(context) : const Busy();
+    return ValueListenableBuilder(
+        valueListenable: player,
+        builder: (context, v, _) => v.hasError
+            ? _failed(context)
+            : isGifVideo(widget.event)
+                ? const SizedBox()
+                : PlayButton(player, shown: widget.bars));
+  }
+
+  Widget _failed(BuildContext context) => DecoratedBox(
+      decoration: BoxDecoration(color: Colors.black87, borderRadius: BorderRadius.circular(18)),
+      child: Padding(
+          padding: const EdgeInsets.all(18),
+          child: Column(mainAxisSize: MainAxisSize.min, spacing: 12, children: [
+            Text(tr('The video can\'t be played.'),
+                textAlign: TextAlign.center, style: const TextStyle(color: Colors.white)),
+            FilledButton.icon(
+                onPressed: () => saveAttachment(context, widget.event),
+                icon: const Icon(Icons.download_outlined),
+                label: Text(tr('Save video'))),
+            TextButton(
+                style: TextButton.styleFrom(foregroundColor: Colors.white),
+                onPressed: widget.onRetry,
+                child: Text(tr('Load again'))),
+          ])));
 }

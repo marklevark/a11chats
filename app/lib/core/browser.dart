@@ -145,6 +145,10 @@ Future<void> share(String name, String mime, Uint8List bytes) async {
   }
 }
 
+/// Macht Daten im Speicher unter einer Adresse abspielbar, bis [dropUrl] sie freigibt.
+String objectUrl(Uint8List bytes, String mime) => URL.createObjectURL(Blob([bytes.toJS].toJS, BlobPropertyBag(type: mime)));
+void dropUrl(String url) => URL.revokeObjectURL(url);
+
 /// Fragt den Browser nach der Position. Ohne Erlaubnis oder Empfang kommt null.
 Future<({double lat, double lon, double? accuracy})?> position() {
   final done = Completer<({double lat, double lon, double? accuracy})?>();

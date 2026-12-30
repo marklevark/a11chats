@@ -416,9 +416,9 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   }
 
   /// Wo eine ausgewählte Datei auf dem Gerät liegt. Dort öffnet sie sich später, statt noch einmal gespeichert
-  /// zu werden. Bilder und Töne zeigt die App selbst.
+  /// zu werden. Bilder, Videos und Töne zeigt die App selbst.
   static Future<String?> _origin(PlatformFile f, String type) async {
-    if (f is! AndroidPlatformFile || type != MessageTypes.File && type != MessageTypes.Video) return null;
+    if (f is! AndroidPlatformFile || type != MessageTypes.File) return null;
     final uri = f.safHandle?.uri.toString();
     try {
       return uri != null && await Device.instance.keepFile(uri) ? uri : null;

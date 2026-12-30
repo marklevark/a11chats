@@ -314,9 +314,10 @@ class _VideoPreview extends StatefulWidget {
 }
 
 class _VideoPreviewState extends State<_VideoPreview> {
+  // Die Einstellungen gelten sonst weiter vom letzten GIF, und Musik liefe neben dem Video.
   late final _player = kIsWeb
-      ? VideoPlayerController.networkUrl(Uri.parse(widget.shot.path!))
-      : VideoPlayerController.file(File(widget.shot.path!));
+      ? VideoPlayerController.networkUrl(Uri.parse(widget.shot.path!), videoPlayerOptions: VideoPlayerOptions())
+      : VideoPlayerController.file(File(widget.shot.path!), videoPlayerOptions: VideoPlayerOptions());
   bool _failed = false;
 
   @override

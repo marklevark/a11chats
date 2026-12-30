@@ -100,6 +100,8 @@ class FakePlayer extends VideoPlayerPlatform {
   @override
   Future<void> dispose(int id) async {}
   @override
+  Future<void> setMixWithOthers(bool mix) async {}
+  @override
   Future<void> setLooping(int id, bool looping) async {}
   @override
   Future<void> setVolume(int id, double volume) async {}
