@@ -20,7 +20,7 @@ import 'sticker_import.dart';
 /// Sticker und GIFs werden als fertiger Nachrichteninhalt gemerkt und beim
 /// Senden nur noch einmal verschickt, ohne sie neu hochzuladen. Was nur die
 /// Sammlung betrifft, bleibt dabei weg.
-Future<void> sendStored(Room room, Map<String, dynamic> item, {Event? inReplyTo}) {
+Future<EventId?> sendStored(Room room, Map<String, dynamic> item, {Event? inReplyTo}) {
   final content = {...item}
     ..remove('kind')
     ..remove('from')

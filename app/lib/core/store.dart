@@ -154,11 +154,12 @@ class Store extends ChangeNotifier {
     return _set('rules', () => [for (final x in rules) if (jsonEncode(x.toJson()) != id) x.toJson()]);
   }
 
-  /// Gespeicherte Sticker und GIFs als fertiger Nachrichteninhalt.
+  /// Gespeicherte Sticker und GIFs als fertiger Nachrichteninhalt, der zuletzt gesendete oder neu
+  /// aufgenommene zuerst.
   List<Map<String, dynamic>> get stickers => _list('stickers', (x) => (x as Map).cast());
   Future<void> addStickers(List<Map<String, dynamic>> s) => _set('stickers', () {
         final all = [...s, ...stickers];
-        // Ist die Sammlung voll, fallen die ältesten heraus, Favoriten erst ganz zum Schluss.
+        // Ist die Sammlung voll, fallen die am längsten nicht benutzten heraus, Favoriten erst ganz zum Schluss.
         for (var i = all.length - 1; i >= s.length && all.length > stickerLimit; i--) {
           if (!isFavorite(all[i])) all.removeAt(i);
         }
@@ -170,6 +171,18 @@ class Store extends ChangeNotifier {
   Future<void> removeSticker(Map<String, dynamic> s) {
     final id = _stickerId(s);
     return _set('stickers', () => [for (final x in stickers) if (_stickerId(x) != id) x]);
+  }
+
+  /// Rückt einen gerade gesendeten Sticker nach vorn. Was nicht in der Sammlung ist, etwa ein GIF
+  /// aus der Suche, kommt dadurch nicht hinein.
+  Future<void> stickerSent(Map<String, dynamic> s) async {
+    final id = _stickerId(s);
+    if (stickers.indexWhere((x) => _stickerId(x) == id) <= 0) return;
+    await _set('stickers', () {
+      final all = stickers;
+      final sent = all.where((x) => _stickerId(x) == id).toList();
+      return [...sent, for (final x in all) if (!sent.contains(x)) x];
+    });
   }
 
   static bool isFavorite(Map<String, dynamic> s) => s['favorite'] == true;

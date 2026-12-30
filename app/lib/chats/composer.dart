@@ -491,7 +491,16 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     final content = await showSheet<Map<String, dynamic>>(context, builder: (_) => StickerSheet(account: widget.account));
     if (content == null) return;
     if (mounted && reply != null) widget.onDone();
-    await _try(() => sendStored(room, content, inReplyTo: reply));
+    final store = widget.account.store;
+    await _try(() async {
+      if (await sendStored(room, content, inReplyTo: reply) == null) return;
+      // Der Sticker ist schon raus. Bleibt nur die Reihenfolge alt, ist das keine Meldung wert.
+      try {
+        await store.stickerSent(content);
+      } catch (e, s) {
+        Logs().w('Sticker order could not be saved', e, s);
+      }
+    });
   }
 
   /// Sticker und GIFs aus der Tastatur gehen sofort raus. Ein Foto aus der Zwischenablage

@@ -136,7 +136,7 @@ void main() {
         expect(server.sent.single.$2['file'], isNotNull);
 
         server.refuseSend = true;
-        await sendStored(room, {'kind': 'sticker', 'body': 'Sticker', 'url': 'mxc://example.org/a'}).catchError((_) {});
+        await sendStored(room, {'kind': 'sticker', 'body': 'Sticker', 'url': 'mxc://example.org/a'}).catchError((_) => null);
         server.refuseSend = false;
         await account.outbox.retry(timeline.events.firstWhere((e) => e.status.isError));
         expect(server.sent.last.$1, 'm.sticker');
@@ -252,6 +252,63 @@ void main() {
         await store.removeSticker(stored(5));
         expect(urls(store.stickers), isNot(contains('s5')), reason: 'auch mit veraltetem Stand entfernt');
       }));
+
+  testWidgets('Zuletzt gesendete Sticker stehen vorn, bei den Favoriten und in der Sammlung', (t) async {
+    await t.runAsync(() => start(types: ['m.sticker', 'm.image']));
+    final store = account.store;
+    await t.runAsync(() async {
+      await store.addStickers([for (var i = 0; i < 6; i++) stored(i)]);
+      for (final i in [0, 1, 2]) {
+        await store.setFavorite(stored(i), true);
+      }
+    });
+    Future<void> wait() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await t.pumpWidget(MaterialApp(
+        home: Scaffold(
+            body: Composer(
+                account: account,
+                room: room,
+                input: TextEditingController(),
+                focus: FocusNode(),
+                reply: null,
+                edit: null,
+                onDone: () {}))));
+    Future<List<Object?>> open() async {
+      await t.tap(find.byTooltip('Stickers and GIFs'));
+      await wait();
+      return urls(t.widgetList<StoredImage>(find.byType(StoredImage)).map((w) => w.content));
+    }
+
+    Future<void> send(int i) async {
+      await t.tap(find.byWidgetPredicate((w) => w is StoredImage && w.content['url'] == stored(i)['url']));
+      await wait();
+    }
+
+    expect(await open(), ['s0', 's1', 's2', 's3', 's4', 's5']);
+    await send(5);
+    expect(await open(), ['s0', 's1', 's2', 's5', 's3', 's4']);
+    await send(2);
+    expect(await open(), ['s2', 's0', 's1', 's5', 's3', 's4']);
+    server.refuseSend = true;
+    await send(4);
+    server.refuseSend = false;
+    expect(await open(), ['s2', 's0', 's1', 's5', 's3', 's4'], reason: 'nicht gesendet');
+    expect(store.stickers.where(Store.isFavorite), hasLength(3));
+
+    final before = server.accountData;
+    await t.runAsync(() => store.stickerSent(stored(99)));
+    await t.runAsync(() => store.stickerSent(stored(2)));
+    expect(server.accountData, before, reason: 'nichts zu ändern');
+    await t.pumpWidget(const SizedBox());
+    account.imports.dispose();
+    await t.pump(const Duration(minutes: 1));
+  });
 
   testWidgets('Favoriten stehen in der Auswahl oben', (t) async {
     final shots = Platform.environment['A11_SHOTS'];
