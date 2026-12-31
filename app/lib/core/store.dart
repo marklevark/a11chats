@@ -244,6 +244,15 @@ class Store extends ChangeNotifier {
   Set<String> get collapsed => _rooms('collapsed');
   Future<void> setCollapsed(String room, bool on) => _toggle('collapsed', room, on);
 
+  /// For reading without read receipts, see incognito.dart. A choice for one chat goes before the general one.
+  static final of = Expando<Store>();
+  bool get incognito => _data['incognito'] == true;
+  Future<void> setIncognito(bool on) => _set('incognito', () => on);
+  Map<String, bool> get _incognitoRooms => (_data['incognitoRooms'] as Map? ?? const {}).cast();
+  bool isIncognito(String room) => _incognitoRooms[room] ?? incognito;
+  Future<void> setIncognitoIn(Iterable<String> rooms, bool on) =>
+      _set('incognitoRooms', () => {..._incognitoRooms, for (final r in rooms) r: on});
+
   /// Vom Nutzer blockierte Personen, damit die Info-Seite den Stand kennt.
   Set<String> get blocked => _rooms('blocked');
   Future<void> setBlocked(String room, bool on) => _toggle('blocked', room, on);

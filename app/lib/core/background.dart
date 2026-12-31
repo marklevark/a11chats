@@ -19,6 +19,7 @@ import 'networks.dart';
 import 'sender.dart';
 import 'share.dart';
 import 'i18n.dart';
+import 'incognito.dart';
 import 'mentions.dart';
 import 'store.dart';
 
@@ -353,7 +354,7 @@ class Background {
 
   Future<void> _markRead(Room r) async {
     final last = r.lastEvent;
-    if (last != null) await r.setReadMarker(EventId(last.eventId), mRead: last.eventId);
+    if (last != null) await r.readUpTo(EventId(last.eventId));
     if (r.markedUnread) await r.markUnread(false);
   }
 

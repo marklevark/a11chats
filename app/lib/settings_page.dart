@@ -84,6 +84,14 @@ class SettingsPage extends StatelessWidget {
               row(Icons.notifications_outlined, tr('Notifications'),
                   kIsWeb ? tr('While A11Chats is open in the browser') : tr('Even when the app is closed'),
                   () => go(_Notifications(account))),
+              ListenableBuilder(
+                  listenable: account.store,
+                  builder: (context, _) => SwitchListTile(
+                      secondary: const Icon(Icons.hide_source),
+                      title: Text(tr('Incognito mode')),
+                      subtitle: Text(tr('Nobody sees that you read their messages. In the original apps they stay unread. You can also choose for each chat.')),
+                      value: account.store.incognito,
+                      onChanged: (on) => account.store.setIncognito(on))),
               if (Device.android)
                 row(Icons.contacts_outlined, tr('Contacts'), tr('Copy to the address book or remove'), () => go(_ContactsPage(account))),
               row(Icons.auto_awesome_outlined, tr('AI and stickers'), tr('Voice messages as text, summaries, GIF search'),

@@ -47,7 +47,9 @@ import 'info_page.dart';
 import 'media.dart';
 import 'search_view.dart';
 import 'stickers.dart';
+import 'readers.dart';
 import '../core/i18n.dart';
+import '../core/incognito.dart';
 import '../core/store.dart';
 
 /// Nachrichten, die im Verlauf eine eigene Zeile bekommen.
@@ -231,6 +233,10 @@ class _ChatPageState extends State<ChatPage> {
     _resumed = AppLifecycleListener(onHide: () => _away = true, onResume: _back);
     _load(opening: true).catchError((Object e, StackTrace s) => Logs().e('Chat could not be loaded', e, s));
     _loadTranscripts();
+    for (final r in widget.rooms.where((r) => r.isGroup)) {
+      // Whether everyone has read something only shows once all members are known.
+      r.requestParticipants([Membership.join], true).then((_) => mounted ? setState(() {}) : null).catchError((Object _) => null).ignore();
+    }
     if (widget.rooms.first.isDirectChat) {
       widget.account.contacts.forRoom(_room).then((c) => mounted ? setState(() => _contact = c) : null).ignore();
     }
@@ -705,7 +711,7 @@ class _ChatPageState extends State<ChatPage> {
       final last = t.events.where((e) => e.status.isSynced).firstOrNull;
       if (last == null || last.eventId == _lastRead[id]) continue;
       _lastRead[id] = last.eventId;
-      t.room.setReadMarker(EventId(last.eventId), mRead: last.eventId).catchError((Object e) {
+      t.room.readUpTo(EventId(last.eventId)).catchError((Object e) {
         // Etwa ohne Verbindung. Beim nächsten Anlass wird es noch einmal versucht.
         Logs().w('Chat could not be marked as read', e);
         if (_lastRead[id] == last.eventId) _lastRead.remove(id);
@@ -823,6 +829,8 @@ class _ChatPageState extends State<ChatPage> {
                   : item(Icons.translate, tr('Translate'), () => _translate(e, words() ?? '')),
             if (hasFile(display))
               item(Icons.download_outlined, stack ? tr('Save all') : tr('Save'), () => _save(row)),
+            if (own && e.room.isGroup && e.status.isSynced)
+              item(Icons.done_all, tr('Read by'), () => showReaders(context, e, ReadReceipts(tl))),
             if (!stack && canForward(display)) item(Icons.forward, tr('Forward'), () => _forward(e)),
             if (e.status.isSynced)
               item(store.isBookmarked(e.eventId) ? Icons.bookmark_remove_outlined : Icons.bookmark_add_outlined,
@@ -1237,7 +1245,7 @@ class _ChatPageState extends State<ChatPage> {
     final typing = widget.rooms.any((r) => r.othersTyping);
     final names = {for (final r in widget.rooms) ?r.networkName}.join(', ');
     final members = _room.isGroup ? tr('{0} members', [_room.memberCount]) : '';
-    final sub = typing ? tr('typing …') : [names, members].where((x) => x.isNotEmpty).join(', ');
+    final sub = typing ? tr('typing …') : [names, members, if (_room.incognito) tr('incognito')].where((x) => x.isNotEmpty).join(', ');
     final canCall = _room.isDirectChat && _room.network != null;
     final calls = _room.network?.calls ?? false;
     final bar = _marked.isNotEmpty ? _markBar() : AppBar(
@@ -1285,6 +1293,15 @@ class _ChatPageState extends State<ChatPage> {
                 itemBuilder: (_) => [
                       PopupMenuItem(
                           value: _info, child: Text(_room.isGroup ? tr('Group info') : tr('Contact info'))),
+                      if (_room.incognito)
+                        PopupMenuItem(
+                            value: () => _try(() async {
+                                  final last = _timelines[_room.id]?.events.where((e) => e.status.isSynced).firstOrNull;
+                                  if (last == null) return;
+                                  await _room.readUpTo(EventId(last.eventId), tell: true);
+                                  _say(tr('Read receipt sent.'));
+                                }),
+                            child: Text(tr('Send read receipt'))),
                       PopupMenuItem(value: _search, child: Text(tr('Search'))),
                       PopupMenuItem(value: _toDate, child: Text(tr('Go to date'))),
                       PopupMenuItem(
@@ -1468,7 +1485,7 @@ class _ChatPageState extends State<ChatPage> {
         // Alles, wovon das Aussehen der Zeile abhängt.
         final from = <Object?>[
           for (final x in row) ...[
-            x, x.status, x.redacted, read.read(x), read.answered(x), //
+            x, x.status, x.redacted, read.read(x), read.answered(x), read.here(x).join(' '), read.readers(x).length, //
             for (final MapEntry(:key, :value) in (timeline.aggregatedEvents[x.eventId] ?? const {}).entries) ...[
               key,
               for (final y in value) ...[y, y.status, y.redacted],

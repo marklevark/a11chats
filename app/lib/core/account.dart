@@ -68,6 +68,7 @@ class AccountService extends ChangeNotifier {
         usage = Usage(_prefs),
         drafts = Drafts(_prefs) {
     Accounts.of[client] = _accounts;
+    Store.of[client] = store;
     SavedFiles.of[client] = _savedFiles;
     RecentEmojis.of[client] = _recentEmojis;
   }

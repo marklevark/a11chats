@@ -8,6 +8,7 @@ import '../core/device.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/i18n.dart';
+import '../core/incognito.dart';
 import '../core/networks.dart';
 import '../sheet.dart';
 import '../theme.dart';
@@ -21,7 +22,7 @@ Future<void> toggleRead(Room r, {required bool unread}) async {
   if (!unread) return r.markUnread(true);
   if (r.markedUnread) await r.markUnread(false);
   final last = r.lastEvent;
-  if (last != null) await r.setReadMarker(EventId(last.eventId), mRead: last.eventId);
+  if (last != null) await r.readUpTo(EventId(last.eventId));
 }
 
 Future<void> toggleMute(Room r) => r.setPushRuleState(r.muted ? PushRuleState.notify : PushRuleState.dontNotify);

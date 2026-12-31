@@ -141,6 +141,9 @@ class _Names extends MatrixDefaultLocalizations {
 
 bool _isBridgeBot(String user) => networkStyles.keys.any((id) => user.startsWith('@${id}bot:'));
 
+/// The account of a bridge or an assistant like Meta AI. They never read anything.
+bool isAutomatic(String user) => _isBridgeBot(user) || user.startsWith('@whatsapp_bot-');
+
 /// Partner je Direktchat, gültig für den Eintrag, aus dem er stammt.
 final _partners = Expando<(BasicEvent, Map<String, String>)>();
 
