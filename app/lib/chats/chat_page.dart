@@ -1452,7 +1452,7 @@ class _ChatPageState extends State<ChatPage> {
         final newer = widget.theme.joined && i > 0 ? rows[i - 1].last : null;
         final last = newer == null || i - 1 == marker ||
             newer.senderId != e.senderId || dayOf(newer.originServerTs) != dayOf(e.originServerTs);
-        final showNetwork = first || older!.room.id != e.room.id;
+        final showNetwork = first || older.room.id != e.room.id;
         final bookmarked = row.any((x) => marks.contains(x.eventId));
         final marked = row.any((x) => _marked.contains(x.eventId)), choosing = _marked.isNotEmpty;
         final private = canWritePrivately(e.room, e.senderId), canReply = e.room.can('reply') && Call.of(e) == null;
