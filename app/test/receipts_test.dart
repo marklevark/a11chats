@@ -4,6 +4,8 @@ import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/incognito.dart';
 import 'package:a11chats/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
 import 'package:intl/date_symbol_data_local.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:matrix/matrix.dart' hide Visibility;
@@ -18,7 +20,13 @@ void main() {
   setUpAll(initializeDateFormatting);
 
   late Client client;
-  setUp(() => client = Client('test', database: _Database())..userID = UserId(me));
+  setUp(() => client = Client('test',
+      database: _Database(),
+      // Nothing is stored yet. Saving then fails for lack of a key, the setting still counts on this device.
+      httpClient: MockClient((_) async => http.Response('{"errcode":"M_NOT_FOUND","error":"Not found"}', 404)))
+    ..userID = UserId(me)
+    ..homeserver = Uri.parse('https://example.org')
+    ..accessToken = 'token');
 
   _Room group(Map<String, String> receipts) {
     final r = _Room(client, receipts);
