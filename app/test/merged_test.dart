@@ -101,6 +101,41 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Every network has its own bubble color, only while several are shown', (t) async {
+    await open(t);
+    Set<Color?> colors(String id) => {
+          for (final c in t.widgetList<Container>(find.descendant(
+              of: find.byWidgetPredicate((w) => w is MessageBubble && '${w.event.eventId}' == id),
+              matching: find.byType(Container))))
+            if (c.decoration case BoxDecoration(:final color)) color
+        };
+    Color of(String net) => networkStyles[net]!.bubble(Brightness.light, own: false);
+    expect(colors('w1'), contains(of('whatsapp')));
+    expect(colors('s1'), contains(of('signal')));
+    await t.tap(find.widgetWithText(ChoiceChip, 'WhatsApp'));
+    await t.pumpAndSettle();
+    expect(colors('w1'), isNot(contains(of('whatsapp'))));
+    await close(t);
+  });
+
+  test('Text stays readable on every bubble color', () {
+    double contrast(Color a, Color b) {
+      final x = a.computeLuminance() + 0.05, y = b.computeLuminance() + 0.05;
+      return x > y ? x / y : y / x;
+    }
+
+    for (final d in designs.values) {
+      for (final b in Brightness.values) {
+        final ink = d.build(logoBlue, b).colorScheme.onSurface;
+        for (final n in networkStyles.values) {
+          for (final own in [true, false]) {
+            expect(contrast(ink, n.bubble(b, own: own)), greaterThan(7), reason: '${n.name} $b own: $own');
+          }
+        }
+      }
+    }
+  });
+
   testWidgets('Der Filter oben bestimmt das Netzwerk', (t) async {
     await open(t);
     await t.tap(find.widgetWithText(ChoiceChip, 'WhatsApp'));
@@ -170,6 +205,12 @@ void main() {
     expect(target(t), family);
     expect(find.text('Message via Family (WhatsApp)'), findsOneWidget);
     expect(find.widgetWithText(ChoiceChip, 'Work (WhatsApp)'), findsOneWidget);
+
+    // Both are in WhatsApp and have the same color, so the bubble names the group.
+    Finder inBubble(String id, String text) => find.descendant(
+        of: find.byWidgetPredicate((w) => w is MessageBubble && '${w.event.eventId}' == id), matching: find.text(text));
+    expect(inBubble('f1', 'Family'), findsWidgets);
+    expect(inBubble('k1', 'Work'), findsWidgets);
 
     await t.enterText(find.byType(TextField), 'Only for the family');
     await receive(t, said(work, 'k2', 5));

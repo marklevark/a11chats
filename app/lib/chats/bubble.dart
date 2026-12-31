@@ -65,6 +65,7 @@ class MessageBubble extends StatelessWidget {
       this.last = true,
       required this.showName,
       this.network,
+      this.group,
       this.showNetwork = false,
       this.transcript,
       this.wording = false,
@@ -99,6 +100,9 @@ class MessageBubble extends StatelessWidget {
   /// Netzwerk, wenn mehrere Chats zusammen angezeigt werden. Der Screenreader
   /// nennt es an jeder Nachricht, sichtbar ist nur das Logo, wo es wechselt.
   final NetworkStyle? network;
+
+  /// Name of the group, if merged ones are in the same network and look alike.
+  final String? group;
   final bool showNetwork;
   final String? transcript;
 
@@ -159,7 +163,7 @@ class MessageBubble extends StatelessWidget {
     final t = Theme.of(context);
     final s = t.colorScheme;
     final dark = s.brightness == Brightness.dark;
-    final bg = _own ? theme.ownBubble(s) : theme.otherBubble(s);
+    final bg = network?.bubble(s.brightness, own: _own) ?? (_own ? theme.ownBubble(s) : theme.otherBubble(s));
     final fg = s.onSurface;
     final display = event.getDisplayEvent(timeline);
     final edited = event.hasAggregatedEvents(timeline, RelationshipTypes.edit) && lostMedia(display) == null;
@@ -188,6 +192,10 @@ class MessageBubble extends StatelessWidget {
     final quote = quoting && event.inReplyToEventId() != null;
     final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
       if (network case final n? when showNetwork) NetworkLogo(n, size: 12),
+      if (group case final g? when showNetwork)
+        ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 110),
+            child: Text(g, maxLines: 1, overflow: TextOverflow.ellipsis, style: meta)),
       if (bookmarked) Icon(Icons.bookmark, size: 13, color: meta?.color, semanticLabel: tr('Bookmarked')),
       if (edited) Text(tr('edited'), style: meta),
       Text(clock(at),

@@ -66,6 +66,17 @@ const networkStyles = <String, NetworkStyle>{
       scan: 'Scan the QR code in the Discord app under “Scan QR Code” in the settings.', optional: true),
 };
 
+/// Bubble colors in merged chats, so that the network can be seen at a glance. Own messages are the stronger tone.
+extension NetworkBubble on NetworkStyle {
+  Color bubble(Brightness brightness, {required bool own}) {
+    final c = HSLColor.fromColor(color), dark = brightness == Brightness.dark;
+    return c
+        .withSaturation(c.saturation.clamp(0, dark ? 0.45 : 0.6))
+        .withLightness(dark ? (own ? 0.22 : 0.13) : (own ? 0.84 : 0.93))
+        .toColor();
+  }
+}
+
 /// Logo eines Netzwerks in seinen Farben.
 class NetworkLogo extends StatelessWidget {
   const NetworkLogo(this.network, {super.key, required this.size});
