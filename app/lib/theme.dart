@@ -191,7 +191,7 @@ class ThemeSettings extends ChangeNotifier {
   /// [design] zeigt ein anderes Theme mit denselben Einstellungen, für die Auswahl.
   ThemeData theme(Brightness brightness, [String? design]) {
     final d = design ?? this.design, black = look == Look.black;
-    return _built[(d, accent, brightness, black)] ??= designs[d]!.build(_accent, brightness, black: black);
+    return _built[(d, accent, brightness, black)] ??= withFont(designs[d]!.build(_accent, brightness, black: black));
   }
 
   @override
@@ -199,6 +199,28 @@ class ThemeSettings extends ChangeNotifier {
     _push?.cancel();
     super.dispose();
   }
+}
+
+/// Font of this fork, see assets/fonts. Same for every design, so it is set here and not in designs.dart.
+const appFont = 'Inter';
+
+ThemeData withFont(ThemeData t) {
+  TextTheme font(TextTheme x) => x.apply(fontFamily: appFont);
+  // The usual spacing is made for Roboto and looks stretched with Inter.
+  TextTheme tight(TextTheme x) => x.apply(letterSpacingFactor: 0);
+  TextStyle? own(TextStyle? s) => s?.copyWith(fontFamily: appFont, letterSpacing: 0);
+  WidgetStateProperty<TextStyle?>? each(WidgetStateProperty<TextStyle?>? p) =>
+      p == null ? null : WidgetStateProperty.resolveWith((states) => own(p.resolve(states)));
+  final y = t.typography, bar = t.navigationBarTheme, rail = t.navigationRailTheme;
+  return t.copyWith(
+      typography: y.copyWith(black: font(y.black), white: font(y.white), englishLike: tight(y.englishLike)),
+      textTheme: font(t.textTheme),
+      primaryTextTheme: font(t.primaryTextTheme),
+      appBarTheme: t.appBarTheme.copyWith(titleTextStyle: own(t.appBarTheme.titleTextStyle)),
+      navigationBarTheme: bar.copyWith(labelTextStyle: each(bar.labelTextStyle)),
+      navigationRailTheme: rail.copyWith(
+          selectedLabelTextStyle: own(rail.selectedLabelTextStyle),
+          unselectedLabelTextStyle: own(rail.unselectedLabelTextStyle)));
 }
 
 /// Eigenes, schlichtes Muster aus kleinen Bögen über der Hintergrundfarbe.

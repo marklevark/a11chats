@@ -197,7 +197,7 @@ void main() {
           ('Ruhend', 12.0, FontWeight.w500)
         ]) {
           final style = t.renderObject<RenderParagraph>(find.text(text)).text.style!;
-          expect((style.fontFamily, style.fontSize, style.fontWeight), ('Roboto', size, weight), reason: text);
+          expect((style.fontFamily, style.fontSize, style.fontWeight), ('Inter', size, weight), reason: text);
           expect(_contrast(style.color!, theme.scaffoldBackgroundColor), greaterThan(4.5), reason: text);
         }
       }
