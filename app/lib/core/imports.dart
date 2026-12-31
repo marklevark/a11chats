@@ -53,6 +53,14 @@ class Imports extends ChangeNotifier with WidgetsBindingObserver {
   final http.Client _http;
   Map<String, ImportProgress> active = const {};
 
+  /// Messages of a network when the server first named it.
+  final _start = <String, int>{};
+
+  /// In a quiet network the server takes every new message for an import, because the ones before it are old.
+  /// With WhatsApp it knows what is still waiting. Elsewhere only a count that really climbs is one.
+  bool _real(String network, ImportProgress p) =>
+      p.waiting != null || p.messages - (_start[network] ??= p.messages) >= 15;
+
   /// Hält der Server die Chats mehrerer Konten eines Netzwerks getrennt? Null, solange das nicht bekannt ist.
   bool? separate;
   Timer? _timer;
@@ -64,7 +72,7 @@ class Imports extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> _ask() async {
-    var known = true;
+    var known = true, named = active.isNotEmpty;
     try {
       final r = await _http.get(_session.server.replace(path: '/_matrix/client/unstable/org.a11chats/import'),
           headers: {'Authorization': 'Bearer ${_session.token}'}).timeout(const Duration(seconds: 20));
@@ -72,7 +80,13 @@ class Imports extends ChangeNotifier with WidgetsBindingObserver {
         final body = jsonDecode(r.body) as Map;
         separate = body['accounts'] == true;
         final all = (body['networks'] as Map).cast<String, dynamic>();
-        active = {for (final MapEntry(:key, :value) in all.entries) key: ImportProgress.fromJson((value as Map).cast())};
+        named = all.isNotEmpty;
+        _start.removeWhere((network, _) => !all.containsKey(network));
+        final now = {for (final MapEntry(:key, :value) in all.entries) key: ImportProgress.fromJson((value as Map).cast())};
+        active = {
+          for (final MapEntry(:key, :value) in now.entries)
+            if (_real(key, value)) key: value,
+        };
         if (!_closed) notifyListeners();
       } else if (r.statusCode == 404) {
         // Ältere Server kennen die Abfrage nicht.
@@ -82,7 +96,7 @@ class Imports extends ChangeNotifier with WidgetsBindingObserver {
       // Ohne Netz bleibt der letzte Stand stehen.
     }
     final front = switch (WidgetsBinding.instance.lifecycleState) { null || AppLifecycleState.resumed => true, _ => false };
-    if (front) _next(!known ? const Duration(minutes: 30) : Duration(seconds: active.isEmpty ? 45 : 8));
+    if (front) _next(!known ? const Duration(minutes: 30) : Duration(seconds: named ? 8 : 45));
   }
 
   /// Nach dem Verbinden gleich nachsehen, statt auf den nächsten Takt zu warten.

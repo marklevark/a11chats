@@ -180,8 +180,19 @@ void main() {
       await tester.pump(const Duration(milliseconds: 200));
     }
     expect(header, 'Bearer token');
+    // One new message is not an import, a climbing count is.
+    expect(find.textContaining('so far'), findsNothing);
+    active = {...active, 'signal': {'messages': 41, 'chats': 1, 'waiting': null}};
+    await tester.pump(const Duration(seconds: 8));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.textContaining('so far'), findsNothing);
+    active = {...active, 'signal': {'messages': 90, 'chats': 1, 'waiting': null}};
+    await tester.pump(const Duration(seconds: 8));
+    for (var i = 0; i < 5; i++) {
+      await tester.pump(const Duration(milliseconds: 200));
+    }
     expect(find.text('Loading older messages: 250 of about 1,000'), findsOneWidget);
-    expect(find.text('Loading older messages: 40 so far'), findsOneWidget);
+    expect(find.text('Loading older messages: 90 so far'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
     expect(describeImports(imports.active), 'Loading older messages: WhatsApp 25 %, Signal 40 messages');
     active = {};
