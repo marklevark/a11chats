@@ -194,7 +194,7 @@ void main() {
     expect(find.text('Loading older messages: 250 of about 1,000'), findsOneWidget);
     expect(find.text('Loading older messages: 90 so far'), findsOneWidget);
     expect(find.byType(LinearProgressIndicator), findsNWidgets(2));
-    expect(describeImports(imports.active), 'Loading older messages: WhatsApp 25 %, Signal 40 messages');
+    expect(describeImports(imports.active), 'Loading older messages: WhatsApp 25 %, Signal 90 messages');
     active = {};
     await tester.pump(const Duration(seconds: 9));
     await tester.pump();
