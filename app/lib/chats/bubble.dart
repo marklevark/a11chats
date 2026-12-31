@@ -1,6 +1,7 @@
 import 'package:matrix/matrix.dart' hide Visibility;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/call.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/place.dart';
@@ -74,6 +75,7 @@ class MessageBubble extends StatelessWidget {
       this.selectable = false,
       this.onName,
       this.onLive,
+      this.quoting = true,
       this.onQuote,
       required this.onReply,
       this.onActions,
@@ -120,7 +122,10 @@ class MessageBubble extends StatelessWidget {
   /// Öffnet den Chat in der Original-App, für Live-Standorte.
   final VoidCallback? onLive;
 
-  /// Springt zur zitierten Nachricht.
+  /// Zeigt die zitierte Nachricht. In der Antwortkette steht sie schon darüber.
+  final bool quoting;
+
+  /// Springt zur zitierten Nachricht oder öffnet die Antwortkette.
   final VoidCallback? onQuote;
   final VoidCallback? onReply;
   final VoidCallback? onActions;
@@ -180,7 +185,7 @@ class MessageBubble extends StatelessWidget {
     final post = SharedPost.of(display);
     final visual = !event.redacted && isVisual(display);
     final at = _all.last.originServerTs;
-    final quote = event.inReplyToEventId() != null;
+    final quote = quoting && event.inReplyToEventId() != null;
     final info = Row(mainAxisSize: MainAxisSize.min, spacing: 4, children: [
       if (network case final n? when showNetwork) NetworkLogo(n, size: 12),
       if (bookmarked) Icon(Icons.bookmark, size: 13, color: meta?.color, semanticLabel: tr('Bookmarked')),
@@ -243,7 +248,7 @@ class MessageBubble extends StatelessWidget {
                 // Durchgang kostet. Reiner Text kommt ohne aus.
                 child: _intrinsic(
                   !text || quote || post != null,
-                  Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  _timed(text && post == null ? info : null, Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                     ?name,
                     ?quoted,
                     if (link != null) LinkPreviewCard(event: event, preview: link, color: fg, small: collapsed),
@@ -255,10 +260,7 @@ class MessageBubble extends StatelessWidget {
                       _text(display.plaintextBody, t, fg),
                       _translated(t, fg, info)!,
                     ] else if (text)
-                      Stack(children: [
-                        _text(display.plaintextBody, t, fg, info),
-                        Positioned(right: 0, bottom: 0, child: info),
-                      ])
+                      _text(display.plaintextBody, t, fg, info)
                     else ...[
                       _content(display, t, fg),
                       if (transcript != null)
@@ -282,7 +284,7 @@ class MessageBubble extends StatelessWidget {
                       else
                         Align(alignment: Alignment.centerRight, child: info),
                     ],
-                  ]),
+                  ])),
                 ),
               ),
             ),
@@ -343,6 +345,11 @@ class MessageBubble extends StatelessWidget {
                 errorBuilder: (_, _, _) => blank));
   }
 
+  /// Die Uhrzeit liegt unten rechts in der Blase, nicht am Ende des Textes: Zitat,
+  /// Name oder Linkvorschau können breiter sein als er.
+  static Widget _timed(Widget? info, Widget child) =>
+      info == null ? child : Stack(children: [child, Positioned(right: 0, bottom: 0, child: info)]);
+
   static Widget _intrinsic(bool on, Widget child) => on ? IntrinsicWidth(child: child) : child;
 
   /// Feste Farbe je Person, damit Gruppen übersichtlich bleiben.
@@ -397,6 +404,21 @@ class MessageBubble extends StatelessWidget {
         if (caption.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _linked(caption, style)),
       ]);
     }
+    if (Call.of(e) case final call?) {
+      return Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+        Icon(
+            switch (call.state) {
+              CallStage.missed => call.own ? Icons.call_missed_outgoing : Icons.call_missed,
+              CallStage.declined => Icons.call_end_outlined,
+              _ when call.video => Icons.videocam_outlined,
+              CallStage.ringing => call.own ? Icons.call_made : Icons.call_received,
+              _ => Icons.call_outlined,
+            },
+            size: 20,
+            color: call.state == CallStage.missed && !call.own ? t.colorScheme.error : fg),
+        Flexible(child: Text(call.label, style: style)),
+      ]);
+    }
     if (Poll.of(e) case final poll?) return PollContent(event: event, poll: poll, timeline: timeline, color: fg);
     if (Place.of(e) case final place?) return PlaceCard(event: event, place: place, color: fg, onLive: onLive);
     return _linked(e.text, style);
@@ -407,6 +429,7 @@ class MessageBubble extends StatelessWidget {
       e.type == EventTypes.Message &&
       e.messageType != MessageTypes.BadEncrypted &&
       !hasFile(e) &&
+      Call.of(e) == null &&
       Poll.of(e) == null &&
       Place.of(e) == null &&
       lostMedia(e) == null;
@@ -437,14 +460,9 @@ class MessageBubble extends StatelessWidget {
                 _postBar(post, fg, info),
               ] else if (translation != null) ...[
                 _text(caption, t, fg),
-                _translated(t, fg, info)!,
+                SizedBox(width: double.infinity, child: _timed(info, _translated(t, fg, info)!)),
               ] else
-                SizedBox(
-                  width: double.infinity,
-                  child: Stack(children: [
-                    _text(caption, t, fg, info),
-                    Positioned(right: 0, bottom: 0, child: info),
-                  ])),
+                SizedBox(width: double.infinity, child: _timed(info, _text(caption, t, fg, info))),
             ]));
     final above = quote == null
         ? null
@@ -469,10 +487,7 @@ class MessageBubble extends StatelessWidget {
         padding: const EdgeInsets.only(top: 6),
         child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
           Text(tr('Translation'), style: t.textTheme.labelSmall?.copyWith(color: fg.withValues(alpha: 0.7))),
-          if (info == null)
-            _text(words, t, fg)
-          else
-            Stack(children: [_text(words, t, fg, info), Positioned(right: 0, bottom: 0, child: info)]),
+          _text(words, t, fg, info),
         ]));
   }
 

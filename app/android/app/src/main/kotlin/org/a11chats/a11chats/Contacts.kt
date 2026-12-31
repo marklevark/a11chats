@@ -104,21 +104,26 @@ object Contacts {
             ?.use { if (it.moveToFirst()) it.getString(0) else null }
     }.getOrNull()
 
+    /** Startet die Original-App. Fehlt, wenn sie nicht installiert ist. */
+    fun launcher(c: Context, network: String): Intent? = when (network) {
+        "whatsapp" -> "com.whatsapp"
+        "signal" -> "org.thoughtcrime.securesms"
+        "telegram" -> "org.telegram.messenger"
+        "facebook" -> "com.facebook.orca"
+        "discord" -> "com.discord"
+        else -> null
+    }?.let(c.packageManager::getLaunchIntentForPackage)
+
+    /** Öffnet nur die Original-App, etwa für eine Gruppe, zu der es keinen Link gibt. */
+    fun launch(c: Context, activity: Activity?, network: String): Boolean {
+        val i = launcher(c, network) ?: return false
+        return activity != null && runCatching { activity.startActivity(i) }.isSuccess
+    }
+
     /**
      * Startet den Anruf in WhatsApp, Signal oder Telegram, sofern die Person dort im Telefonbuch steht.
      * Bei Telegram ist [phone] die Kennung des Kontos, so trägt Telegram seine Kontakte ein.
      */
-    /** Öffnet nur die Original-App, etwa für eine Gruppe, zu der es keinen Link gibt. */
-    fun launch(c: Context, activity: Activity?, network: String): Boolean {
-        val pkg = when (network) {
-            "whatsapp" -> "com.whatsapp"
-            "telegram" -> "org.telegram.messenger"
-            else -> return false
-        }
-        val i = c.packageManager.getLaunchIntentForPackage(pkg) ?: return false
-        return activity != null && runCatching { activity.startActivity(i) }.isSuccess
-    }
-
     fun call(c: Context, activity: Activity?, network: String, phone: String, video: Boolean): Boolean {
         val a = activity ?: return false
         if (c.checkSelfPermission(android.Manifest.permission.READ_CONTACTS) != android.content.pm.PackageManager.PERMISSION_GRANTED) return false

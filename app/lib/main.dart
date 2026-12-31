@@ -13,7 +13,9 @@ import 'core/i18n.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  Device.instance.claimRightClick();
+  Device.instance
+    ..claimRightClick()
+    ..claimDrops();
   await initializeDateFormatting();
   clearCaptures().ignore();
   final prefs = await SharedPreferences.getInstance();

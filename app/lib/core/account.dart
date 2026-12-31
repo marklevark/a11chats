@@ -143,7 +143,10 @@ class AccountService extends ChangeNotifier {
     final service = AccountService(client, prefs);
     // Kann schon beim ersten Abholen etwas zu melden sein, bevor [Background] zuhört.
     final missed = <Event>[];
-    final listening = client.onNotification.stream.listen(missed.add);
+    final listening = [
+      client.onNotification.stream.listen(missed.add),
+      client.onTimelineEvent.stream.where(Background.isQuietCall).listen(missed.add),
+    ];
     // Weckt Google die App, holt sie einmal ab und bleibt nicht verbunden.
     if (Connection.isReady(prefs)) client.backgroundSync = false;
     await client.init(waitForFirstSync: false, waitUntilLoadCompletedLoaded: false);
@@ -155,7 +158,9 @@ class AccountService extends ChangeNotifier {
       client.backgroundSync = true;
       await prefs.remove(_pendingKey);
     }
-    unawaited(listening.cancel());
+    for (final l in listening) {
+      unawaited(l.cancel());
+    }
     unawaited(Device.instance.ready());
     return service;
   }

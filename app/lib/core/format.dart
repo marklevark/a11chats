@@ -1,5 +1,6 @@
 import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart';
+import 'call.dart';
 import 'i18n.dart';
 import 'place.dart';
 import 'poll.dart';
@@ -61,6 +62,7 @@ String preview(Event e) {
   if (Poll.of(e) case final poll?) return tr('Poll: {0}', [poll.question]);
   if (e.type.contains('poll.start')) return tr('Poll');
   if (e.type != EventTypes.Message) return '';
+  if (Call.of(e) case final call?) return call.label;
   return switch (e.messageType) {
     MessageTypes.Image => tr('Photo'),
     MessageTypes.Video => tr('Video'),

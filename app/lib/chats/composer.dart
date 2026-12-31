@@ -30,8 +30,10 @@ import '../snippets_page.dart';
 import 'avatar.dart';
 import 'camera_page.dart';
 import 'dialogs.dart';
+import 'drop.dart';
 import 'link_preview.dart';
 import 'place_card.dart';
+import 'reply_chain.dart';
 import 'shots.dart';
 import 'sticker_icon.dart';
 import 'stickers.dart';
@@ -49,6 +51,7 @@ class Composer extends StatefulWidget {
       required this.reply,
       required this.edit,
       required this.onDone,
+      this.timeline,
       this.merged = false});
   final AccountService account;
 
@@ -57,6 +60,9 @@ class Composer extends StatefulWidget {
   final TextEditingController input;
   final FocusNode focus;
   final Event? reply, edit;
+
+  /// Verlauf, aus dem [reply] stammt.
+  final Timeline? timeline;
 
   /// Antwort oder Bearbeitung ist erledigt oder abgebrochen.
   final VoidCallback onDone;
@@ -392,33 +398,16 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
     final picked = await FilePicker.pickFiles(type: type, androidOptions: const FilePickerAndroidOptions());
     if (picked.isEmpty) return;
     done();
-    final sent = <Future<bool>>[];
-    await outbox.during(() async {
-      for (final f in picked) {
-        try {
-          if ((await f.length() ?? 0) > uploadLimit) {
-            say(tr('{0} is too large. The limit is 95 MB per file.', [f.name]));
-            continue;
-          }
-          final file = MatrixFile.fromMimeType(bytes: await f.readAsBytes(), name: f.name);
-          final m = outbox.file(room, file, inReplyTo: sent.isEmpty ? reply : null, origin: await _origin(f, file.msgType));
-          sent.add(m.sent);
-          await m.shown;
-        } catch (e, s) {
-          Logs().e('Picked file could not be read', e, s);
-          say(tr('{0} couldn\'t be read.', [f.name]));
-        }
-      }
-    });
-    if ((await Future.wait(sent)).contains(false)) {
-      say(notAllSent);
-    }
+    await sendFiles(outbox, room, [
+      for (final f in picked)
+        LocalFile(f.name, length: f.length, read: f.readAsBytes, origin: (type) => _origin(f, type)),
+    ], inReplyTo: reply, say: say);
   }
 
   /// Wo eine ausgewählte Datei auf dem Gerät liegt. Dort öffnet sie sich später, statt noch einmal gespeichert
-  /// zu werden. Bilder und Töne zeigt die App selbst.
+  /// zu werden. Bilder, Videos und Töne zeigt die App selbst.
   static Future<String?> _origin(PlatformFile f, String type) async {
-    if (f is! AndroidPlatformFile || type != MessageTypes.File && type != MessageTypes.Video) return null;
+    if (f is! AndroidPlatformFile || type != MessageTypes.File) return null;
     final uri = f.safHandle?.uri.toString();
     try {
       return uri != null && await Device.instance.keepFile(uri) ? uri : null;
@@ -712,14 +701,20 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
                             padding: const EdgeInsets.only(left: 12),
                             decoration: BoxDecoration(
                                 color: s.surfaceContainerHigh, borderRadius: BorderRadius.circular(14)),
-                            child: Row(children: [
-                              Icon(widget.edit != null ? Icons.edit_outlined : Icons.reply, size: 20, color: s.primary),
-                              const SizedBox(width: 10),
-                              Expanded(child: Text(preview(quote), maxLines: 1, overflow: TextOverflow.ellipsis)),
-                              IconButton(
-                                  tooltip: tr('Cancel'),
-                                  icon: const Icon(Icons.close),
-                                  onPressed: _cancel),
+                            child: Column(children: [
+                              if (widget.edit == null) ReplyHistory(quote, timeline: widget.timeline),
+                              Row(children: [
+                                Icon(widget.edit != null ? Icons.edit_outlined : Icons.reply, size: 20, color: s.primary),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                    child: widget.edit != null
+                                        ? Text(preview(quote), maxLines: 1, overflow: TextOverflow.ellipsis)
+                                        : QuoteLine(quote, timeline: widget.timeline)),
+                                IconButton(
+                                    tooltip: tr('Cancel'),
+                                    icon: const Icon(Icons.close),
+                                    onPressed: _cancel),
+                              ]),
                             ]))),
                       LinkDraftCard(_link),
                       Swap(

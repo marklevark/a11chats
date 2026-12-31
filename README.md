@@ -28,15 +28,18 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - A warning if a network is disconnected or the backup is overdue
 
 **Everything you expect from a messenger**
-- Replies, reactions, editing, deleting, media, voice messages, stickers, GIFs and polls, as far as each network allows
+- Replies with the whole chain behind them, reactions, editing, deleting, media, voice messages, stickers, GIFs and polls, as far as each network allows
+- Play videos and GIFs right in the app
 - Take photos and videos right in the chat, then crop, draw, add text and a caption before sending
 - @mentions in groups, with notifications only for mentions if you like
 - Drafts and text snippets
+- On the web, drag files into a chat, open PDFs in a new tab and see the number of unread chats on the tab and app icon
 - Link previews are sent along. Your phone loads them directly from the website while you write, never through a third party. The web app gets them through your own server
 - Send your current location in WhatsApp, Telegram and Signal, and see received locations on a map. The app loads the map images directly from OpenStreetMap, the web app gets them through your own server
 - Scheduled messages, photos and files that go out even if your phone is off
-- Share from other apps, with your most used chats right in the Android share menu
+- Share from other apps, with your most used chats right in the Android share menu. The web app appears there too once it is installed, if the browser supports it
 - Copy contacts to your address book and start calls in the original app
+- Get notified about calls in WhatsApp, Signal, Telegram, Messenger and Discord, and find them in the chat afterwards. You answer in the original app, which also does the ringing: on Android, A11Chats stays silent unless you pick a sound. How much is shown depends on the network: WhatsApp, for example, doesn't report whether a call was missed
 - [Themes](#themes) with customizable colors, bubbles and backgrounds. The app is available in English and German
 
 **Private by design**

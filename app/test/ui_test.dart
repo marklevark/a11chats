@@ -10,6 +10,7 @@ import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/chat_page.dart';
 import 'package:a11chats/chats/chats_page.dart';
 import 'package:a11chats/chats/composer.dart';
+import 'package:a11chats/chats/reply_chain.dart';
 import 'package:a11chats/chats/stickers.dart';
 import 'package:a11chats/chats/forward_page.dart';
 import 'package:a11chats/chats/info_page.dart';
@@ -1199,6 +1200,36 @@ void main() {
     });
   });
 
+  testWidgets('Ein Anruf steht lesbar im Chat, ohne Antworten und Reagieren', (t) async {
+    c.db.events[rooms[0].id] = [
+      Event(
+          content: {
+            'msgtype': 'm.text',
+            'body': 'Incoming call. Use the WhatsApp app to answer.',
+            'com.beeper.action_message': {'type': 'call'},
+          },
+          type: EventTypes.Message,
+          eventId: EventId(r'$ruf'),
+          senderId: UserId(anna),
+          status: EventStatus.synced,
+          originServerTs: DateTime(2026, 12, 20, 12, 5),
+          room: rooms[0]),
+      ...?c.db.events[rooms[0].id],
+    ];
+    await chat(t);
+    expect(find.descendant(of: bubble(r'$ruf'), matching: find.byIcon(Icons.call_received)), findsOneWidget);
+    expect(find.textContaining('Use the WhatsApp app'), findsNothing);
+    expect(t.widget<MessageBubble>(bubble(r'$ruf')).onReply, isNull);
+    await t.longPress(find.text('Incoming call'));
+    await settle(t);
+    expect(find.text('Bookmark'), findsOneWidget);
+    for (final gone in ['Reply', 'Copy', 'Forward', 'Translate']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    expect(find.byTooltip('More reactions'), findsNothing);
+    await close(t);
+  });
+
   testWidgets('„Nur bei Erwähnung“ meldet nur, was an mich geht', (t) async {
     const channel = MethodChannel('a11chats/device');
     final told = <Object?>[];
@@ -1301,6 +1332,54 @@ void main() {
     await close(t);
   });
 
+  testWidgets('Uhrzeit und Häkchen stehen rechts, auch wenn etwas anderes breiter ist als der Text', (t) async {
+    const long = 'Eine deutlich längere Nachricht';
+    final r = rooms[0];
+    Event ok({bool own = false, String? to}) => Event.fromJson({
+          ...text(r, r'$ok', 'Ok', 22, own: own).toJson(),
+          'content': {
+            'msgtype': 'm.text',
+            'body': 'Ok',
+            if (to != null) 'm.relates_to': {'m.in_reply_to': {'event_id': to}}
+          }
+        }, r);
+    c.db.events[r.id] = [text(r, r'$lang', long, 1)];
+    final timeline = await r.getTimeline();
+    Future<void> right(String reason, Event e, {bool name = false, String? translation}) async {
+      await t.pumpWidget(MaterialApp(
+          home: Scaffold(
+              body: MessageBubble(
+                  key: UniqueKey(),
+                  event: e,
+                  timeline: timeline,
+                  receipts: ReadReceipts(timeline),
+                  theme: ThemeSettings(prefs),
+                  first: true,
+                  showName: name,
+                  translation: translation,
+                  onReply: null,
+                  onActions: () {},
+                  onOpen: () {},
+                  onReact: (_, _) {}))));
+      await settle(t);
+      const padding = EdgeInsets.fromLTRB(10, 6, 10, 5);
+      final box = t.getRect(find.byWidgetPredicate((w) => w is Container && w.padding == padding));
+      // Dieselbe Uhrzeit hält unsichtbar im Text den Platz frei, die sichtbare kommt danach.
+      final info = t.getRect(find.ancestor(of: find.text('12:22'), matching: find.byType(Row)).last);
+      expect(info.right, moreOrLessEquals(box.right - padding.right), reason: reason);
+      expect(info.bottom, moreOrLessEquals(box.bottom - padding.bottom), reason: reason);
+    }
+
+    await right('ohne alles', ok());
+    await right('Zitat', ok(to: r'$lang'));
+    await right('Zitat, eigene', ok(own: true, to: r'$lang'));
+    await right('Name', ok(), name: true);
+    await right('kurze Übersetzung', text(r, r'$ok', long, 22), translation: 'Ok');
+    await right('Zitat und Übersetzung', ok(to: r'$lang'), translation: 'Ja');
+    timeline.cancelSubscriptions();
+    await close(t);
+  });
+
   testWidgets('Ein Tipp auf das Zitat springt zur zitierten Nachricht, eine angefangene Antwort bleibt', (t) async {
     final r = rooms[0];
     Event answer(String id, String to, int minute) => Event.fromJson({
@@ -1358,6 +1437,112 @@ void main() {
     expect(find.text('The message couldn\'t be loaded.'), findsOneWidget);
     inView(r'$weg');
     await close(t);
+  });
+
+  group('Antwortkette', () {
+    /// Vier Nachrichten, jede antwortet auf die davor. Dazwischen liegt so viel, dass der Anfang nicht zu sehen ist.
+    void fill({bool start = true}) {
+      final r = rooms[0];
+      Event answer(String id, String body, String to, int minute, {bool own = false}) => Event.fromJson({
+            ...text(r, id, body, minute, own: own).toJson(),
+            'content': {
+              'msgtype': 'm.text',
+              'body': body,
+              'm.relates_to': {'m.in_reply_to': {'event_id': to}}
+            }
+          }, r);
+      c.db.events[r.id] = [
+        answer(r'$k4', 'Passt', r'$k3', 104),
+        answer(r'$k3', 'Lieber um 9', r'$k2', 103),
+        for (var i = 99; i >= 60; i--) text(r, '\$m$i', 'Nachricht $i\n\n\n\n\n', i),
+        answer(r'$k2', 'Um 8?', r'$k1', 2, own: true),
+        if (start) text(r, r'$k1', 'Wann treffen wir uns?', 1),
+      ];
+    }
+
+    final sheet = find.byType(BottomSheet);
+    Finder inSheet(String id) => find.descendant(of: sheet, matching: bubble(id));
+    Finder quote(String id) => find.descendant(
+        of: bubble(id),
+        matching: find.byWidgetPredicate((w) => w is Semantics && w.properties.hintOverrides?.onTapHint == 'go to this message'));
+    Finder line(String text) => find.descendant(of: find.byType(Composer), matching: find.text(text, findRichText: true));
+
+    testWidgets('Ein Tipp auf das Zitat springt in der Kette zur Nachricht und von dort in den Verlauf', (t) async {
+      fill();
+      await chat(t);
+      await t.tap(quote(r'$k4'));
+      await settle(t);
+      final tops = [for (final id in [r'$k1', r'$k2', r'$k3', r'$k4']) t.getTopLeft(inSheet(id)).dy];
+      expect(tops, [...tops]..sort(), reason: 'älteste zuerst');
+      bool lit(String id) => t
+          .widgetList<ColoredBox>(find.ancestor(of: inSheet(id), matching: find.byType(ColoredBox)))
+          .any((b) => b.key is GlobalKey && b.color != Colors.transparent);
+      expect(lit(r'$k3'), isTrue);
+      expect(find.descendant(of: sheet, matching: quote(r'$k3')), findsNothing, reason: 'das Zitat steht schon darüber');
+      await t.pump(const Duration(seconds: 2));
+      expect(lit(r'$k3'), isFalse);
+
+      await t.tap(inSheet(r'$k1'));
+      await settle(t);
+      expect(sheet, findsNothing);
+      final view = t.getRect(find.byType(CustomScrollView)), at = t.getRect(bubble(r'$k1'));
+      expect(at.top >= view.top && at.bottom <= view.bottom, isTrue, reason: '$at in $view');
+      await close(t);
+    });
+
+    testWidgets('Ohne ladbare Vorgeschichte geht es wie bei einem einzelnen Zitat in den Verlauf', (t) async {
+      fill(start: false);
+      await chat(t);
+      // $k3 zitiert $k2. Worauf die antwortet, gibt es nicht mehr.
+      await t.tap(quote(r'$k3'));
+      await settle(t);
+      expect(sheet, findsNothing);
+      expect(bubble(r'$k2'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('Fehlt nur der Anfang, zeigt die Kette den Rest und sagt es', (t) async {
+      fill(start: false);
+      await chat(t);
+      await t.tap(quote(r'$k4'));
+      await settle(t);
+      expect(inSheet(r'$k2'), findsOneWidget);
+      expect(find.text('The beginning couldn\'t be loaded.'), findsOneWidget);
+      await close(t);
+    });
+
+    testWidgets('Beim Antworten steht die Kette über dem Eingabefeld', (t) async {
+      fill();
+      await chat(t);
+      t.widget<MessageBubble>(bubble(r'$k4')).onReply!();
+      await settle(t);
+      final lines = ['Anna Lena: Wann treffen wir uns?', 'You: Um 8?', 'Anna Lena: Lieber um 9', 'Anna Lena: Passt'];
+      final tops = [for (final l in lines) t.getTopLeft(line(l)).dy];
+      expect(tops, [...tops]..sort());
+
+      // Eine andere Nachricht hat ihre eigene Vorgeschichte, eine ohne hat keine.
+      t.widget<MessageBubble>(bubble(r'$k3')).onReply!();
+      await settle(t);
+      expect(line(lines[2]), findsOneWidget);
+      expect(line(lines[1]), findsOneWidget);
+      expect(line(lines[3]), findsNothing);
+      t.widget<MessageBubble>(bubble(r'$m99')).onReply!();
+      await settle(t);
+      expect(line(lines[1]), findsNothing);
+      await close(t);
+    });
+
+    testWidgets('Antworten im Kreis enden', (t) async {
+      final r = rooms[0];
+      Event answer(String id, String to) => Event.fromJson({
+            ...text(r, id, 'Kreis', 1).toJson(),
+            'content': {'msgtype': 'm.text', 'body': 'Kreis', 'm.relates_to': {'m.in_reply_to': {'event_id': to}}}
+          }, r);
+      c.db.events[r.id] = [answer(r'$x', r'$y'), answer(r'$y', r'$x')];
+      final chain = await replyChain(c.db.events[r.id]!.first, null);
+      expect([for (final e in chain.events) e.eventId], [r'$y']);
+      expect(chain.whole, isTrue);
+    });
   });
 
   group('Menüs von unten', () {

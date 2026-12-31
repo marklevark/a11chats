@@ -3,9 +3,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:a11chats/chats/chat_page.dart';
+import 'package:a11chats/chats/drop.dart';
 import 'package:a11chats/chats/gallery.dart';
 import 'package:a11chats/chats/media.dart';
 import 'package:a11chats/core/account.dart';
+import 'package:a11chats/core/files.dart';
 import 'package:a11chats/core/outbox.dart';
 import 'package:a11chats/core/saved_files.dart';
 import 'package:a11chats/theme.dart';
@@ -279,6 +281,78 @@ void main() {
     await t.tap(find.text('plan.pdf'));
     await wait();
     expect(calls, ['openFile content://docs/plan']);
+    account.imports.dispose();
+    await t.pumpWidget(const SizedBox());
+    await t.pump(const Duration(minutes: 1));
+  });
+
+  testWidgets('In den Chat gezogene Dateien gehen erst nach Rückfrage raus, der Text bleibt stehen', (t) async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    late AccountService account;
+    Future<void> wait() async {
+      for (var i = 0; i < 10; i++) {
+        await t.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 20)));
+        await t.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    await t.runAsync(() async {
+      await start();
+      account = AccountService(client, prefs);
+    });
+    // Links steht wie am Computer die Chatliste.
+    await t.pumpWidget(MaterialApp(
+        home: Row(children: [
+      const SizedBox(width: 200),
+      Expanded(child: ChatPage(rooms: [room], account: account, theme: ThemeSettings(prefs))),
+    ])));
+    await wait();
+    await t.enterText(find.byType(TextField), 'Entwurf');
+    final area = t.state<DropAreaState>(find.byType(DropArea));
+    final hint = find.textContaining('Drop files here');
+
+    expect(area.over(100, 300), isFalse, reason: 'Neben dem Chat');
+    await wait();
+    expect(hint, findsNothing);
+    expect(area.over(500, 300), isTrue);
+    await wait();
+    expect(hint, findsOneWidget);
+    area.out();
+    await wait();
+    expect(hint, findsNothing);
+
+    LocalFile local(String name, {int? size, bool broken = false}) => LocalFile(name,
+        length: () async => size ?? photo.length,
+        read: () async => broken ? throw StateError('weg') : name.endsWith('.pdf') ? utf8.encode('%PDF-1.4') : photo);
+    area.take([local('falsch.pdf')], folders: false);
+    await wait();
+    expect(find.text('falsch.pdf'), findsOneWidget);
+    expect(area.over(500, 300), isFalse, reason: 'Die Rückfrage liegt darüber');
+    await t.tap(find.text('Cancel'));
+    await wait();
+    expect(server.sent, isEmpty);
+
+    area.take([local('plan.pdf'), local('film.mp4', size: uploadLimit + 1), local('weg.pdf', broken: true), local('bild.jpg')],
+        folders: false);
+    await wait();
+    await t.tap(find.text('Send'));
+    for (var i = 0; i < 20 && (server.sent.length < 2 || account.outbox.busy); i++) {
+      await wait();
+    }
+    expect(server.sent, ['plan.pdf', 'bild.jpg']);
+    expect(find.text('Entwurf'), findsOneWidget);
+    expect(find.textContaining('film.mp4 is too large'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await wait();
+    expect(find.textContaining('weg.pdf couldn\'t be read'), findsOneWidget);
+    await t.pump(const Duration(seconds: 5));
+    await wait();
+
+    area.take([], folders: true);
+    await wait();
+    expect(find.text('Folders can\'t be sent.'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
     account.imports.dispose();
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(minutes: 1));

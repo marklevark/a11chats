@@ -7,15 +7,23 @@ import 'package:url_launcher/url_launcher.dart';
 
 import '../api.dart';
 import 'accounts.dart';
+import 'files.dart';
 import 'i18n.dart';
 import 'networks.dart';
 import 'browser_stub.dart' if (dart.library.js_interop) 'browser.dart' as web;
 
 /// Eine Datei, die eine andere App teilt. Gelesen wird sie erst beim Senden.
 class SharedFile {
-  const SharedFile(this.uri, this.name, this.mime);
+  const SharedFile(this.uri, this.name, this.mime) : local = null;
+
+  /// Im Browser liegt die Datei schon bereit und hat keine Adresse.
+  SharedFile.local(LocalFile this.local)
+      : uri = '',
+        name = local.name,
+        mime = local.mime.isEmpty ? null : local.mime;
   final String uri, name;
   final String? mime;
+  final LocalFile? local;
 
   /// Art der Nachricht, die daraus wird, etwa m.image.
   String get type => MatrixFile.msgTypeFromMime(mime ?? '');
@@ -51,7 +59,10 @@ class Shared {
 /// und Hintergrunddienst, dort sind die Aufrufe wirkungslos.
 class Device {
   Device._() {
-    if (kIsWeb) web.onNotification(clicked);
+    if (kIsWeb) {
+      web.onShared(() => _shared.add(null));
+      web.onNotification(clicked);
+    }
     if (!android) return;
     _channel.setMethodCallHandler((c) async {
       final a = (c.arguments as Map?)?.cast<String, dynamic>() ?? const {};
@@ -107,6 +118,7 @@ class Device {
   @visibleForTesting
   void clicked(String tag, String action, String text) {
     if (tag.startsWith(_networkPrefix)) return _networks.add(null);
+    tag = _roomOf(tag);
     switch (action) {
       case 'reply':
         onReply?.call(tag, text).ignore();
@@ -204,15 +216,45 @@ class Device {
   void Function() onPastedPicture(bool Function() wanted, void Function(Uint8List) take) =>
       web.onPastedPicture(wanted, take);
 
+  /// Im Browser öffnet eine Datei, die neben einen Chat fällt, ab jetzt nicht mehr sich selbst statt der App.
+  void claimDrops() => web.claimDrops();
+
+  /// Meldet im Browser Dateien, die ins Fenster gezogen werden, siehe browser.dart.
+  void Function() onDroppedFiles(
+          {required bool Function(double x, double y) over,
+          required void Function() out,
+          required void Function(List<LocalFile> files, {required bool folders}) take}) =>
+      web.onDroppedFiles(over: over, out: out, take: take);
+
   /// Holt ab, was zuletzt geteilt wurde, höchstens einmal.
-  Future<Shared?> takeShared() async => switch (await _call<Map<Object?, Object?>>('takeShared')) {
-        final m? => Shared.fromMap(m),
-        null => null,
+  Future<Shared?> takeShared() async {
+    if (web.takeShared() case final s?) {
+      return Shared(text: s.text, files: [for (final f in s.files) SharedFile.local(f)]);
+    }
+    return switch (await _call<Map<Object?, Object?>>('takeShared')) {
+      final m? => Shared.fromMap(m),
+      null => null,
+    };
+  }
+
+  /// Liest eine geteilte Datei, oder liefert null, wenn sie größer als [limit] ist.
+  Future<Uint8List?> readShared(SharedFile f, int limit) async {
+    if (f.local case final l?) return (await l.length() ?? 0) > limit ? null : await l.read();
+    final path = await _call<String>('copyShared', {'uri': f.uri, 'limit': limit});
+    return path == null ? null : await takeFile(path);
+  }
+
+  Future<Uint8List?> sharedThumbnail(SharedFile f) async => switch (f.local) {
+        final l? => l.picture ? await readShared(f, uploadLimit) : null,
+        null => await _call('sharedThumbnail', {'uri': f.uri}),
       };
 
-  /// Kopiert eine geteilte Datei und liefert den Pfad, oder null, wenn sie größer als [limit] ist.
-  Future<String?> copyShared(SharedFile f, int limit) => _call('copyShared', {'uri': f.uri, 'limit': limit});
-  Future<Uint8List?> sharedThumbnail(SharedFile f) => _call('sharedThumbnail', {'uri': f.uri});
+  /// Zeigt im Browser, wie viele Chats ungelesen sind. Android zählt am App-Symbol die Benachrichtigungen.
+  void badge(int count) => web.badge(count);
+
+  /// Zeigt der Browser diese Art Datei selbst an? Dann öffnet [viewPdf] sie in einem neuen Tab.
+  bool canView(String mime) => web.canView(mime);
+  Future<bool> viewPdf(Future<Uint8List> Function() load) => web.viewPdf(load);
 
   /// Erstes Bild eines aufgenommenen Videos als JPEG.
   Future<Uint8List?> videoFrame(String path) => _call('videoFrame', {'path': path});
@@ -263,7 +305,7 @@ class Device {
 
   /// Chats, deren Benachrichtigung noch zu sehen ist.
   Future<List<String>> shownNotifications() async => kIsWeb
-      ? [for (final tag in await web.shown()) if (!tag.startsWith(_networkPrefix)) tag]
+      ? [for (final tag in await web.shown()) if (!tag.startsWith(_networkPrefix)) _roomOf(tag)]
       : (await _call<List<Object?>>('shown'))?.cast<String>() ?? const [];
 
   Future<bool> batteryExempt() async => await _call<bool>('batteryExempt') ?? true;
@@ -294,6 +336,36 @@ class Device {
     });
   }
 
+  /// Meldet einen Anruf, getrennt von den Nachrichten im selben Chat. Annehmen kann ihn nur die Original-App.
+  Future<void> notifyCall(
+      {required String room,
+      required String title,
+      required String text,
+      required DateTime at,
+      NetworkStyle? network,
+      String? account,
+      Uint8List? picture}) async {
+    if (kIsWeb) {
+      return web.show('$_callPrefix$room', withAccount(title, account), network == null ? text : '$text · ${network.name}',
+          picture: picture, reply: tr('Reply'), read: tr('Mark as read'));
+    }
+    await _call<void>('notifyCall', {
+      'room': room,
+      'title': title,
+      'text': text,
+      'time': at.millisecondsSinceEpoch,
+      'network': network?.id,
+      'about': network == null ? account : withAccount(network.name, account),
+      'open': network == null ? null : tr('Open {0}', [network.name]),
+      'picture': picture,
+    });
+  }
+
+  Future<void> cancelCall(String room) async =>
+      kIsWeb ? await web.close('$_callPrefix$room') : await _call<void>('cancelCall', {'room': room});
+  static const _callPrefix = 'call-';
+  static String _roomOf(String tag) => tag.startsWith(_callPrefix) ? tag.substring(_callPrefix.length) : tag;
+
   /// Meldet, dass ein Netzwerk oder ein Konto dort nicht mehr verbunden ist. Eine neue Meldung ersetzt die alte.
   Future<void> notifyNetwork(String id, String title, String text) async => kIsWeb
       ? await web.show('$_networkPrefix$id', title, text)
@@ -305,8 +377,12 @@ class Device {
   /// Kostet die Verbindung womöglich Datenvolumen? Der Browser verrät es nicht.
   Future<bool> metered() async => await _call<bool>('metered') ?? false;
 
-  Future<void> cancelNotification(String room) async =>
-      kIsWeb ? await web.close(room) : await _call<void>('cancel', {'room': room});
+  /// Entfernt die Meldungen eines Chats, auch die zu Anrufen.
+  Future<void> cancelNotification(String room) async {
+    if (!kIsWeb) return _call<void>('cancel', {'room': room});
+    await web.close(room);
+    await cancelCall(room);
+  }
 
   Future<bool> askContacts() async => await _call<bool>('askContacts') ?? false;
   Future<int> syncContacts(List<Map<String, Object?>> contacts) async =>

@@ -5,6 +5,7 @@ import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../core/call.dart';
 import '../core/account.dart';
 import '../core/accounts.dart';
 import '../core/device.dart';
@@ -612,7 +613,7 @@ class _ChatsPageState extends State<ChatsPage> with WidgetsBindingObserver {
             ? ''
         : reaction != null
             ? _reacted(r, reaction, preview(last))
-            : '${own ? tr('You: ') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
+            : '${own ? (Call.of(last) == null ? tr('You: ') : '') : r.isGroup ? '${last.senderFromMemoryOrFallback.calcDisplayname()}: ' : ''}${preview(last)}';
     final number = count > 0 ? QuietUnread.label(count) : null;
     final signs = [
       if (r.isFavourite) Icon(Icons.push_pin, size: 16, color: s.onSurfaceVariant, semanticLabel: tr('pinned')),

@@ -2,14 +2,17 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../chats/avatar.dart';
+import '../chats/chats_page.dart' show filterRooms, groupPeople;
 import '../chats/media.dart';
 import 'account.dart';
 import 'ai.dart';
+import 'call.dart';
 import 'device.dart';
 import 'format.dart';
 import 'networks.dart';
@@ -27,6 +30,7 @@ class Background {
     _since = switch (_prefs.getInt(_sinceKey)) { final ms? => DateTime.fromMillisecondsSinceEpoch(ms), null => null };
     _subs = [
       account.client.onNotification.stream.listen((e) => _track(_notify(e))),
+      account.client.onTimelineEvent.stream.where(isQuietCall).listen((e) => _track(_notify(e))),
       account.client.onTimelineEvent.stream.listen((e) => _track(_incoming(e))),
       account.client.onTimelineEvent.stream.listen(_targets.count),
       // Die Bridges schreiben in ihren Verwaltungschat, wenn sich an der Verbindung etwas ändert.
@@ -36,6 +40,7 @@ class Background {
       account.client.onSync.stream.listen(_clear),
       account.client.onSync.stream.listen((_) => _seen()),
       account.client.onSync.stream.listen((_) => _previews()),
+      if (kIsWeb) account.client.onSync.stream.listen((_) => _badge()),
     ];
     for (final e in missed) {
       _track(_notify(e));
@@ -43,6 +48,10 @@ class Background {
     _track(_restoreShown());
     account.store.addListener(_setAlarm);
     _setAlarm();
+    if (kIsWeb) {
+      account.store.addListener(_badge);
+      account.client.roomsLoading?.then((_) => _badge()).ignore();
+    }
     _previews();
     _targets.refresh();
     _clock = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -115,6 +124,13 @@ class Background {
     }
   }
 
+  void _badge() => _closed ? null : Device.instance.badge(unreadChats(account.client.rooms,
+      snoozed: {...account.store.snoozed.keys.where(account.store.isSnoozed)}, personOf: account.store.personOf));
+
+  /// Chats, in denen etwas Neues wartet, ohne stumme, archivierte und zurückgestellte. Zusammengefasste zählen einmal.
+  static int unreadChats(List<Room> all, {required Set<String> snoozed, required List<String> Function(String id) personOf}) =>
+      groupPeople([for (final r in filterRooms(all, snoozed: snoozed)) if (r.isUnread && !r.muted) r], all, personOf).length;
+
   DateTime? _alarm;
 
   /// Stellt den Wecker für den nächsten zurückgestellten Chat, falls die App dann nicht läuft.
@@ -173,12 +189,20 @@ class Background {
   static bool isFresh(Event e, {DateTime? since}) =>
       e.originServerTs.isAfter((since ?? DateTime.now()).subtract(const Duration(minutes: 10)));
 
+  /// Telegram und Signal schreiben Anrufe teils als Hinweis. Dafür gibt es nach den Push-Regeln keine Meldung.
+  static bool isQuietCall(Event e) =>
+      e.messageType == MessageTypes.Notice && e.senderId != e.room.client.userID && Call.of(e) != null;
+
   Future<void> _notify(Event e) async {
     final r = e.room;
     if (r.isBridgeControl || r.archived || !isFresh(e, since: _since)) return;
     if (e.relationshipType == RelationshipTypes.edit || preview(e).isEmpty) return;
     if (_inFront && isVisible(r.id) || account.store.isSnoozed(r.id)) return;
     if (r.isGroup && account.store.mentionsOnly.contains(r.id) && !mentionsMe(e)) return;
+    if (Call.of(e) case final call?) {
+      if (call.handled) return _answered(r);
+      if (r.muted || !call.news) return;
+    }
     await _show(r, e, e.originServerTs);
   }
 
@@ -189,6 +213,15 @@ class Background {
   Future<void> _show(Room r, Event e, DateTime at) {
     final sender = _sender(r, e), before = _posting[r.id], unread = r.notificationCount > 0;
     return _posting[r.id] = _post(r, e, at, sender, before, unread);
+  }
+
+  /// Der Anruf ist angenommen oder abgelehnt, „Eingehender Anruf“ stimmt nicht mehr.
+  Future<void> _answered(Room r) {
+    final before = _posting[r.id];
+    return _posting[r.id] = () async {
+      await before?.catchError((Object _) {});
+      await Device.instance.cancelCall(r.id);
+    }();
   }
 
   Future<({String name, Uint8List? picture})> _sender(Room r, Event e) async {
@@ -210,9 +243,20 @@ class Background {
     // Inzwischen abgemeldet oder woanders gelesen.
     if (_closed || unread && r.notificationCount == 0) return;
     _shown.add(r.id);
+    final title = r.partner == null || e.senderId == r.client.userID ? r.title : s.name;
+    if (Call.of(e) case final call?) {
+      return Device.instance.notifyCall(
+          room: r.id,
+          title: title,
+          text: r.isGroup ? '${s.name}: ${call.label}' : call.label,
+          at: at,
+          network: r.network,
+          account: r.accountName,
+          picture: s.picture);
+    }
     await Device.instance.notify(
         room: r.id,
-        title: r.partner == null || e.senderId == r.client.userID ? r.title : s.name,
+        title: title,
         sender: s.name,
         picture: s.picture,
         text: e.type == EventTypes.Encrypted || account.store.obscured.contains(r.id) ? tr('New message') : preview(e),
@@ -341,6 +385,10 @@ class Background {
     _closed = true;
     _clock.cancel();
     account.store.removeListener(_setAlarm);
+    if (kIsWeb) {
+      account.store.removeListener(_badge);
+      Device.instance.badge(0);
+    }
     _prefs.remove(_sinceKey).ignore();
     _targets.dispose();
     for (final s in _subs) {

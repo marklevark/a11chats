@@ -135,12 +135,24 @@ Future<bool> saveAttachment(BuildContext context, Event e) async {
 
 /// Wird als Datei zum Antippen gezeigt, siehe [_FileView]. Alles andere öffnet die App selbst.
 bool _isFile(Event e) =>
-    !const {MessageTypes.Image, MessageTypes.Sticker, MessageTypes.Audio}.contains(e.messageType) &&
-    !(e.messageType == MessageTypes.Video && e.hasThumbnail);
+    !const {MessageTypes.Image, MessageTypes.Sticker, MessageTypes.Audio, MessageTypes.Video}.contains(e.messageType);
+
+/// Manche Netzwerke, etwa WhatsApp und Discord, verschicken GIFs als stummes Video. Die Bridges kennzeichnen sie.
+bool isGifVideo(Event e) => e.messageType == MessageTypes.Video && e.infoMap['fi.mau.gif'] == true;
 
 /// Öffnet einen Anhang, der schon gespeichert ist. Sonst oder wenn er inzwischen gelöscht wurde, wird er gespeichert.
+/// Im Browser geht ein PDF in einem neuen Tab auf, alles andere wird heruntergeladen.
 Future<void> openAttachment(BuildContext context, Event e) async {
   final messenger = ScaffoldMessenger.of(context);
+  if (Device.instance.canView(e.attachmentMimetype)) {
+    try {
+      if (await Device.instance.viewPdf(() async => (await loadAttachment(e)).bytes)) return;
+    } catch (x, s) {
+      Logs().e('File could not be shown', x, s);
+      messenger.showSnackBar(SnackBar(content: Text(tr('The file couldn\'t be loaded.'))));
+      return;
+    }
+  }
   final opening = await SavedFiles.of[e.room.client]?.open(e.eventId, e.attachmentMimetype);
   switch (opening) {
     case FileOpening.opened:
@@ -170,9 +182,9 @@ String? captionOf(Event e) {
 
 /// Manche Netzwerke schicken nur winzige Vorschaubilder mit, die im Verlauf
 /// verwaschen aussehen. Dann lieber gleich das Original. Bei Videos wäre das
-/// der ganze Film.
+/// der ganze Film. Die Vorschau eines GIFs ist ein Standbild.
 bool useThumbnail(Event e) {
-  if (!e.hasThumbnail) return false;
+  if (!e.hasThumbnail || e.attachmentMimetype == 'image/gif') return false;
   if (e.messageType == MessageTypes.Video) return true;
   final w = e.thumbnailInfoMap.tryGet<num>('w') ?? 0, h = e.thumbnailInfoMap.tryGet<num>('h') ?? 0;
   return w == 0 || h == 0 || (w > h ? w : h) >= 480;
@@ -190,7 +202,7 @@ class MediaContent extends StatelessWidget {
     return switch (type) {
       MessageTypes.Image || MessageTypes.Sticker => _StickerView(event),
       MessageTypes.Audio => VoiceView(event, color),
-      _ => _FileView(event, color, video: type == MessageTypes.Video),
+      _ => _FileView(event, color),
     };
   }
 }
@@ -290,10 +302,9 @@ class _MediaTileState extends State<MediaTile> {
 }
 
 class _FileView extends StatefulWidget {
-  const _FileView(this.event, this.color, {required this.video});
+  const _FileView(this.event, this.color);
   final Event event;
   final Color color;
-  final bool video;
   @override
   State<_FileView> createState() => _FileViewState();
 }
@@ -316,14 +327,14 @@ class _FileViewState extends State<_FileView> {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context).textTheme;
-    final _FileView(:event, :color, :video) = widget;
+    final _FileView(:event, :color) = widget;
     final size = event.infoMap.tryGet<int>('size');
     return InkWell(
       onTap: () => openAttachment(context, event),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(video ? Icons.movie_outlined : Icons.description_outlined, color: color, size: 32),
+          Icon(Icons.description_outlined, color: color, size: 32),
           const SizedBox(width: 12),
           Flexible(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
@@ -334,7 +345,9 @@ class _FileViewState extends State<_FileView> {
                 builder: (_, _) => Text(
                     [
                       if (size != null) fileSize(size),
-                      _saved?.has(event.eventId) ?? false ? tr('tap to open') : tr('tap to save'),
+                      (_saved?.has(event.eventId) ?? false) || Device.instance.canView(event.attachmentMimetype)
+                          ? tr('tap to open')
+                          : tr('tap to save'),
                     ].join(', '),
                     style: t.bodySmall?.copyWith(color: color))),
           ])),

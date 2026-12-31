@@ -25,17 +25,25 @@ object Notifications {
     const val CONNECTION_ID = 1
     private const val UNKNOWN_ID = 3
     private const val NETWORK_ID = 4
+    private const val CALL_ID = 5
 
     /** Steht anstelle eines Chats im Intent und öffnet die Seite „Netzwerke“. */
     private const val NETWORKS = "a11:networks"
     private const val MESSAGES = "nachrichten"
     private const val CONNECTION = "verbindung"
+    private const val CALLS = "anrufe"
 
     private class Line(val sender: String, val text: String, val time: Long, val picture: Icon?)
     private val open = mutableMapOf<String, MutableList<Line>>()
 
     private fun manager(c: Context): NotificationManager = c.getSystemService(NotificationManager::class.java).also {
         it.createNotificationChannel(NotificationChannel(MESSAGES, c.getString(R.string.channel_messages), NotificationManager.IMPORTANCE_HIGH))
+        // Lautlos und ohne Einblendung: Die Original-App klingelt selbst, und ihre Knöpfe sollen frei bleiben.
+        it.createNotificationChannel(
+            NotificationChannel(CALLS, c.getString(R.string.channel_calls), NotificationManager.IMPORTANCE_DEFAULT).apply {
+                setSound(null, null)
+                enableVibration(false)
+            })
         it.createNotificationChannel(
             NotificationChannel(CONNECTION, c.getString(R.string.channel_connection), NotificationManager.IMPORTANCE_MIN).apply { setShowBadge(false) })
     }
@@ -67,7 +75,7 @@ object Notifications {
     }
 
     /** Chats, die gerade eine Benachrichtigung haben. */
-    fun rooms(c: Context) = manager(c).activeNotifications.filter { it.id == 2 }.mapNotNull { it.tag }
+    fun rooms(c: Context) = manager(c).activeNotifications.filter { it.id == 2 || it.id == CALL_ID }.mapNotNull { it.tag }.distinct()
 
     /** Wurde die App inzwischen beendet, stehen die bisherigen Zeilen nur noch in der Benachrichtigung. */
     private fun shownLines(c: Context, room: String): MutableList<Line> {
@@ -104,18 +112,45 @@ object Notifications {
             val picture = l.picture ?: if (group) null else lines.lastOrNull { it.sender == l.sender && it.picture != null }?.picture
             style.addMessage(l.text, l.time, Person.Builder().setName(l.sender).setIcon(picture).build())
         }
-        val reply = Notification.Action.Builder(icon, c.getString(R.string.reply), action(c, room, "reply", true))
-            .addRemoteInput(RemoteInput.Builder("text").setLabel(c.getString(R.string.message)).build())
-            .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build()
-        val read = Notification.Action.Builder(icon, c.getString(R.string.mark_read), action(c, room, "read", false))
-            .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
         // Auf dem Sperrbildschirm steht nur, dass etwas da ist, wenn der Inhalt verborgen sein soll.
         val public = Notification.Builder(c, MESSAGES).setSmallIcon(icon).setContentTitle("A11Chats").setContentText(c.getString(R.string.new_message)).build()
         manager(c).notify(room, 2, Notification.Builder(c, MESSAGES).setSmallIcon(icon).setStyle(style).setSubText(account)
             .setCategory(Notification.CATEGORY_MESSAGE).setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
             .setContentIntent(openIntent(c, room)).setAutoCancel(true).setShowWhen(true).setWhen(lines.last().time)
-            .addAction(reply).addAction(read).build())
+            .addAction(reply(c, room)).addAction(read(c, room)).build())
     }
+
+    private fun reply(c: Context, room: String) =
+        Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_notification), c.getString(R.string.reply), action(c, room, "reply", true))
+            .addRemoteInput(RemoteInput.Builder("text").setLabel(c.getString(R.string.message)).build())
+            .setSemanticAction(Notification.Action.SEMANTIC_ACTION_REPLY).build()
+
+    private fun read(c: Context, room: String) =
+        Notification.Action.Builder(Icon.createWithResource(c, R.drawable.ic_notification), c.getString(R.string.mark_read), action(c, room, "read", false))
+            .setSemanticAction(Notification.Action.SEMANTIC_ACTION_MARK_AS_READ).build()
+
+    /**
+     * Ein Anruf in einem Netzwerk. Annehmen lässt er sich nur in der Original-App, die auch selbst klingelt.
+     * Deshalb ist es eine gewöhnliche Meldung. Der eigene Kanal ist lautlos, einen Ton kann man in Android dazu wählen.
+     */
+    fun call(c: Context, call: MethodCall) {
+        val room = call.argument<String>("room")!!
+        val icon = Icon.createWithResource(c, R.drawable.ic_notification)
+        val public = Notification.Builder(c, CALLS).setSmallIcon(icon).setContentTitle("A11Chats").setContentText(c.getString(R.string.new_call)).build()
+        val b = Notification.Builder(c, CALLS).setSmallIcon(icon).setContentTitle(call.argument<String>("title"))
+            .setContentText(call.argument<String>("text")).setSubText(call.argument<String>("about"))
+            .setLargeIcon(call.argument<ByteArray>("picture")?.let(::round))
+            .setCategory(Notification.CATEGORY_MESSAGE)
+            .setVisibility(Notification.VISIBILITY_PRIVATE).setPublicVersion(public)
+            .setContentIntent(openIntent(c, room)).setAutoCancel(true).setShowWhen(true).setWhen(call.argument<Number>("time")!!.toLong())
+        call.argument<String>("network")?.let { Contacts.launcher(c, it) }?.let {
+            val open = PendingIntent.getActivity(c, 0, it, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            b.addAction(Notification.Action.Builder(icon, call.argument<String>("open"), open).build())
+        }
+        manager(c).notify(room, CALL_ID, b.addAction(reply(c, room)).addAction(read(c, room)).build())
+    }
+
+    fun cancelCall(c: Context, room: String) = manager(c).cancel(room, CALL_ID)
 
     /** Nicht jede Android-Version schneidet das Profilbild selbst rund zu. */
     private fun round(bytes: ByteArray): Icon? {
@@ -137,6 +172,7 @@ object Notifications {
     fun cancel(c: Context, room: String) {
         open.remove(room)
         manager(c).cancel(room, 2)
+        cancelCall(c, room)
     }
 
     fun clear(c: Context) {

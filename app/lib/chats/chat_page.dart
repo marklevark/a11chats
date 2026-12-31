@@ -1,18 +1,20 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, listEquals;
 import 'package:flutter/services.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../core/call.dart';
 import '../core/account.dart';
 import '../core/ai.dart';
 import '../core/background.dart';
 import '../core/contacts.dart';
 import '../core/device.dart';
 import '../core/drafts.dart';
+import '../core/files.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/outbox.dart';
@@ -21,6 +23,7 @@ import '../core/reactions.dart';
 import '../core/read_up_to.dart';
 import '../core/schedule.dart';
 import '../core/search.dart';
+import '../core/share.dart' show shareNames;
 import '../core/shortcuts.dart';
 import '../motion.dart';
 import '../parts.dart';
@@ -34,9 +37,11 @@ import 'chat_actions.dart';
 import 'chat_scroll.dart';
 import 'composer.dart';
 import 'dialogs.dart';
+import 'drop.dart';
 import 'emoji_picker.dart';
 import 'forward_page.dart';
 import 'gallery.dart';
+import 'reply_chain.dart';
 import 'image_editor.dart';
 import 'info_page.dart';
 import 'media.dart';
@@ -329,8 +334,29 @@ class _ChatPageState extends State<ChatPage> {
     _saveSoon();
   }
 
+  /// Liegt nichts über dem Chat und ist er der gezeigte Tab?
+  bool get _inFront => mounted && widget.active && (_route?.isCurrent ?? true);
+
+  /// An wen abgelegte Dateien gehen. Bei zusammengefassten Chats steht das Netzwerk dabei.
+  String get _receiver {
+    final room = _room, at = widget.rooms.indexWhere((r) => r.id == room.id);
+    return at < 0 ? room.title : shareNames(widget.rooms)[at];
+  }
+
+  /// Schon Getipptes bleibt stehen, auch eine angefangene Bearbeitung.
+  Future<void> _dropped(List<LocalFile> files, {required bool folders}) async {
+    final messenger = ScaffoldMessenger.of(context), outbox = widget.account.outbox;
+    void say(String text) => messenger.mounted ? messenger.showSnackBar(SnackBar(content: Text(text))) : null;
+    if (folders) say(tr('Folders can\'t be sent.'));
+    if (files.isEmpty) return;
+    final room = _room, reply = _reply;
+    if (!await confirmFiles(context, files, _receiver)) return;
+    if (reply != null) _done();
+    await sendFiles(outbox, room, files, inReplyTo: reply, say: say);
+  }
+
   bool _onKey(KeyEvent e) {
-    if (!mounted || !widget.active || !(_route?.isCurrent ?? true)) return false;
+    if (!_inFront) return false;
     switch (shortcutOf(e)) {
       case Shortcut.find:
         _search();
@@ -706,7 +732,9 @@ class _ChatPageState extends State<ChatPage> {
     final own = e.senderId == e.room.client.userID;
     final display = e.getDisplayEvent(tl);
     final poll = Poll.of(display);
-    final text = poll == null && display.messageType == MessageTypes.Text;
+    // Eine Antwort oder Reaktion darauf käme nicht an, im Netzwerk ist ein Anruf keine Nachricht.
+    final call = Call.of(display) != null;
+    final text = poll == null && !call && display.messageType == MessageTypes.Text;
     final store = widget.account.store;
     // Erst beim Antippen gefragt, denn im Menü lässt sich noch zwischen Kurzfassung und Wortlaut wechseln.
     String? words() => poll == null && !stack && _transcripts[e.eventId]?.text != tr('Converting …') ? _words(e) : null;
@@ -738,7 +766,7 @@ class _ChatPageState extends State<ChatPage> {
                   collapsed: store.collapsed.contains(e.room.id),
                   bookmarked: row.any((x) => store.isBookmarked(x.eventId)),
                   selectable: true,
-                  onLive: Device.android ? closing(() => _showLive(e)) : null,
+                  onLive: _live(e) ? closing(() => _showLive(e)) : null,
                   onQuote: e.inReplyToEventId() == null ? null : closing(() => _toQuoted(e)),
                   onReply: null,
                   onOpen: closing(() => _open(e)),
@@ -755,7 +783,7 @@ class _ChatPageState extends State<ChatPage> {
           return SafeArea(
               child: SingleChildScrollView(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (e.room.can('reaction'))
+            if (!call && e.room.can('reaction'))
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 for (final emoji in quick)
                   Flexible(
@@ -778,7 +806,7 @@ class _ChatPageState extends State<ChatPage> {
                           icon: const Icon(Icons.add))),
               ]),
             if (e.status.isError) item(Icons.refresh, tr('Send again'), () => widget.account.outbox.retry(e)),
-            if (e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
+            if (!call && e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
             if (copied() != null)
               item(Icons.copy_outlined, tr('Copy'), () => Clipboard.setData(ClipboardData(text: copied() ?? ''))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
@@ -1037,6 +1065,10 @@ class _ChatPageState extends State<ChatPage> {
 
   Future<void> _call({required bool video}) => _try(() => callContact(_room.network?.id, _contact, video: video));
 
+  /// Lässt sich ein Live-Standort im Original verfolgen? Im Browser geht das nur bei Telegram, und eine App,
+  /// die sich ohne den Chat öffnen ließe, gibt es dort nicht.
+  bool _live(Event e) => Device.android || kIsWeb && e.room.network?.id == 'telegram' && e.room.isDirectChat;
+
   /// Einen Live-Standort zeigt nur die Original-App.
   Future<void> _showLive(Event e) => _try(() async {
         final net = e.room.network;
@@ -1048,10 +1080,51 @@ class _ChatPageState extends State<ChatPage> {
         }
       });
 
-  /// Von einem Zitat zur zitierten Nachricht. Ist sie schon geladen, bleibt der Verlauf, wie er ist.
+  bool _chaining = false;
+
+  /// Von einem Zitat zur zitierten Nachricht. War sie selbst schon eine Antwort, geht es zu ihr in der
+  /// Antwortkette und erst von dort in den Verlauf.
   Future<void> _toQuoted(Event from) => _try(() async {
-        final id = from.inReplyToEventId(), t = _timelines[from.room.id];
-        if (id == null || t == null) return;
+        final t = _timelines[from.room.id];
+        if (t == null || _chaining) return;
+        var id = from.inReplyToEventId();
+        _chaining = true;
+        try {
+          final quoted = await answeredBy(from, t);
+          if (quoted != null && await answeredBy(quoted, t) != null) {
+            if (!mounted) return;
+            final pick = await showReplyChain(context,
+                from: from,
+                quoted: quoted,
+                timeline: t,
+                background: widget.theme.chatBackground(
+                    Theme.of(context).colorScheme, widget.account.store.backgrounds[widget.rooms.first.id]),
+                bubble: (e) => MessageBubble(
+                    event: e,
+                    timeline: t,
+                    receipts: ReadReceipts(t),
+                    theme: widget.theme,
+                    first: true,
+                    showName: e.room.isGroup,
+                    transcript: _heard(e),
+                    translation: _translations[e.eventId],
+                    collapsed: true,
+                    quoting: false,
+                    onReply: null,
+                    onOpen: () {},
+                    onReact: (_, _) {}));
+            id = pick == null ? null : EventId(pick.eventId);
+          }
+        } finally {
+          _chaining = false;
+        }
+        if (id != null && mounted) await _show(id, from);
+      });
+
+  /// Zeigt eine Nachricht im Verlauf, ausgehend von [from]. Ist sie schon geladen, bleibt er, wie er ist.
+  Future<void> _show(EventId id, Event from) => _try(() async {
+        final t = _timelines[from.room.id];
+        if (t == null) return;
         final rows = _rowsOf(_events);
         int at(EventId id) => rows.indexWhere((r) => r.any((e) => e.eventId == id));
         final to = at(id);
@@ -1272,6 +1345,7 @@ class _ChatPageState extends State<ChatPage> {
               focus: _focusNode,
               reply: _reply,
               edit: _edit,
+              timeline: _timelines[_reply?.room.id],
               merged: widget.rooms.length > 1,
               onDone: _done),
         ]),
@@ -1280,7 +1354,11 @@ class _ChatPageState extends State<ChatPage> {
     return PopScope(
         canPop: _marked.isEmpty,
         onPopInvokedWithResult: (popped, _) => popped || _marked.isEmpty ? null : setState(_marked.clear),
-        child: page);
+        child: DropArea(
+            enabled: () => _inFront && _room.canSendDefaultMessages,
+            label: tr('Drop files here to send them to {0}', [_receiver]),
+            onDrop: _dropped,
+            child: page));
   }
 
   /// Schmale Leiste über dem Verlauf, um nur ein Netzwerk zu zeigen und darüber zu schreiben.
@@ -1343,6 +1421,8 @@ class _ChatPageState extends State<ChatPage> {
     if (!all) WidgetsBinding.instance.addPostFrameCallback((_) => _reveal(rows.length));
     final unread = _unread;
     final border = unread == null ? -1 : rows.indexWhere((r) => r.last.eventId == unread.event);
+    // Eine einzelne neue Nachricht braucht keinen Hinweis, der Chat öffnet trotzdem dort.
+    final marker = unread != null && (unread.count > 1 || unread.more) ? border : -1;
     // So viele Zeilen wachsen von der Grenze aus nach unten.
     final below = _split ? border + 1 : 0;
     final extra = _loadingMore || _moreFailed ? 1 : 0;
@@ -1366,16 +1446,16 @@ class _ChatPageState extends State<ChatPage> {
         final read = receipts[e.room.id] ??= ReadReceipts(timeline);
         final id = _rowId(row), hit = id == _hit;
         final day = newDay ? dayLabel(e.originServerTs) : null;
-        final banner = i == border ? unread : null;
+        final banner = i == marker ? unread : null;
         final first = newDay || banner != null || older.senderId != e.senderId;
         // Nur wo Blasen zusammenrücken, hängt die Zeile auch an der nächsten.
         final newer = widget.theme.joined && i > 0 ? rows[i - 1].last : null;
-        final last = newer == null || i - 1 == border ||
+        final last = newer == null || i - 1 == marker ||
             newer.senderId != e.senderId || dayOf(newer.originServerTs) != dayOf(e.originServerTs);
         final showNetwork = newDay || older.room.id != e.room.id;
         final bookmarked = row.any((x) => marks.contains(x.eventId));
         final marked = row.any((x) => _marked.contains(x.eventId)), choosing = _marked.isNotEmpty;
-        final private = canWritePrivately(e.room, e.senderId), canReply = e.room.can('reply');
+        final private = canWritePrivately(e.room, e.senderId), canReply = e.room.can('reply') && Call.of(e) == null;
         // Alles, wovon das Aussehen der Zeile abhängt.
         final from = <Object?>[
           for (final x in row) ...[
@@ -1425,7 +1505,7 @@ class _ChatPageState extends State<ChatPage> {
                   collapsed: small.contains(e.room.id),
                   bookmarked: bookmarked,
                   onName: private ? () => _sender(e) : null,
-                  onLive: Device.android ? () => _showLive(e) : null,
+                  onLive: _live(e) ? () => _showLive(e) : null,
                   onQuote: e.inReplyToEventId() == null ? null : () => _toQuoted(e),
                   onReply: canReply ? () => _startReply(e) : null,
                   onActions: () => _actions(e, row),
@@ -1672,13 +1752,14 @@ class _UnreadMark extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = Theme.of(context), s = t.colorScheme;
-    return Container(
-        width: double.infinity,
-        margin: const EdgeInsets.symmetric(vertical: 8),
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-        color: s.secondaryContainer,
-        child: Text(count == 1 && !more ? tr('1 new message') : tr('{0} new messages', ['$count${more ? '+' : ''}']),
-            textAlign: TextAlign.center,
-            style: t.textTheme.labelMediumStrong?.copyWith(color: s.onSecondaryContainer)));
+    return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: DecoratedBox(
+            decoration: ShapeDecoration(color: s.surface, shape: const StadiumBorder()),
+            child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                child: Text(tr('{0} new messages', ['$count${more ? '+' : ''}']),
+                    textAlign: TextAlign.center,
+                    style: t.textTheme.labelMediumStrong?.copyWith(color: s.primary)))));
   }
 }

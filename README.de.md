@@ -28,15 +28,18 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Hinweis, wenn ein Netzwerk getrennt ist oder das Backup ausbleibt
 
 **Alles, was ein Messenger können soll**
-- Antworten, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
+- Antworten samt der ganzen Antwortkette, Reaktionen, Bearbeiten, Löschen, Medien, Sprachnachrichten, Sticker, GIFs und Umfragen, soweit das jeweilige Netzwerk es erlaubt
+- Videos und GIFs direkt in der App abspielen
 - Fotos und Videos direkt im Chat aufnehmen, vor dem Senden zuschneiden, bemalen, mit Text versehen und beschriften
 - @-Erwähnungen in Gruppen, Benachrichtigungen auf Wunsch nur bei Erwähnung
 - Entwürfe und Textbausteine
+- Im Browser Dateien in den Chat ziehen, PDFs in einem neuen Tab öffnen und am Tab und App-Symbol sehen, wie viele Chats ungelesen sind
 - Linkvorschauen gehen mit raus. Dein Handy lädt sie beim Schreiben direkt von der Webseite, nie über Dritte. Die Web-App holt sie über deinen eigenen Server
 - Aktuellen Standort in WhatsApp, Telegram und Signal senden, empfangene Standorte auf einer Karte sehen. Die Kartenbilder lädt die App direkt von OpenStreetMap, die Web-App holt sie über deinen eigenen Server
 - Geplante Nachrichten, Fotos und Dateien, die auch bei ausgeschaltetem Handy rausgehen
-- Teilen aus anderen Apps, die meistgenutzten Chats stehen direkt im Teilen-Menü von Android
+- Teilen aus anderen Apps, die meistgenutzten Chats stehen direkt im Teilen-Menü von Android. Auch die installierte Web-App erscheint dort, wenn der Browser das unterstützt
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
+- Bei Anrufen in WhatsApp, Signal, Telegram, Messenger und Discord benachrichtigen und sie danach im Chat zeigen. Angenommen wird in der Original-App, und nur sie klingelt: Unter Android bleibt A11Chats dabei lautlos, außer du wählst einen Ton. Wie viel zu sehen ist, hängt vom Netzwerk ab: WhatsApp meldet zum Beispiel nicht, ob ein Anruf verpasst wurde
 - [Themes](#themes) mit anpassbaren Farben, Sprechblasen und Hintergründen, Oberfläche auf Englisch und Deutsch
 
 **Privat von Grund auf**
