@@ -30,9 +30,10 @@ void main() {
       ..clicked('!a:x', '', '')
       ..clicked('!a:x', 'reply', 'Bin da')
       ..clicked('!b:x', 'read', '')
+      ..clicked('call-!c:x', 'read', '')
       ..clicked('network-whatsapp', '', '');
     await pumpEventQueue();
-    expect(done, unorderedEquals(['open !a:x', 'reply !a:x Bin da', 'read !b:x', 'networks']));
+    expect(done, unorderedEquals(['open !a:x', 'reply !a:x Bin da', 'read !b:x', 'read !c:x', 'networks']));
   });
 
   group('Abruf über den eigenen Server', () {

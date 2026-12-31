@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show compute;
 import 'package:matrix/matrix.dart' hide Device;
 import 'package:vodozemac/vodozemac.dart' show CryptoUtils;
 
+import 'call.dart';
 import 'fuzzy.dart';
 import 'history_files.dart' if (dart.library.js_interop) 'history_files_web.dart' as platform;
 import 'networks.dart';
@@ -33,7 +34,7 @@ class Entry {
   Kind kind;
   String text;
 
-  /// Nur bei Dateien und Umfragen, um sie ohne den Server anzuzeigen.
+  /// Nur bei Dateien, Umfragen und Anrufen, um sie ohne den Server anzuzeigen.
   final Map<String, Object?>? content;
   bool removed = false;
   String? _folded;
@@ -147,7 +148,7 @@ class RoomLog {
       return;
     }
     if (_byId.containsKey(id)) return;
-    final whole = e.hasAttachment || e.content.containsKey(PollEventContent.startType);
+    final whole = e.hasAttachment || e.content.containsKey(PollEventContent.startType) || Call.of(e) != null;
     _put(Entry(
         id,
         e.originServerTs.millisecondsSinceEpoch,

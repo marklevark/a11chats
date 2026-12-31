@@ -118,6 +118,7 @@ class Device {
   @visibleForTesting
   void clicked(String tag, String action, String text) {
     if (tag.startsWith(_networkPrefix)) return _networks.add(null);
+    tag = _roomOf(tag);
     switch (action) {
       case 'reply':
         onReply?.call(tag, text).ignore();
@@ -304,7 +305,7 @@ class Device {
 
   /// Chats, deren Benachrichtigung noch zu sehen ist.
   Future<List<String>> shownNotifications() async => kIsWeb
-      ? [for (final tag in await web.shown()) if (!tag.startsWith(_networkPrefix)) tag]
+      ? [for (final tag in await web.shown()) if (!tag.startsWith(_networkPrefix)) _roomOf(tag)]
       : (await _call<List<Object?>>('shown'))?.cast<String>() ?? const [];
 
   Future<bool> batteryExempt() async => await _call<bool>('batteryExempt') ?? true;
@@ -335,6 +336,36 @@ class Device {
     });
   }
 
+  /// Meldet einen Anruf, getrennt von den Nachrichten im selben Chat. Annehmen kann ihn nur die Original-App.
+  Future<void> notifyCall(
+      {required String room,
+      required String title,
+      required String text,
+      required DateTime at,
+      NetworkStyle? network,
+      String? account,
+      Uint8List? picture}) async {
+    if (kIsWeb) {
+      return web.show('$_callPrefix$room', withAccount(title, account), network == null ? text : '$text · ${network.name}',
+          picture: picture, reply: tr('Reply'), read: tr('Mark as read'));
+    }
+    await _call<void>('notifyCall', {
+      'room': room,
+      'title': title,
+      'text': text,
+      'time': at.millisecondsSinceEpoch,
+      'network': network?.id,
+      'about': network == null ? account : withAccount(network.name, account),
+      'open': network == null ? null : tr('Open {0}', [network.name]),
+      'picture': picture,
+    });
+  }
+
+  Future<void> cancelCall(String room) async =>
+      kIsWeb ? await web.close('$_callPrefix$room') : await _call<void>('cancelCall', {'room': room});
+  static const _callPrefix = 'call-';
+  static String _roomOf(String tag) => tag.startsWith(_callPrefix) ? tag.substring(_callPrefix.length) : tag;
+
   /// Meldet, dass ein Netzwerk oder ein Konto dort nicht mehr verbunden ist. Eine neue Meldung ersetzt die alte.
   Future<void> notifyNetwork(String id, String title, String text) async => kIsWeb
       ? await web.show('$_networkPrefix$id', title, text)
@@ -346,8 +377,12 @@ class Device {
   /// Kostet die Verbindung womöglich Datenvolumen? Der Browser verrät es nicht.
   Future<bool> metered() async => await _call<bool>('metered') ?? false;
 
-  Future<void> cancelNotification(String room) async =>
-      kIsWeb ? await web.close(room) : await _call<void>('cancel', {'room': room});
+  /// Entfernt die Meldungen eines Chats, auch die zu Anrufen.
+  Future<void> cancelNotification(String room) async {
+    if (!kIsWeb) return _call<void>('cancel', {'room': room});
+    await web.close(room);
+    await cancelCall(room);
+  }
 
   Future<bool> askContacts() async => await _call<bool>('askContacts') ?? false;
   Future<int> syncContacts(List<Map<String, Object?>> contacts) async =>

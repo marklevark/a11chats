@@ -39,6 +39,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Scheduled messages, photos and files that go out even if your phone is off
 - Share from other apps, with your most used chats right in the Android share menu. The web app appears there too once it is installed, if the browser supports it
 - Copy contacts to your address book and start calls in the original app
+- Get notified about calls in WhatsApp, Signal, Telegram, Messenger and Discord, and find them in the chat afterwards. You answer in the original app, which also does the ringing: on Android, A11Chats stays silent unless you pick a sound. How much is shown depends on the network: WhatsApp, for example, doesn't report whether a call was missed
 - [Themes](#themes) with customizable colors, bubbles and backgrounds. The app is available in English and German
 
 **Private by design**

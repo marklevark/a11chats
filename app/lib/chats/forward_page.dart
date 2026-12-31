@@ -1,6 +1,7 @@
 import 'package:matrix/matrix.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../core/call.dart';
 import '../core/format.dart';
 import '../core/i18n.dart';
 import '../core/link_draft.dart';
@@ -21,7 +22,7 @@ Map<String, Object?> forwardContent(Event e, Room to) => {
       if (to.canSendType(_voice)) _voice: ?e.content[_voice],
     };
 
-/// Lässt sich das weitergeben? Umfragen und Standorte gehören zu ihrem Chat.
+/// Lässt sich das weitergeben? Umfragen, Standorte und Anrufe gehören zu ihrem Chat.
 bool canForward(Event shown) =>
     !shown.redacted &&
     shown.status.isSent &&
@@ -33,6 +34,7 @@ bool forwardsText(Event e) =>
     !e.hasAttachment &&
     e.text.isNotEmpty &&
     lostMedia(e) == null &&
+    Call.of(e) == null &&
     const {MessageTypes.Text, MessageTypes.Notice, MessageTypes.Emote}.contains(e.messageType);
 
 /// Reiner Text ohne Erwähnungen, die gälten nur im alten Chat.

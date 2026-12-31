@@ -4,6 +4,7 @@ import 'package:intl/intl.dart';
 import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/call.dart';
 import '../core/format.dart';
 import '../core/fuzzy.dart';
 import '../core/history.dart';
@@ -160,7 +161,7 @@ class _SearchViewState extends State<SearchView> {
 
   /// Ausschnitt rund um den Treffer.
   String _snippet(Event e, String query) {
-    final text = (e.hasAttachment || Poll.of(e) != null ? preview(e) : e.plaintextBody).replaceAll('\n', ' ');
+    final text = (e.hasAttachment || Poll.of(e) != null || Call.of(e) != null ? preview(e) : e.plaintextBody).replaceAll('\n', ' ');
     final word = Fuzzy(query).words.firstOrNull;
     final at = word == null ? 0 : fold(text).indexOf(word);
     return at > 40 && at - 30 < text.length ? '… ${text.substring(at - 30)}' : text;

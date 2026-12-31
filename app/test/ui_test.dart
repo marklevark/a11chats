@@ -1200,6 +1200,36 @@ void main() {
     });
   });
 
+  testWidgets('Ein Anruf steht lesbar im Chat, ohne Antworten und Reagieren', (t) async {
+    c.db.events[rooms[0].id] = [
+      Event(
+          content: {
+            'msgtype': 'm.text',
+            'body': 'Incoming call. Use the WhatsApp app to answer.',
+            'com.beeper.action_message': {'type': 'call'},
+          },
+          type: EventTypes.Message,
+          eventId: EventId(r'$ruf'),
+          senderId: UserId(anna),
+          status: EventStatus.synced,
+          originServerTs: DateTime(2026, 12, 20, 12, 5),
+          room: rooms[0]),
+      ...?c.db.events[rooms[0].id],
+    ];
+    await chat(t);
+    expect(find.descendant(of: bubble(r'$ruf'), matching: find.byIcon(Icons.call_received)), findsOneWidget);
+    expect(find.textContaining('Use the WhatsApp app'), findsNothing);
+    expect(t.widget<MessageBubble>(bubble(r'$ruf')).onReply, isNull);
+    await t.longPress(find.text('Incoming call'));
+    await settle(t);
+    expect(find.text('Bookmark'), findsOneWidget);
+    for (final gone in ['Reply', 'Copy', 'Forward', 'Translate']) {
+      expect(find.text(gone), findsNothing, reason: gone);
+    }
+    expect(find.byTooltip('More reactions'), findsNothing);
+    await close(t);
+  });
+
   testWidgets('„Nur bei Erwähnung“ meldet nur, was an mich geht', (t) async {
     const channel = MethodChannel('a11chats/device');
     final told = <Object?>[];

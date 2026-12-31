@@ -107,14 +107,17 @@ void main() {
     late AccountService account;
     late SharedPreferences prefs;
     late List<Map<Object?, Object?>> told;
+    late List<(String, Map<Object?, Object?>)> calls;
 
     Future<Background> start(WidgetTester t) async {
       SharedPreferences.setMockInitialValues({'dataKey': base64Encode(List.filled(32, 5))});
       prefs = await SharedPreferences.getInstance();
       account = AccountService(c, prefs);
       told = [];
+      calls = [];
       t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, (call) async {
         if (call.method == 'notify') told.add(call.arguments as Map);
+        if (call.method.endsWith('Call')) calls.add((call.method, call.arguments as Map));
         return null;
       });
       addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(channel, null));
@@ -145,6 +148,44 @@ void main() {
         ('Familie', 'Anna', 'eins', null),
         ('Familie', 'Ben', 'zwei', '1 2'),
       ]);
+      await stop(t, b);
+    });
+
+    testWidgets('Anrufe melden sich getrennt von Nachrichten, bis jemand abnimmt', (t) async {
+      final b = await start(t);
+      final r = room('a', partner: signal);
+      member(r, signal, 'Anna');
+      Event call(String type, String body, {bool marked = false}) => Event(
+          content: {
+            'msgtype': type,
+            'body': body,
+            if (marked) 'com.beeper.action_message': {'type': 'call'},
+          },
+          type: EventTypes.Message,
+          eventId: EventId('\$$body'),
+          senderId: UserId(signal),
+          status: EventStatus.synced,
+          originServerTs: minute,
+          room: r);
+      Future<void> settle() async {
+        for (var i = 0; i < 4; i++) {
+          await t.pump(const Duration(seconds: 1));
+        }
+      }
+
+      c.onNotification.add(call('m.text', 'Incoming call', marked: true));
+      await settle();
+      expect(told, isEmpty);
+      expect([for (final (m, a) in calls) (m, a['title'], a['text'], a['network'], a['open'])],
+          [('notifyCall', 'Anna', 'Incoming call', 'signal', 'Open Signal')]);
+      calls.clear();
+      // Hinweise meldet das SDK nicht, sie kommen nur im Verlauf an.
+      for (final body in ['Call ended', 'Call missed', 'Call ended (5 seconds)']) {
+        c.onTimelineEvent.add(call('m.notice', body));
+      }
+      await settle();
+      expect([for (final (m, a) in calls) (m, a['text'])],
+          [('notifyCall', 'Missed call'), ('cancelCall', null)]);
       await stop(t, b);
     });
 

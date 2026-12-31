@@ -235,6 +235,8 @@ object Bridge {
                 result.success(null)
             }
             "notify" -> { Notifications.show(app, call); result.success(null) }
+            "notifyCall" -> { Notifications.call(app, call); result.success(null) }
+            "cancelCall" -> { Notifications.cancelCall(app, call.argument<String>("room")!!); result.success(null) }
             "cancel" -> { Notifications.cancel(app, call.argument<String>("room")!!); result.success(null) }
             "notifyNetwork" -> {
                 Notifications.network(app, call.argument<String>("id")!!, call.argument<String>("title")!!, call.argument<String>("text")!!)

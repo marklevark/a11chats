@@ -7,6 +7,7 @@ import 'package:matrix/matrix.dart' hide Contact, Device;
 import 'package:material_ui/material_ui.dart';
 
 import '../api.dart';
+import '../core/call.dart';
 import '../core/account.dart';
 import '../core/ai.dart';
 import '../core/background.dart';
@@ -729,7 +730,9 @@ class _ChatPageState extends State<ChatPage> {
     final own = e.senderId == e.room.client.userID;
     final display = e.getDisplayEvent(tl);
     final poll = Poll.of(display);
-    final text = poll == null && display.messageType == MessageTypes.Text;
+    // Eine Antwort oder Reaktion darauf käme nicht an, im Netzwerk ist ein Anruf keine Nachricht.
+    final call = Call.of(display) != null;
+    final text = poll == null && !call && display.messageType == MessageTypes.Text;
     final store = widget.account.store;
     // Erst beim Antippen gefragt, denn im Menü lässt sich noch zwischen Kurzfassung und Wortlaut wechseln.
     String? words() => poll == null && !stack && _transcripts[e.eventId]?.text != tr('Converting …') ? _words(e) : null;
@@ -778,7 +781,7 @@ class _ChatPageState extends State<ChatPage> {
           return SafeArea(
               child: SingleChildScrollView(
                   child: Column(mainAxisSize: MainAxisSize.min, children: [
-            if (e.room.can('reaction'))
+            if (!call && e.room.can('reaction'))
               Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
                 for (final emoji in quick)
                   Flexible(
@@ -801,7 +804,7 @@ class _ChatPageState extends State<ChatPage> {
                           icon: const Icon(Icons.add))),
               ]),
             if (e.status.isError) item(Icons.refresh, tr('Send again'), () => widget.account.outbox.retry(e)),
-            if (e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
+            if (!call && e.room.can('reply')) item(Icons.reply, tr('Reply'), () async => _startReply(e)),
             if (copied() != null)
               item(Icons.copy_outlined, tr('Copy'), () => Clipboard.setData(ClipboardData(text: copied() ?? ''))),
             if (display.messageType == MessageTypes.Audio && !_transcripts.containsKey(e.eventId))
@@ -1450,7 +1453,7 @@ class _ChatPageState extends State<ChatPage> {
         final showNetwork = newDay || older.room.id != e.room.id;
         final bookmarked = row.any((x) => marks.contains(x.eventId));
         final marked = row.any((x) => _marked.contains(x.eventId)), choosing = _marked.isNotEmpty;
-        final private = canWritePrivately(e.room, e.senderId), canReply = e.room.can('reply');
+        final private = canWritePrivately(e.room, e.senderId), canReply = e.room.can('reply') && Call.of(e) == null;
         // Alles, wovon das Aussehen der Zeile abhängt.
         final from = <Object?>[
           for (final x in row) ...[

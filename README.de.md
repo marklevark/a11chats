@@ -39,6 +39,7 @@ WhatsApp, Signal, Telegram, Google Messages (SMS/RCS), Messenger, Instagram, Lin
 - Geplante Nachrichten, Fotos und Dateien, die auch bei ausgeschaltetem Handy rausgehen
 - Teilen aus anderen Apps, die meistgenutzten Chats stehen direkt im Teilen-Menü von Android. Auch die installierte Web-App erscheint dort, wenn der Browser das unterstützt
 - Kontakte ins Telefonbuch übertragen, Anrufe in der Original-App starten
+- Bei Anrufen in WhatsApp, Signal, Telegram, Messenger und Discord benachrichtigen und sie danach im Chat zeigen. Angenommen wird in der Original-App, und nur sie klingelt: Unter Android bleibt A11Chats dabei lautlos, außer du wählst einen Ton. Wie viel zu sehen ist, hängt vom Netzwerk ab: WhatsApp meldet zum Beispiel nicht, ob ein Anruf verpasst wurde
 - [Themes](#themes) mit anpassbaren Farben, Sprechblasen und Hintergründen, Oberfläche auf Englisch und Deutsch
 
 **Privat von Grund auf**

@@ -1,6 +1,7 @@
 import 'package:matrix/matrix.dart' hide Visibility;
 import 'package:material_ui/material_ui.dart';
 
+import '../core/call.dart';
 import '../core/format.dart';
 import '../core/networks.dart';
 import '../core/place.dart';
@@ -403,6 +404,21 @@ class MessageBubble extends StatelessWidget {
         if (caption.isNotEmpty) Padding(padding: const EdgeInsets.only(top: 6), child: _linked(caption, style)),
       ]);
     }
+    if (Call.of(e) case final call?) {
+      return Row(mainAxisSize: MainAxisSize.min, spacing: 8, children: [
+        Icon(
+            switch (call.state) {
+              CallStage.missed => call.own ? Icons.call_missed_outgoing : Icons.call_missed,
+              CallStage.declined => Icons.call_end_outlined,
+              _ when call.video => Icons.videocam_outlined,
+              CallStage.ringing => call.own ? Icons.call_made : Icons.call_received,
+              _ => Icons.call_outlined,
+            },
+            size: 20,
+            color: call.state == CallStage.missed && !call.own ? t.colorScheme.error : fg),
+        Flexible(child: Text(call.label, style: style)),
+      ]);
+    }
     if (Poll.of(e) case final poll?) return PollContent(event: event, poll: poll, timeline: timeline, color: fg);
     if (Place.of(e) case final place?) return PlaceCard(event: event, place: place, color: fg, onLive: onLive);
     return _linked(e.text, style);
@@ -413,6 +429,7 @@ class MessageBubble extends StatelessWidget {
       e.type == EventTypes.Message &&
       e.messageType != MessageTypes.BadEncrypted &&
       !hasFile(e) &&
+      Call.of(e) == null &&
       Poll.of(e) == null &&
       Place.of(e) == null &&
       lostMedia(e) == null;
