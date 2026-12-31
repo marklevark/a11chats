@@ -140,6 +140,7 @@ const de = <String, String>{
   'Sticker': 'Sticker',
   '{0} photos and videos': '{0} Fotos und Videos',
   'Save all': 'Alle speichern',
+  'Save video': 'Video speichern',
   'Show in chat': 'Im Chat zeigen',
   'Forward': 'Weiterleiten',
   'Forward to …': 'Weiterleiten an …',

@@ -13,17 +13,16 @@ import '../parts.dart';
 import 'emoji_picker.dart';
 import 'links.dart';
 import 'media.dart';
-import 'player.dart';
 
 // Fotos und Videos im Verlauf: einzeln, als Stapel und im Vollbild.
 
-/// Wird als Bild gezeigt.
+/// Wird als Bild gezeigt. Videos nur, wenn ein Standbild dabei ist.
 bool isVisual(Event e) =>
     e.type == EventTypes.Message &&
     !e.redacted &&
     hasFile(e) &&
     (e.messageType == MessageTypes.Image && !isStickerImage(e) ||
-        e.messageType == MessageTypes.Video);
+        e.messageType == MessageTypes.Video && e.hasThumbnail);
 
 /// So viele Bilder müssen es sein, damit ein Stapel daraus wird.
 const stackFrom = 3;
@@ -123,13 +122,9 @@ class _PictureState extends State<_Picture> {
 
   @override
   Widget build(BuildContext context) {
-    final box = widget.size;
-    // A video without a still image: loading all of it just for that would be too much.
-    if (widget.event.messageType == MessageTypes.Video && !widget.event.hasThumbnail) {
-      return SizedBox.fromSize(size: box, child: const ColoredBox(color: Color(0xFF20262B)));
-    }
     final info = widget.event.infoMap;
     final w = info.tryGet<num>('w') ?? 0, h = info.tryGet<num>('h') ?? 0;
+    final box = widget.size;
     // Nur so groß entpacken, wie das Bild gezeigt wird. Fotos kommen oft in
     // voller Kameraauflösung, das kostet beim Scrollen viel Zeit und Speicher.
     // Ist ein Foto breiter als sein Rahmen, füllt es ihn in der Höhe und
@@ -180,11 +175,6 @@ class _MediaFrameState extends State<MediaFrame> {
         final video = widget.event.messageType == MessageTypes.Video;
         final length = info.tryGet<int>('duration') ?? 0;
         final round = Radius.circular(widget.radius);
-        final loops = isLooping(widget.event);
-        final picture = _Picture(widget.event,
-            key: loops ? null : _pictureKey(widget.event),
-            size: size,
-            onSize: known ? null : (s) => setState(() => _real = s));
         return SizedBox(
             width: size.width,
             child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: [
@@ -200,16 +190,12 @@ class _MediaFrameState extends State<MediaFrame> {
                               top: widget.above == null ? round : Radius.zero,
                               bottom: widget.below == null ? round : Radius.zero),
                           child: Stack(alignment: Alignment.center, children: [
-                            if (loops)
-                              LoopingVideo(widget.event,
-                                  key: _pictureKey(widget.event),
-                                  size: size,
-                                  still: picture,
-                                  mark: const _VideoMark(size: 48))
-                            else
-                              picture,
-                            if (video && !loops) const _VideoMark(size: 48),
-                            if (video && !loops && length > 0)
+                            _Picture(widget.event,
+                                key: _pictureKey(widget.event),
+                                size: size,
+                                onSize: known ? null : (s) => setState(() => _real = s)),
+                            if (video) const _VideoMark(size: 48),
+                            if (video && length > 0)
                               Positioned(
                                   left: 10,
                                   bottom: 8,
@@ -471,9 +457,6 @@ class _MediaViewerState extends State<MediaViewer> {
                       itemBuilder: (_, i) => _FullMedia(
                           key: ValueKey(_events[i].eventId),
                           event: widget.display(_events[i]),
-                          start: i == widget.start,
-                          current: i == _at,
-                          controls: _bars,
                           onZoom: (z) => i == _at && z != _zoomed ? setState(() => _zoomed = z) : null),
                     ),
                   ),
@@ -626,17 +609,8 @@ class _MediaViewerState extends State<MediaViewer> {
 
 /// Eine Seite im Vollbild: das ganze Bild, mit zwei Fingern vergrößerbar.
 class _FullMedia extends StatefulWidget {
-  const _FullMedia(
-      {super.key,
-      required this.event,
-      required this.start,
-      required this.current,
-      required this.controls,
-      required this.onZoom});
+  const _FullMedia({super.key, required this.event, required this.onZoom});
   final Event event;
-
-  /// Only for videos, see [FullVideo].
-  final bool start, current, controls;
   final ValueChanged<bool> onZoom;
   @override
   State<_FullMedia> createState() => _FullMediaState();
@@ -685,15 +659,8 @@ class _FullMediaState extends State<_FullMedia> {
   Widget build(BuildContext context) => Semantics(
       image: true,
       label: '${_video ? tr('Video') : tr('Photo')}, ${dayLabel(widget.event.originServerTs)}',
-      child: !_video
-          ? _picture()
-          : FullVideo(widget.event,
-              start: widget.start,
-              current: widget.current,
-              controls: widget.controls,
-              still: widget.event.hasThumbnail ? _picture() : const SizedBox()));
-
-  Widget _picture() => InteractiveViewer(
+      child: Stack(fit: StackFit.expand, children: [
+        InteractiveViewer(
             transformationController: _view,
             maxScale: 6,
             panEnabled: _zoomed,
@@ -714,5 +681,13 @@ class _FullMediaState extends State<_FullMedia> {
                               fit: BoxFit.contain,
                               gaplessPlayback: true,
                               errorBuilder: (_, _, _) => _broken());
-                        }))));
+                        })))),
+        // Die App spielt Videos nicht selbst ab.
+        if (_video)
+          Center(
+              child: FilledButton.icon(
+                  onPressed: () => saveAttachment(context, widget.event),
+                  icon: const Icon(Icons.download_outlined),
+                  label: Text(tr('Save video')))),
+      ]));
 }
