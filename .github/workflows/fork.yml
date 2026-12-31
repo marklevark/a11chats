@@ -120,7 +120,7 @@ jobs:
           "$tools/apksigner" verify --print-certs "$apk"
           mv source.tar.gz "a11chats-$VERSION-source.tar.gz"
           gh release create "v$VERSION" "$apk" "a11chats-$VERSION-source.tar.gz" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-            --title "A11Chats $VERSION (fork)" --notes "A11Chats $UPSTREAM with the changes of this fork: videos and GIFs play in the app, groups can be merged, group sizes do not count the bridge. Upstream notes: https://github.com/tp-97/a11chats/releases/tag/$UPSTREAM"
+            --title "A11Chats $VERSION (fork)" --notes "A11Chats $UPSTREAM with the changes of this fork: groups can be merged, group sizes do not count the bridge, Inter as the font. Upstream notes: https://github.com/tp-97/a11chats/releases/tag/$UPSTREAM"
 
   # GitHub switches schedules off after 60 days without a commit.
   after:
