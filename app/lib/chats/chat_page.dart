@@ -149,6 +149,9 @@ class _ChatPageState extends State<ChatPage> {
 
   /// Der Chat mit der neuesten Nachricht, egal von wem.
   late Room _latest = widget.rooms.first;
+
+  /// Picked next to the text field. Stays until the chat is closed, whatever arrives.
+  Room? _picked;
   late Event? _found = widget.focus;
   Event? _reply;
   Event? _edit;
@@ -587,7 +590,7 @@ class _ChatPageState extends State<ChatPage> {
   /// Hierüber wird geschrieben: bei einer Antwort im Chat der Nachricht, sonst
   /// im oben gewählten, sonst in dem mit der neuesten Nachricht, auch einer eigenen.
   Room get _room =>
-      (_reply ?? _edit)?.room ?? widget.rooms.where((r) => r.id == _only).firstOrNull ?? _latest;
+      (_reply ?? _edit)?.room ?? widget.rooms.where((r) => r.id == _only).firstOrNull ?? _picked ?? _latest;
 
   void _follow() {
     // Rund um eine Fundstelle sind die neuesten Nachrichten nicht geladen.
@@ -1347,6 +1350,12 @@ class _ChatPageState extends State<ChatPage> {
               edit: _edit,
               timeline: _timelines[_reply?.room.id],
               merged: widget.rooms.length > 1,
+              targets: widget.rooms,
+              onTarget: (r) {
+                setState(() => _picked = r);
+                // While only one chat is shown, the view goes along.
+                if (_only != null) unawaited(_try(() => _filter(r)));
+              },
               onDone: _done),
         ]),
       ),

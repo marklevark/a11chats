@@ -149,6 +149,32 @@ void main() {
     await close(t);
   });
 
+  testWidgets('The button next to the text field shows and picks where a message goes', (t) async {
+    await open(t);
+    Finder field(String net) => find.byWidgetPredicate(
+        (w) => w is Material && w.color == networkStyles[net]!.bubble(Brightness.light, own: true));
+    expect(t.widget<TargetButton>(find.byType(TargetButton)).room, signal);
+    expect(field('signal'), findsOneWidget);
+    await t.tap(find.byType(TargetButton));
+    await t.pumpAndSettle();
+    await t.tap(find.descendant(of: find.byType(PopupMenuItem<Room>), matching: find.text('WhatsApp')));
+    await t.pumpAndSettle();
+    expect(target(t), whatsapp);
+    expect(field('whatsapp'), findsOneWidget);
+    expect(field('signal'), findsNothing);
+    // What arrives elsewhere no longer changes it, an answer still goes where its message came from.
+    await receive(t, text(signal, 's2', 6));
+    expect(target(t), whatsapp);
+    t.widget<MessageBubble>(find.byWidgetPredicate((w) => w is MessageBubble && '${w.event.eventId}' == 's2')).onReply!();
+    await t.pumpAndSettle();
+    expect(target(t), signal);
+    expect(t.widget<TargetButton>(find.byType(TargetButton)).onPick, isNull);
+    await t.tap(find.byTooltip('Cancel'));
+    await t.pumpAndSettle();
+    expect(target(t), whatsapp);
+    await close(t);
+  });
+
   testWidgets('Eine Antwort geht dorthin, wo die Nachricht herkam', (t) async {
     await open(t);
     t.widget<MessageBubble>(find.byWidgetPredicate((w) => w is MessageBubble && '${w.event.eventId}' == 'w1')).onReply!();
@@ -213,6 +239,8 @@ void main() {
     expect(inBubble('k1', 'Work'), findsWidgets);
 
     await t.enterText(find.byType(TextField), 'Only for the family');
+    await t.pump();
+    expect(find.descendant(of: find.byType(Composer), matching: find.text('Family (WhatsApp)')), findsOneWidget);
     await receive(t, said(work, 'k2', 5));
     expect(target(t), family, reason: 'half-written text must not go to other people');
     await t.enterText(find.byType(TextField), '');

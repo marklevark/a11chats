@@ -40,6 +40,51 @@ import 'stickers.dart';
 import 'voice.dart';
 import '../core/i18n.dart';
 
+/// Shows which of the merged chats a message goes to, and lets the user pick another one.
+class TargetButton extends StatelessWidget {
+  const TargetButton({super.key, required this.room, required this.targets, required this.onPick});
+  final Room room;
+  final List<Room> targets;
+
+  /// Null while the target is fixed.
+  final ValueChanged<Room>? onPick;
+
+  static Widget _logo(Room r, double size) =>
+      switch (r.network) { final n? => NetworkLogo(n, size: size), null => Icon(Icons.chat_outlined, size: size) };
+
+  @override
+  Widget build(BuildContext context) {
+    final s = Theme.of(context).colorScheme;
+    return PopupMenuButton<Room>(
+        tooltip: tr('Message via {0}', [room.mergedName]),
+        enabled: onPick != null,
+        // The keyboard stays open.
+        requestFocus: false,
+        initialValue: room,
+        onSelected: onPick,
+        itemBuilder: (_) => [
+              for (final r in targets)
+                PopupMenuItem(
+                    value: r,
+                    child: Row(spacing: 12, children: [
+                      _logo(r, 22),
+                      Expanded(child: Text(r.mergedName, maxLines: 2, overflow: TextOverflow.ellipsis)),
+                      if (r.id == room.id) Icon(Icons.check, size: 20, color: s.primary),
+                    ])),
+            ],
+        child: Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+                shape: BoxShape.circle, color: room.network?.bubble(s.brightness, own: true) ?? s.surface),
+            child: Stack(alignment: Alignment.center, children: [
+              _logo(room, 26),
+              if (onPick != null)
+                Positioned(bottom: 0, child: Icon(Icons.arrow_drop_down, size: 14, color: s.onSurfaceVariant)),
+            ])));
+  }
+}
+
 /// Eingabezeile: Text, Anhänge, Sticker, Sprachnachricht und Termin.
 class Composer extends StatefulWidget {
   const Composer(
@@ -52,7 +97,9 @@ class Composer extends StatefulWidget {
       required this.edit,
       required this.onDone,
       this.timeline,
-      this.merged = false});
+      this.merged = false,
+      this.targets = const [],
+      this.onTarget});
   final AccountService account;
 
   /// Hierhin wird gesendet. Kann wechseln, wenn mehrere Chats zusammengefasst sind.
@@ -69,6 +116,10 @@ class Composer extends StatefulWidget {
 
   /// Mehrere Chats sind zusammengefasst, dann steht das Netzwerk im leeren Feld.
   final bool merged;
+
+  /// The merged chats to choose from, and what happens when one is picked.
+  final List<Room> targets;
+  final ValueChanged<Room>? onTarget;
   @override
   State<Composer> createState() => _ComposerState();
 }
@@ -658,10 +709,25 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final t = Theme.of(context);
     final s = t.colorScheme;
+    // In merged chats the logo and the color say where a message goes.
+    final target = widget.targets.length < 2
+        ? null
+        : TargetButton(
+            room: _room,
+            targets: widget.targets,
+            // An answer or an edit belongs to the chat of its message.
+            onPick: widget.reply == null && widget.edit == null ? widget.onTarget : null);
+    final tint = target == null ? null : _room.network?.bubble(s.brightness, own: true);
+    final alike = target != null && widget.targets.any((r) => r.id != _room.id && r.network?.id == _room.network?.id);
     if (!_room.canSendDefaultMessages) {
       return SafeArea(
           top: false,
-          child: Padding(padding: EdgeInsets.all(16), child: Text(tr('You can\'t write here.'), textAlign: TextAlign.center)));
+          child: Padding(
+              padding: EdgeInsets.all(target == null ? 16 : 8),
+              child: Row(children: [
+                ?target,
+                Expanded(child: Text(tr('You can\'t write here.'), textAlign: TextAlign.center)),
+              ])));
     }
     final quote = widget.edit ?? widget.reply;
     final size = Motion.of(context, Motion.calm, ms: 160);
@@ -686,12 +752,21 @@ class _ComposerState extends State<Composer> with WidgetsBindingObserver {
           Unfold(
               child: switch (_suggestions) { final open? => _suggestionList(open.start, open.items, s), null => null }),
           Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+            if (target != null) ...[target, const SizedBox(width: 6)],
             Expanded(
                 child: Material(
-                    color: s.surface,
+                    color: tint ?? s.surface,
                     borderRadius: BorderRadius.circular(26),
                     clipBehavior: Clip.antiAlias,
                     child: Column(children: [
+                      // Two chats of one network look the same, and once something is written the hint is gone.
+                      if (alike && hasText)
+                        Padding(
+                            padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                            child: Align(
+                                alignment: AlignmentDirectional.centerStart,
+                                child: Text(_room.mergedName,
+                                    maxLines: 1, overflow: TextOverflow.ellipsis, style: t.textTheme.labelMedium))),
                       AnimatedSize(
                         duration: size.time,
                         curve: size.curve,
