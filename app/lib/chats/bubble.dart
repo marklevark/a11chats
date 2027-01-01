@@ -19,6 +19,7 @@ import 'place_card.dart';
 import 'readers.dart';
 import 'swipe.dart';
 import '../core/i18n.dart';
+import '../core/read_times.dart';
 
 /// Aufsteigend, damit ein Stapel den schlechtesten Stand zeigen kann.
 enum _Progress { failed, sent, delivered, read }
@@ -38,17 +39,23 @@ class ReadReceipts {
       if (_read == null && seen.contains(e.eventId)) _read = i;
       if (_answer == null && e.type == EventTypes.Message && e.senderId != own) _answer = i;
     }
-    if (!_group) return;
     for (final MapEntry(:key, :value) in [...state.global.otherUsers.entries, ...?state.mainThread?.otherUsers.entries]) {
       final at = _index[value.eventId];
       if (at == null || key == own || isAutomatic(key)) continue;
-      if (at < (_reached[key]?.at ?? _index.length)) _reached[key] = (at: at, time: value.timestamp);
+      if (at < (_reached[key] ?? _index.length)) _reached[key] = at;
+      _note(key, at, value.timestamp, receipt: true);
     }
+    for (final x in ReadTimes.of[t.room.client]?.inRoom(t.room.id) ?? const <ReadTime>[]) {
+      if (_index[x.event] case final at?) _note(x.user, at, DateTime.fromMillisecondsSinceEpoch(x.ts), receipt: true);
+    }
+    // In one-to-one chats only a receipt counts, as with the checkmarks.
+    if (!_group) return;
     // Whoever wrote something has read what came before.
     for (final (i, e) in t.events.indexed) {
       if (e.type != EventTypes.Message && e.type != EventTypes.Encrypted && e.type != EventTypes.Sticker) continue;
       if (e.senderId == own || isAutomatic(e.senderId)) continue;
-      if (i < (_reached[e.senderId]?.at ?? _index.length)) _reached[e.senderId] = (at: i, time: null);
+      if (i < (_reached[e.senderId] ?? _index.length)) _reached[e.senderId] = i;
+      _note(e.senderId, i, e.originServerTs, receipt: false);
     }
   }
   final _index = <String, int>{};
@@ -63,8 +70,13 @@ class ReadReceipts {
   final List<Event> _events;
   late final bool _group = _room.isGroup;
 
-  /// How far each member of a group is, and when, if that is known.
-  final _reached = <String, ({int at, DateTime? time})>{};
+  /// How far each of the others is.
+  final _reached = <String, int>{};
+
+  /// Every known moment at which someone had read up to a place.
+  final _moments = <String, List<({int at, DateTime time, bool receipt})>>{};
+  void _note(String user, int at, DateTime time, {required bool receipt}) =>
+      (_moments[user] ??= []).add((at: at, time: time, receipt: receipt));
 
   /// Everyone in the group who can read, or null while not all members are known.
   late final Set<String>? _people = !_room.participantListComplete
@@ -77,12 +89,20 @@ class ReadReceipts {
   /// Who in the group has read [e], by name.
   List<String> readers(Event e) => [
         for (final MapEntry(:key, :value) in _reached.entries)
-          if (value.at <= _at(e) && (_people?.contains(key) ?? true)) key,
+          if (value <= _at(e) && (_people?.contains(key) ?? true)) key,
       ]..sort((a, b) => _name(a).compareTo(_name(b)));
   String _name(String id) => _room.unsafeGetUserFromMemoryOrFallback(UserId(id)).calcDisplayname().toLowerCase();
 
-  /// When [user] read exactly this message. For older ones only the later time is known.
-  DateTime? readAt(Event e, String user) => switch (_reached[user]) { final r? when r.at == _at(e) => r.time, _ => null };
+  /// When [user] had read [e]. Only a receipt for this very message is [exact]: if the device missed one
+  /// in between, the message may have been read before that.
+  ({DateTime time, bool exact})? readAt(Event e, String user) {
+    final at = _at(e);
+    ({int at, DateTime time, bool receipt})? first;
+    for (final m in _moments[user] ?? const <({int at, DateTime time, bool receipt})>[]) {
+      if (m.at <= at && (first == null || m.time.isBefore(first.time))) first = m;
+    }
+    return first == null ? null : (time: first.time, exact: first.receipt && first.at == at);
+  }
 
   /// For each own message, who has read up to there and no further.
   late final Map<String, List<String>> _here = () {
@@ -97,7 +117,7 @@ class ReadReceipts {
     final out = <String, List<String>>{};
     for (final MapEntry(:key, :value) in _reached.entries) {
       if (!(_people?.contains(key) ?? true)) continue;
-      final at = own.where((i) => i >= value.at).firstOrNull;
+      final at = own.where((i) => i >= value).firstOrNull;
       if (at != null) (out['${_events[at].eventId}'] ??= []).add(key);
     }
     for (final list in out.values) {
@@ -105,7 +125,7 @@ class ReadReceipts {
     }
     return out;
   }();
-  List<String> here(Event e) => _group ? _here['${e.eventId}'] ?? const [] : const [];
+  List<String> here(Event e) => _here['${e.eventId}'] ?? const [];
 
   /// Was gelesen wurde, gilt auch für alles davor. In a group only once everyone has read it.
   bool read(Event e) {
@@ -399,7 +419,7 @@ class MessageBubble extends StatelessWidget {
                             ]))),
             if (_own)
               if ([for (final e in _all) ...receipts.here(e)] case final readers when readers.isNotEmpty)
-                ReaderRow(event.room, readers, onTap: () => showReaders(context, _all.last, receipts)),
+                ReaderRow(_all.last, readers, receipts, onTap: () => showReaders(context, _all.last, receipts)),
           ]),
         ),
       ),

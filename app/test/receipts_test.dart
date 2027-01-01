@@ -2,6 +2,7 @@ import 'package:a11chats/chats/bubble.dart';
 import 'package:a11chats/chats/readers.dart';
 import 'package:a11chats/core/account.dart';
 import 'package:a11chats/core/incognito.dart';
+import 'package:a11chats/core/read_times.dart';
 import 'package:a11chats/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -67,8 +68,49 @@ void main() {
     expect(r.read(e(r'$a')), isTrue);
     // Everyone appears once, at the last own message they have read.
     expect([for (final x in t.events) r.here(x)], [[anna], [ben], <String>[], [cleo]]);
-    expect(r.readAt(e(r'$c'), anna), isNotNull);
-    expect(r.readAt(e(r'$a'), anna), isNull);
+    final late = DateTime.fromMillisecondsSinceEpoch(1798700000000);
+    expect(r.readAt(e(r'$c'), anna), (time: late, exact: true));
+    expect(r.readAt(e(r'$a'), anna), (time: late, exact: false), reason: 'maybe earlier');
+    expect(r.readAt(e(r'$a'), cleo), (time: e(r'$x').originServerTs, exact: false));
+    expect(r.readAt(e(r'$c'), cleo), isNull);
+    t.cancelSubscriptions();
+  });
+
+  test('Older messages keep their time when a newer receipt replaces it, also after a restart', () async {
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final times = ReadTimes(client, prefs);
+    Future<void> receipt(String event, String user, int ts) async {
+      client.onSync.add(SyncUpdate(
+          nextBatch: 'x',
+          rooms: RoomsUpdate(join: {
+            '!g:example.org': JoinedRoomUpdate(ephemeral: [
+              BasicEvent(type: 'm.receipt', content: {
+                event: {
+                  'm.read': {user: {'ts': ts}}
+                }
+              })
+            ])
+          })));
+      await pumpEventQueue();
+    }
+
+    await receipt(r'$a', anna, 1000);
+    await receipt(r'$c', anna, 5000);
+    await receipt(r'$c', me, 6000);
+    await receipt(r'$c', bot, 6000);
+    times.dispose();
+    final again = ReadTimes.of[client] = ReadTimes(client, prefs);
+    expect(again.inRoom('!g:example.org'), hasLength(2));
+    final t = chat(group({anna: r'$c'}), [(r'$c', me), (r'$b', me), (r'$a', me)]);
+    final r = ReadReceipts(t);
+    DateTime at(int ms) => DateTime.fromMillisecondsSinceEpoch(ms);
+    expect(r.readAt(t.events[2], anna), (time: at(1000), exact: true));
+    expect(r.readAt(t.events[1], anna), (time: at(5000), exact: false));
+    expect(r.readAt(t.events[0], anna), (time: at(5000), exact: true));
+    await again.clear();
+    expect(prefs.getKeys(), isEmpty);
+    again.dispose();
     t.cancelSubscriptions();
   });
 

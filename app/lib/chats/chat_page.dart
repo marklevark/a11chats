@@ -829,7 +829,7 @@ class _ChatPageState extends State<ChatPage> {
                   : item(Icons.translate, tr('Translate'), () => _translate(e, words() ?? '')),
             if (hasFile(display))
               item(Icons.download_outlined, stack ? tr('Save all') : tr('Save'), () => _save(row)),
-            if (own && e.room.isGroup && e.status.isSynced)
+            if (own && e.status.isSynced && (e.room.isGroup || ReadReceipts(tl).read(e)))
               item(Icons.done_all, tr('Read by'), () => showReaders(context, e, ReadReceipts(tl))),
             if (!stack && canForward(display)) item(Icons.forward, tr('Forward'), () => _forward(e)),
             if (e.status.isSynced)
@@ -1485,7 +1485,7 @@ class _ChatPageState extends State<ChatPage> {
         // Alles, wovon das Aussehen der Zeile abhängt.
         final from = <Object?>[
           for (final x in row) ...[
-            x, x.status, x.redacted, read.read(x), read.answered(x), read.here(x).join(' '), read.readers(x).length, //
+            x, x.status, x.redacted, read.read(x), read.answered(x), read.here(x).map((u) => (u, read.readAt(x, u))).join(' '), read.readers(x).length, //
             for (final MapEntry(:key, :value) in (timeline.aggregatedEvents[x.eventId] ?? const {}).entries) ...[
               key,
               for (final y in value) ...[y, y.status, y.redacted],

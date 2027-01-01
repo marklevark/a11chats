@@ -510,6 +510,8 @@ const de = <String, String>{
   'Enter a word or choose photos, files, links or a date.': 'Gib ein Wort ein oder wähle Fotos, Dateien, Links oder ein Datum.',
   'Load again': 'Noch einmal laden',
   'Read by': 'Gelesen von',
+  'by {0}': 'bis {0}',
+  'Read {0}': 'Gelesen {0}',
   'Read by {0}': 'Gelesen von {0}',
   'No read receipt yet ({0})': 'Noch keine Lesebestätigung ({0})',
   'Anyone who turned off read receipts only shows up here after writing something.': 'Wer Lesebestätigungen ausgeschaltet hat, erscheint hier erst, wenn er etwas schreibt.',

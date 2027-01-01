@@ -29,6 +29,7 @@ import 'imports.dart';
 import 'outbox.dart';
 import 'poll.dart';
 import 'push.dart';
+import 'read_times.dart';
 import 'server_update.dart';
 import 'share.dart';
 import 'store.dart';
@@ -69,6 +70,7 @@ class AccountService extends ChangeNotifier {
         drafts = Drafts(_prefs) {
     Accounts.of[client] = _accounts;
     Store.of[client] = store;
+    ReadTimes.of[client] = _readTimes;
     SavedFiles.of[client] = _savedFiles;
     RecentEmojis.of[client] = _recentEmojis;
   }
@@ -83,6 +85,7 @@ class AccountService extends ChangeNotifier {
   final Usage usage;
   final Drafts drafts;
   late final _accounts = Accounts(_prefs);
+  late final _readTimes = ReadTimes(client, _prefs);
   late final _savedFiles = SavedFiles(_prefs);
   late final _recentEmojis = RecentEmojis(_prefs);
 
@@ -233,6 +236,7 @@ class AccountService extends ChangeNotifier {
   Future<void> _begin([List<Event> missed = const []]) async {
     PollCounter.of[client] = PollCounter(api);
     if (kIsWeb) ServerFetch.session = () => session;
+    _readTimes.keep(client.rooms);
     await store.reload();
     final background = _background ??= Background(this, _prefs, missed: missed);
     unawaited((_connection ??= Connection(client, _prefs, api, background)).start());
@@ -315,6 +319,7 @@ class AccountService extends ChangeNotifier {
     await _accounts.clear();
     await drafts.clear();
     await _savedFiles.clear();
+    await _readTimes.clear();
     await _recentEmojis.clear();
     planned.clear();
     await history.clear();

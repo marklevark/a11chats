@@ -13,18 +13,27 @@ import 'bubble.dart' show ReadReceipts;
 
 User _user(Room r, String id) => r.unsafeGetUserFromMemoryOrFallback(UserId(id));
 
-/// Small pictures of everyone who has read exactly this far.
+/// The time, with the day if it is not the one of the message. "by" means it may have been earlier.
+String readTime(Event e, ({DateTime time, bool exact}) at) {
+  final text = dayOf(at.time) == dayOf(e.originServerTs) ? clock(at.time) : '${dayLabel(at.time)}, ${clock(at.time)}';
+  return at.exact ? text : tr('by {0}', [text]);
+}
+
+/// Everyone who has read exactly this far, and when. With only one other person the picture would say nothing.
 class ReaderRow extends StatelessWidget {
-  const ReaderRow(this.room, this.readers, {super.key, required this.onTap});
-  final Room room;
+  const ReaderRow(this.event, this.readers, this.receipts, {super.key, required this.onTap});
+  final Event event;
   final List<String> readers;
+  final ReadReceipts receipts;
   final VoidCallback? onTap;
-  static const _most = 6;
+  static const _most = 4;
 
   @override
   Widget build(BuildContext context) {
-    final t = Theme.of(context), more = readers.length - _most;
-    final names = [for (final id in readers) _user(room, id).calcDisplayname()].join(', ');
+    final t = Theme.of(context), room = event.room, more = readers.length - _most;
+    final style = t.textTheme.labelSmall?.copyWith(color: t.colorScheme.onSurfaceVariant);
+    String? time(String id) => switch (receipts.readAt(event, id)) { final at? => readTime(event, at), _ => null };
+    final names = [for (final id in readers) '${_user(room, id).calcDisplayname()} ${time(id) ?? ''}'.trim()].join(', ');
     return Semantics(
         button: true,
         label: '${tr('Read by')}: $names',
@@ -34,11 +43,16 @@ class ReaderRow extends StatelessWidget {
             borderRadius: BorderRadius.circular(10),
             child: Padding(
                 padding: const EdgeInsets.fromLTRB(6, 3, 2, 3),
-                child: Row(mainAxisSize: MainAxisSize.min, spacing: 3, children: [
-                  for (final id in readers.take(_most))
-                    A11Avatar(client: room.client, name: _user(room, id).calcDisplayname(), uri: _user(room, id).avatarUrl, size: 16),
-                  if (more > 0) Text('+$more', style: t.textTheme.labelSmall),
-                ]))));
+                child: room.isGroup
+                    ? Wrap(alignment: WrapAlignment.end, crossAxisAlignment: WrapCrossAlignment.center, spacing: 8, runSpacing: 3, children: [
+                        for (final id in readers.take(_most))
+                          Row(mainAxisSize: MainAxisSize.min, spacing: 3, children: [
+                            A11Avatar(client: room.client, name: _user(room, id).calcDisplayname(), uri: _user(room, id).avatarUrl, size: 16),
+                            if (time(id) case final at?) Text(at, style: style),
+                          ]),
+                        if (more > 0) Text('+$more', style: style),
+                      ])
+                    : Text(switch (time(readers.first)) { final at? => tr('Read {0}', [at]), _ => tr('read') }, style: style))));
   }
 }
 
@@ -67,7 +81,7 @@ Future<void> showReaders(BuildContext context, Event event, ReadReceipts receipt
               return ListTile(
                   leading: A11Avatar(client: room.client, name: u.calcDisplayname(), uri: u.avatarUrl, size: 38),
                   title: Text(u.calcDisplayname()),
-                  subtitle: at == null ? null : Text('${dayLabel(at)}, ${clock(at)}'));
+                  subtitle: at == null ? null : Text(readTime(event, at)));
             }
 
             return SafeArea(
